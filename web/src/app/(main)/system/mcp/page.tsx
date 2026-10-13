@@ -2,7 +2,15 @@
 
 import * as React from "react";
 import { toast } from "sonner";
-import { PlusIcon, RefreshCwIcon, ServerIcon, Trash2Icon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  CircleXIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  ServerIcon,
+  ShieldCheckIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +29,7 @@ import {
 } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { MCPServer, MCPTool, Agent } from "@/lib/types";
+import type { MCPServer, MCPTool, Agent, MCPDoctorResult } from "@/lib/types";
 
 type Transport = "stdio" | "http" | "sse";
 type FormState = {
@@ -56,6 +64,8 @@ export default function MCPPage() {
   const [tools, setTools] = React.useState<MCPTool[]>([]);
   const [toolsLoading, setToolsLoading] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [doctor, setDoctor] = React.useState<MCPDoctorResult | null>(null);
+  const [doctorLoading, setDoctorLoading] = React.useState(false);
 
   const load = React.useCallback(() => {
     api.agents().then(setAgents).catch(() => {});
@@ -103,6 +113,7 @@ export default function MCPPage() {
     setEditing(null);
     setForm(emptyForm);
     setTools([]);
+    setDoctor(null);
     setTab("config");
     setOpen(true);
   }
@@ -120,6 +131,7 @@ export default function MCPPage() {
     });
     setTab("config");
     setOpen(true);
+    setDoctor(null);
     loadTools(s.id);
   }
 
@@ -194,6 +206,18 @@ export default function MCPPage() {
       toast.error("刷新失败：" + (e as Error).message);
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function runDoctor() {
+    if (!editing) return;
+    setDoctorLoading(true);
+    try {
+      setDoctor(await api.mcpDoctor(editing.id));
+    } catch (e) {
+      toast.error("环境自检失败：" + (e as Error).message);
+    } finally {
+      setDoctorLoading(false);
     }
   }
 
@@ -329,14 +353,72 @@ export default function MCPPage() {
   }
 
   function renderTools() {
+    // 环境自检只对内置的 REA 执行器有意义（后端也只认它）；别在别的 server 上
+    // 摆一个必然报错的按钮。
+    const canDoctor =
+      !!editing &&
+      editing.transport === "stdio" &&
+      (editing.args ?? []).some((a) => a.includes("rea.mjs"));
+    const okCount = doctor ? doctor.checks.filter((c) => c.ok).length : 0;
     return (
       <div className="flex flex-col gap-3 py-4">
         <div className="flex items-center justify-between">
           <span className="text-muted-foreground text-sm">{tools.length} 个工具</span>
-          <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
-            <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
-          </Button>
+          <div className="flex items-center gap-2">
+            {canDoctor && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={doctorLoading}
+                onClick={runDoctor}
+              >
+                <ShieldCheckIcon className={doctorLoading ? "animate-pulse" : ""} /> 环境自检
+              </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={refreshing} onClick={refreshTools}>
+              <RefreshCwIcon className={refreshing ? "animate-spin" : ""} /> 刷新
+            </Button>
+          </div>
         </div>
+        {doctor && (
+          <div className="rounded-md border p-3">
+            <div className="flex items-center gap-2 text-sm">
+              {doctor.healthy ? (
+                <CircleCheckIcon className="size-4 shrink-0 text-emerald-500" />
+              ) : (
+                <CircleXIcon className="text-muted-foreground size-4 shrink-0" />
+              )}
+              <span className="font-medium">
+                {doctor.healthy
+                  ? "环境就绪"
+                  : `环境不完整 · ${okCount}/${doctor.checks.length} 项就绪`}
+              </span>
+            </div>
+            <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
+              分析引擎是按需的：核心静态分析只依赖 Node，缺引擎只影响对应能力。
+            </p>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {doctor.checks.map((c) => (
+                <li key={c.name} className="flex items-start gap-2 text-xs">
+                  {c.ok ? (
+                    <CircleCheckIcon className="mt-0.5 size-3.5 shrink-0 text-emerald-500" />
+                  ) : (
+                    <CircleXIcon className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <code className="font-mono">{c.name}</code>
+                    {c.detail ? (
+                      <span className="text-muted-foreground"> · {c.detail}</span>
+                    ) : null}
+                    {!c.ok && c.remediation ? (
+                      <p className="text-muted-foreground mt-0.5">{c.remediation}</p>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {toolsLoading ? (
           <p className="text-muted-foreground text-sm">加载中…</p>
         ) : tools.length === 0 ? (

@@ -27,17 +27,17 @@ import (
 var version = "dev"
 
 const banner = `
-    _    ____ _____ _______  __
-   / \  |  _ \_   _| ____\ \/ /
-  / _ \ | |_) || | |  _|  \  /
- / ___ \|  _ < | | | |___ /  \
-/_/   \_\_| \_\|_| |_____/_/\_\
+ _   _ _____ __  __ _____ ____ ___ ____
+| \ | | ____|  \/  | ____/ ___|_ _/ ___|
+|  \| |  _| | |\/| |  _| \___ \| |\___ \
+| |\  | |___| |  | | |___ ___) | | ___) |
+|_| \_|_____|_|  |_|_____|____/___|____/
 `
 
 // printBanner writes the startup banner + version/runtime info to stdout.
 func printBanner(addr string) {
 	fmt.Print(banner)
-	fmt.Println("  AI 自主渗透测试系统")
+	fmt.Println("  逆向工程驱动的漏洞挖掘平台")
 	fmt.Printf("  版本 %s  ·  %s/%s  ·  %s  ·  监听 %s\n\n",
 		version, runtime.GOOS, runtime.GOARCH, runtime.Version(), addr)
 }

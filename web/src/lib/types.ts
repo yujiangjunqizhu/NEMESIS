@@ -1186,6 +1186,22 @@ export interface MCPTool {
   description: string;
 }
 
+// 执行器环境自检（POST /api/mcp/{id}/doctor）。classification 说明这条检查属于
+// 哪一类（healthy / missing_analysis_engine / config_drift …），remediation 给出
+// 可执行的修法——这就是"工具为什么不可用"的答案。
+export interface MCPDoctorCheck {
+  name: string;
+  ok: boolean;
+  classification: string;
+  detail: string;
+  remediation: string;
+}
+
+export interface MCPDoctorResult {
+  healthy: boolean;
+  checks: MCPDoctorCheck[];
+}
+
 // ---- Skills ----
 // Fields align with the agentskills.io open specification.
 // description covers both "what the skill does" and "when to use it".

@@ -62,6 +62,7 @@ import type {
   LLMRetryPolicy,
   LLMTask,
   MCPServer,
+  MCPDoctorResult,
   MCPTool,
   MissingSkill,
   ModelTokenStat,
@@ -1107,6 +1108,7 @@ export const api = {
   deleteMcpServer: (id: number) => del<{ deleted: number }>(`/mcp/${id}`),
   mcpTools: (id: number) => get<{ tools: MCPTool[] }>(`/mcp/${id}/tools`).then((r) => arr(r.tools)),
   refreshMcpServer: (id: number) => post<{ tools: MCPTool[] }>(`/mcp/${id}/refresh`, {}).then((r) => arr(r.tools)),
+  mcpDoctor: (id: number) => post<MCPDoctorResult>(`/mcp/${id}/doctor`, {}),
 
   // ---- 资产同步 (ScopeSentry 数据源) ----
   ssStatus: () =>
