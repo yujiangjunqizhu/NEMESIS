@@ -317,6 +317,9 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedREInterceptRules(); err != nil {
 		return fmt.Errorf("seed RE intercept rules: %w", err)
 	}
+	if err := d.seedBuiltinTaskTemplates(); err != nil {
+		return fmt.Errorf("seed builtin task templates: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -724,4 +727,23 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		}
 	}
 	return d.SetSetting("intercept_re_rules_v1", "done")
+}
+
+// seedBuiltinTaskTemplates ships a built-in preset so "对着一个交付产物挖洞" is a
+// one-click task shape instead of something every user retypes. Gated by its own
+// settings flag so a user's deletion is never resurrected on restart — same
+// policy as the other built-in seeds. CreateTaskTemplate already dedupes by nkey,
+// so this is safe to run on every boot.
+func (d *DB) seedBuiltinTaskTemplates() error {
+	if v, _, _ := d.GetSetting("builtin_task_templates_v1"); v == "done" {
+		return nil
+	}
+	if _, err := d.CreateTaskTemplate(TaskTemplateInput{
+		Name:        "交付产物逆向",
+		Description: "面向二进制 / 安装包 / 固件 / 脚本等交付产物：确认产物身份，还原关键逻辑，定位可被利用的缺陷。",
+		Goal: "对指定的交付产物完成逆向分析：先用指纹确认产物身份（SHA-256 / 格式 / 架构），再还原关键逻辑与数据流，定位可被利用的攻击面；在授权且运行环境具备时做动态验证。把确认的发现连同可复现证据写回，未证实的只记作存疑。",
+	}); err != nil && !errors.Is(err, ErrTaskTemplateNameConflict) {
+		return fmt.Errorf("seed 交付产物逆向 template: %w", err)
+	}
+	return d.SetSetting("builtin_task_templates_v1", "done")
 }
