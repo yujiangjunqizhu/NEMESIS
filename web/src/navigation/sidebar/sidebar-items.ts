@@ -61,25 +61,40 @@ export interface NavGroup {
   items: NavMainItem[];
 }
 
+// 分组按"看什么"而不是"系统怎么分"来切：原来是「功能」一个平铺大杂烩
+// （总览、对话、探索、发现、流量、执行日志、资产全塞在一起），现在拆成
+// 总览 / 漏洞挖掘 / 执行与证据 三段，路径与 id 一律不动。
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: "功能",
+    label: "总览",
     items: [
       { id: "dashboard", title: "仪表盘", url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: "对话", url: "/chat", icon: MessageSquare },
-      { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
-      { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
-      { id: "traffic", title: "流量", url: "/function/traffic", icon: Activity },
-      { id: "commands", title: "工具执行", url: "/function/commands", icon: Terminal },
-      { id: "llm-records", title: "LLM 录制", url: "/function/llm-records", icon: Radio },
-      { id: "assets", title: "资产", url: "/function/assets", icon: Network },
-      { id: "sync", title: "资产同步", url: "/function/sync", icon: FolderSync },
-      { id: "workspace", title: "工作空间", url: "/function/workspace", icon: FolderOpen },
     ],
   },
   {
     id: 2,
+    label: "漏洞挖掘",
+    items: [
+      { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
+      { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
+      { id: "assets", title: "资产", url: "/function/assets", icon: Network },
+      { id: "sync", title: "资产同步", url: "/function/sync", icon: FolderSync },
+    ],
+  },
+  {
+    id: 3,
+    label: "执行与证据",
+    items: [
+      { id: "traffic", title: "流量", url: "/function/traffic", icon: Activity },
+      { id: "commands", title: "工具执行", url: "/function/commands", icon: Terminal },
+      { id: "llm-records", title: "LLM 录制", url: "/function/llm-records", icon: Radio },
+      { id: "workspace", title: "工作空间", url: "/function/workspace", icon: FolderOpen },
+    ],
+  },
+  {
+    id: 4,
     label: "系统",
     items: [
       { id: "llm", title: "LLM", url: "/system/llm", icon: Brain },
