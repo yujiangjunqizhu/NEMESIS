@@ -2,6 +2,8 @@
 name: reverse-engineer-anything
 description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.
 mcps: rea
+# 若平台注册了远程执行器（见 README「逆向执行器拓扑」），把它们的 MCP 名一并列上，
+# 例如： mcps: [rea, rea_win, rea_android]
 ---
 
 # REA
@@ -35,6 +37,25 @@ targets requiring Ghidra, IDA, Hopper, JADX, Frida, Binwalk, Unblob, tshark,
 pwntools, WABT or sigrok report themselves unavailable until the caller supplies
 that engine. Never install or upgrade unrelated software — Node.js, npm,
 Homebrew, Java, Ghidra, IDA, JADX, Binwalk or Unblob — to satisfy a tool.
+
+## Executors (local / remote)
+
+The same tool name can exist on several executors at once (this container's `rea`,
+plus remote ones such as `rea_win` / `rea_android`). The tool prefix IS the
+executor: `mcp__rea__open_binary` and `mcp__rea_win__open_binary` are two
+different operations on two different hosts.
+
+- **Pick the executor that matches the target.** Windows PE → an executor with a
+  Windows host; Android APK → one with a device or emulator; a local Linux ELF →
+  this container's `rea`. Choosing wrong is not "slower" — the analysis either
+  cannot run at all or produces conclusions about the wrong environment.
+- **Never mix executors within one investigation.** Sessions, handles and evidence
+  IDs are per-executor and not interchangeable; a conclusion's evidence chain must
+  stay inside one executor.
+- **When a tool is unavailable**, read that executor's doctor result first (which
+  engine is missing, how to fix it), then decide whether to switch executors or
+  supply the engine. Executors can differ in both environment and REA version, so
+  never assume an identical tool set.
 
 ## Route the target first
 

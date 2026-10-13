@@ -1,6 +1,6 @@
 # NEMESIS · 逆向动态分析能力与执行器拓扑
 
-> 状态：**设计说明（设计稿）**。本文只描述方案与取舍，不含代码改动。
+> 状态：**设计说明**。方案与取舍为主；阶段 0–2 已按本文实现，实施状态见 §8。
 > 适用对象：NEMESIS（ARTEX 底座 + 内置 REA）的逆向能力边界与扩展路径。
 
 ---
@@ -223,21 +223,27 @@ MCP 工具**绕过** `tools` 表（`server/assembly.go:262`），所以不存在
 
 ---
 
-## 8. 落地清单（分阶段；本文不含实现）
+## 8. 落地清单（分阶段）
 
-**阶段 0（文档）**
-- 本说明 + README 增补「执行器拓扑」小节（因 `/docs/` 被 gitignore，放 README 或 `design/`）。
+**阶段 0（文档）** ✅
+- 本说明 + README 增补「执行器拓扑」小节（因 `/docs/` 被 gitignore，实际放在 README）。
 
-**阶段 1（配置与安全，无需平台代码）**
-- `docker-compose.yml`：加 `cap_add: [SYS_PTRACE]`、`security_opt: [seccomp=unconfined]`、样本目录只读挂载。
-- `db/db.go`：seed 一组 RE 专用拦截规则（默认 `ask`，与现有 `seedDefaultInterceptRules` 同一幂等模式）。
-- 文档：列出 ssh 执行器配置样例（含 `-T`/`BatchMode`/`LogLevel=ERROR` 的注意事项）。
+**阶段 1（配置与安全，无需平台代码）** ✅
+- `docker-compose.yml`：已加 `cap_add: [SYS_PTRACE]` 与样本目录只读挂载 `./samples:/samples:ro`。
+  `security_opt: [seccomp=unconfined]` **有意留作注释**——现代 Docker 的默认 seccomp 在授予
+  `SYS_PTRACE` 后即放行 ptrace，先不放弃整张 seccomp 白名单；确认仍被拦再放开。
+- `db/db.go`：已加 `seedREInterceptRules()`（`ask`，priority 70，超时 fail-closed），规则表抽成
+  `reInterceptRules()` 以便单测。
+- `db/re_intercept_rules_test.go`：钉住"该拦的拦、只读的不拦、远程执行器同被覆盖、锚定 rea 命名空间"。
+- README：已补 ssh 执行器配置样例与 `-T`/`BatchMode`/`LogLevel=ERROR` 注意事项。
 
-**阶段 2（多执行器体验）**
-- `skills/reverse-engineer-anything/SKILL.md`：`mcps:` 扩为多执行器 + 补"按目标挑执行器、不混用"的正文。
-- 视需要把执行器按 `agent_visibility` 绑定到特定 agent。
+**阶段 2（多执行器体验）** ⚠️ 部分
+- `skills/reverse-engineer-anything/SKILL.md`：已补「Executors (local / remote)」一节（按目标挑执行器、
+  不跨执行器混用证据链、不可用时先看 doctor）。`mcps:` **仍只列 `rea`**：把尚不存在的
+  `rea_win`/`rea_android` 写进去是空指涉，故改为在 frontmatter 内用注释给出扩展写法。
+- 按 `agent_visibility` 绑定执行器到特定 agent：**未做**（等真有第二个执行器时再定）。
 
-**阶段 3（可选，需代码）**
+**阶段 3（可选，需代码）** ⬜ 未开始
 - doctor 预检缓存 + MCP 页状态展示（§6）。
 - 平台侧按目标类型路由执行器（§5.2-3）。
 

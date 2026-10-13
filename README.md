@@ -78,6 +78,42 @@ NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把
 > 运行时依赖 **Node ≥ 22**（REA 要求 `^22.19 || ^24.11 || >=26`）。Docker 镜像已内置；裸机安装
 > 由 `install.sh` 负责编译，缺失 Node 会给出提示。
 
+### 执行器拓扑（本地 / 远程）
+
+动态逆向（Frida 附加、进程/浏览器抓取、adb 读写）的硬约束是**执行环境必须与目标同构**。
+NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把"在哪执行"做成可插拔的**执行器**。
+
+**① 容器内执行器 `rea`（开箱即用）**：静态分析全部可用；同架构 Linux 目标的动态分析另需
+`SYS_PTRACE`（`docker-compose.yml` 已加 `cap_add: [SYS_PTRACE]`）。样本放宿主机 `./samples`，
+容器内以只读方式访问 `/samples`。
+
+**② 远程执行器（针对异构目标，零代码）**：REA 的 MCP 是 stdio，而平台的 stdio 通道就是
+`exec.Command`，所以 **`command` 可以直接是 `ssh`**。在「系统 → MCP」新增一个 `stdio` 行即可：
+
+| 字段 | 值（示例：Windows 分析机） |
+|---|---|
+| name | `rea_win` |
+| transport | `stdio` |
+| command | `ssh` |
+| args | `["-T","-o","BatchMode=yes","-o","LogLevel=ERROR","re-win","node","/opt/rea/scripts/rea.mjs","mcp"]` |
+
+于是它的工具以 `mcp__rea_win__*` 出现，与本容器的 `mcp__rea__*` 并列。同理可再挂
+`rea_android`（那台机器上要有模拟器 + adb + Frida）。**注意**：
+
+- SSH 必须免交互：`BatchMode=yes` + 预置密钥；远端**不能往 stdout 打横幅/MOTD**（会污染
+  JSON-RPC 帧），`-T` 与 `LogLevel=ERROR` 就是为此。
+- 远端也要有自己的 REA 与引擎（`rea doctor` 可查），版本不必与主容器一致——**别假定工具集相同**。
+- 把新执行器的名字加进 `skills/reverse-engineer-anything/SKILL.md` 的 `mcps:` 列表才会被技能解锁，
+  例如 `mcps: [rea, rea_win, rea_android]`。
+- **同一次分析不要跨执行器混用**：会话、句柄、证据 ID 各自独立，不通用。
+
+**③ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
+再**把提取出的二进制交给 REA 分析**。固件走"静态提取 + 静态分析"这条线。
+
+> 安全闸门：REA 的 ~191 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
+> 的规则约束。平台已默认播种四条 `ask` 规则，覆盖**附加/执行目标进程、运行时抓取、读取真实设备、
+> 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"191 次点头"。
+
 ---
 
 ## 安装

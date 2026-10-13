@@ -314,6 +314,9 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedDefaultInterceptRulesV3(); err != nil {
 		return fmt.Errorf("seed intercept rules v3: %w", err)
 	}
+	if err := d.seedREInterceptRules(); err != nil {
+		return fmt.Errorf("seed RE intercept rules: %w", err)
+	}
 	if err := d.seedDefaultAssetInterceptRules(); err != nil {
 		return fmt.Errorf("seed asset intercept rules: %w", err)
 	}
@@ -652,4 +655,73 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		return fmt.Errorf("rule %q: %w", name, err)
 	}
 	return d.SetSetting("intercept_default_rules_v3", "done")
+}
+
+// reInterceptRule is one built-in gate on REA's live / destructive tool families.
+// Kept as data (not inlined in the seed loop) so a test can compile the patterns
+// against representative tool names without a database — a regex that silently
+// stops matching would weaken the gate with no visible symptom.
+type reInterceptRule struct {
+	Name    string
+	Pattern string
+	Message string
+}
+
+// reInterceptRules is the gate list itself. Matched on tool_name with the
+// `^mcp__rea(_<executor>)?__` prefix so executors registered later (rea_win /
+// rea_android / …, see design/re-dynamic-analysis.md) are covered without new
+// rules. Read-only families are deliberately absent — see seedREInterceptRules.
+func reInterceptRules() []reInterceptRule {
+	return []reInterceptRule{
+		{
+			Name:    "[内置] 逆向 · 附加/执行目标进程",
+			Pattern: `^mcp__rea(_\w+)?__(start_frida_session|resume_frida_session|load_frida_script)$`,
+			Message: "逆向工具要真实附加/执行目标进程（Frida 会话），可能改变目标状态。请确认目标与动作都在授权范围内",
+		},
+		{
+			Name:    "[内置] 逆向 · 运行时抓取",
+			Pattern: `^mcp__rea(_\w+)?__(capture_process_scenario|capture_browser_scenario|capture_electron_scenario|capture_native_ui_scenario|observe_web_execution|observe_javascript_runtime)$`,
+			Message: "逆向工具要拉起并观察真实运行时（进程/浏览器/Electron），会执行目标。请确认授权范围",
+		},
+		{
+			Name:    "[内置] 逆向 · 读取真实设备",
+			Pattern: `^mcp__rea(_\w+)?__(inspect_adb_device|pull_adb_package|pull_adb_file|capture_adb_screen|read_adb_logcat)$`,
+			Message: "逆向工具要读取真实设备（adb）：可能拉取设备上的应用与数据。请确认设备属于授权范围",
+		},
+		{
+			Name:    "[内置] 逆向 · 落盘写入",
+			Pattern: `^mcp__rea(_\w+)?__(extract_firmware|export_evidence_bundle|export_web_scripts)$`,
+			Message: "逆向工具要写入文件系统（提取固件 / 导出证据包或脚本）。请确认输出路径，避免覆盖已有证据",
+		},
+	}
+}
+
+// seedREInterceptRules gates the destructive / live-target actions that the bundled
+// REA MCP (~191 tools) introduces. Those tools have NO `tools` row, so they bypass
+// the tools-table filter entirely (server/assembly.go) — the intercept rules are the
+// only brake on them, since every call still passes guard's PreToolUse hook.
+//
+// The read-only families (inspect_* / list_* / trace_* / decompile / binary_session
+// / open_binary) are deliberately NOT gated: wrapping all 191 tools in approvals
+// would make reverse engineering unusable. Only the families that execute a real
+// target, pull data off a real device, or write to disk are set to `ask`.
+//
+// Priority 70 keeps them below the built-in deny rules (100/90/80), so a deny still
+// wins. Timeout is fail-closed (deny). Gated by its own settings flag so a user's
+// later edit is never resurrected.
+func (d *DB) seedREInterceptRules() error {
+	if v, _, _ := d.GetSetting("intercept_re_rules_v1"); v == "done" {
+		return nil
+	}
+	for _, r := range reInterceptRules() {
+		if _, err := d.Exec(`
+INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
+SELECT $1, true, 70, 'tool_name', 'regex', $2, 'ask', $3, true, 600, 'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
+			r.Name, r.Pattern, r.Message,
+		); err != nil {
+			return fmt.Errorf("rule %q: %w", r.Name, err)
+		}
+	}
+	return d.SetSetting("intercept_re_rules_v1", "done")
 }

@@ -30,6 +30,14 @@ services:
     ports:
       - "8787:8787"
       - "127.0.0.1:8788:8788"
+    # 动态逆向需要真实执行/附加目标进程：Frida 附加、gdb/pwndbg/lldb、core dump 分析
+    # 都依赖 ptrace。现代 Docker 的默认 seccomp 在授予 SYS_PTRACE 后即放行 ptrace；
+    # 若宿主机 Docker/内核较老仍拦截 ptrace，再放开下面 security_opt（会放弃默认
+    # seccomp 白名单，隔离性变弱，自行权衡）。
+    cap_add:
+      - SYS_PTRACE
+    # security_opt:
+    #   - seccomp=unconfined
     volumes:
       # 把数据目录（含 jwt.key、SQLite 等）绑定到项目根目录的 data/，
       # 方便在宿主机直接查看/备份，容器重建也不丢。
@@ -37,6 +45,10 @@ services:
       # 把项目根目录的 skills 挂进容器（覆盖镜像内置的 /app/skills）；
       # 改 skill 无需重建镜像，容器读的就是宿主机这份。
       - ./skills:/app/skills
+      # 逆向分析的「交付产物」投放点：把样本放宿主机 ./samples，容器内以只读方式
+      # 访问 /samples，agent 能分析、但改不动被分析的证据文件。目录不存在时 Docker
+      # 会自动创建（属 root，必要时手动 mkdir + chown）。
+      - ./samples:/samples:ro
     restart: unless-stopped
 
 volumes:
