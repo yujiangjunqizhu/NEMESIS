@@ -2,6 +2,7 @@ import {
   Activity,
   Ban,
   BellRing,
+  Binary,
   Bot,
   Brain,
   Bug,
@@ -77,6 +78,7 @@ export const sidebarItems: NavGroup[] = [
     id: 2,
     label: "漏洞挖掘",
     items: [
+      { id: "reverse", title: "逆向分析", url: "/reverse", icon: Binary },
       { id: "tasks", title: "任务", url: "/function/tasks", icon: Target },
       { id: "findings", title: "发现", url: "/function/findings", icon: Bug },
       { id: "assets", title: "资产", url: "/function/assets", icon: Network },

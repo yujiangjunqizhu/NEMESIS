@@ -869,6 +869,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/mcp/{id}/tools", s.pgMCPTools)
 	mux.HandleFunc("POST /api/mcp/{id}/refresh", s.pgRefreshMCP)
 	mux.HandleFunc("POST /api/mcp/{id}/doctor", s.pgMCPDoctor)
+	// 逆向工作台：交付产物登记 + REA CLI 探测
+	mux.HandleFunc("GET /api/reverse/samples", s.reverseListSamples)
+	mux.HandleFunc("GET /api/reverse/artifacts", s.reverseListArtifacts)
+	mux.HandleFunc("POST /api/reverse/artifacts", s.reverseRegisterArtifact)
+	mux.HandleFunc("GET /api/reverse/artifacts/{id}", s.reverseGetArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/probe", s.reverseReprobeArtifact)
+	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
 	// 资产同步 — ScopeSentry 数据源
 	mux.HandleFunc("GET /api/sync/scopesentry/status", s.syncSSStatus)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)

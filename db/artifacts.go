@@ -1,0 +1,198 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+// =====================================================================
+// 交付产物（逆向工作台）
+// =====================================================================
+//
+// 产物是"分析什么"，网络资产是"打到哪"——两者刻意分开：assets 表的 kind 约束与
+// 资产图都是网络向的（domain/ip/cidr/icp/keyword），把二进制产物塞进去会污染按
+// kind 的统计与范围判定。产物因此有自己的表与自己的页面。
+
+// Artifact is one row in the artifacts table. Identity is the SHA-256: the same
+// bytes registered twice is the same artifact, however it was named.
+type Artifact struct {
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	SHA256       string `json:"sha256"`
+	SizeBytes    int64  `json:"size_bytes"`
+	Format       string `json:"format,omitempty"`
+	Architecture string `json:"architecture,omitempty"`
+	Note         string `json:"note,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+}
+
+// ArtifactProbe is one REA probe result. Status is deliberately three-valued:
+// REA reports "engine not installed" / "format not applicable" as a structured
+// conclusion (capability_unavailable / unsupported_target plus a remediation),
+// which is an answer worth keeping, not a failure to swallow.
+type ArtifactProbe struct {
+	ID          int64           `json:"id"`
+	ArtifactID  int64           `json:"artifact_id"`
+	Operation   string          `json:"operation"`
+	Status      string          `json:"status"` // ok | unavailable | error
+	Code        string          `json:"code,omitempty"`
+	EvidenceID  string          `json:"evidence_id,omitempty"`
+	Provider    string          `json:"provider,omitempty"`
+	Message     string          `json:"message,omitempty"`
+	Remediation string          `json:"remediation,omitempty"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+	CreatedAt   string          `json:"created_at"`
+}
+
+// ArtifactWithProbes is what the workbench detail view needs: identity plus the
+// latest probe per operation.
+type ArtifactWithProbes struct {
+	Artifact
+	Probes []*ArtifactProbe `json:"probes"`
+}
+
+// UpsertArtifact registers a product by digest. Re-registering the same bytes
+// under a different name/path refreshes where it lives without creating a second
+// row — the digest is the identity.
+func (d *DB) UpsertArtifact(a *Artifact) (*Artifact, error) {
+	var out Artifact
+	var format, arch, note sql.NullString
+	err := d.QueryRow(`
+INSERT INTO artifacts(name, path, sha256, size_bytes, format, architecture, note)
+VALUES ($1, $2, $3, $4, NULLIF($5,''), NULLIF($6,''), NULLIF($7,''))
+ON CONFLICT (sha256) DO UPDATE
+  SET name = EXCLUDED.name,
+      path = EXCLUDED.path,
+      size_bytes = EXCLUDED.size_bytes,
+      format = COALESCE(EXCLUDED.format, artifacts.format),
+      architecture = COALESCE(EXCLUDED.architecture, artifacts.architecture),
+      note = COALESCE(EXCLUDED.note, artifacts.note)
+RETURNING id, name, path, sha256, COALESCE(size_bytes,0), format, architecture, note,
+          created_at::text, updated_at::text`,
+		a.Name, a.Path, a.SHA256, a.SizeBytes, a.Format, a.Architecture, a.Note,
+	).Scan(&out.ID, &out.Name, &out.Path, &out.SHA256, &out.SizeBytes, &format, &arch, &note,
+		&out.CreatedAt, &out.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("upsert artifact: %w", err)
+	}
+	out.Format, out.Architecture, out.Note = format.String, arch.String, note.String
+	return &out, nil
+}
+
+const artifactCols = `id, name, path, sha256, COALESCE(size_bytes,0), format, architecture, note,
+	created_at::text, updated_at::text`
+
+func scanArtifact(row interface{ Scan(...any) error }) (*Artifact, error) {
+	var a Artifact
+	var format, arch, note sql.NullString
+	if err := row.Scan(&a.ID, &a.Name, &a.Path, &a.SHA256, &a.SizeBytes,
+		&format, &arch, &note, &a.CreatedAt, &a.UpdatedAt); err != nil {
+		return nil, err
+	}
+	a.Format, a.Architecture, a.Note = format.String, arch.String, note.String
+	return &a, nil
+}
+
+// SetArtifactIdentity records what a probe learned about the bytes. Probes are
+// the only source of format/architecture, so this is how a registered artifact
+// stops being just (name, path, digest).
+func (d *DB) SetArtifactIdentity(id int64, format, arch string) error {
+	_, err := d.Exec(`
+UPDATE artifacts SET format = COALESCE(NULLIF($2,''), format),
+                     architecture = COALESCE(NULLIF($3,''), architecture)
+WHERE id = $1`, id, format, arch)
+	if err != nil {
+		return fmt.Errorf("set artifact identity: %w", err)
+	}
+	return nil
+}
+
+// ListArtifacts returns newest first.
+func (d *DB) ListArtifacts() ([]*Artifact, error) {
+	rows, err := d.Query(`SELECT ` + artifactCols + ` FROM artifacts ORDER BY id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list artifacts: %w", err)
+	}
+	defer rows.Close()
+	var out []*Artifact
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan artifact: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// GetArtifact returns one artifact by id.
+func (d *DB) GetArtifact(id int64) (*Artifact, error) {
+	a, err := scanArtifact(d.QueryRow(`SELECT `+artifactCols+` FROM artifacts WHERE id = $1`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get artifact: %w", err)
+	}
+	return a, nil
+}
+
+// SaveArtifactProbe appends one probe result.
+func (d *DB) SaveArtifactProbe(p *ArtifactProbe) error {
+	payload := p.Payload
+	if len(payload) == 0 {
+		payload = json.RawMessage(`null`)
+	}
+	_, err := d.Exec(`
+INSERT INTO artifact_probes(artifact_id, operation, status, code, evidence_id, provider, message, remediation, payload)
+VALUES ($1, $2, $3, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9)`,
+		p.ArtifactID, p.Operation, p.Status, p.Code, p.EvidenceID, p.Provider, p.Message, p.Remediation, payload)
+	if err != nil {
+		return fmt.Errorf("save artifact probe: %w", err)
+	}
+	return nil
+}
+
+// ListArtifactProbes returns the newest probe per operation, so a re-run replaces
+// what the UI shows instead of stacking duplicates.
+func (d *DB) ListArtifactProbes(artifactID int64) ([]*ArtifactProbe, error) {
+	rows, err := d.Query(`
+SELECT DISTINCT ON (operation)
+       id, artifact_id, operation, status, code, evidence_id, provider, message, remediation, payload, created_at::text
+FROM artifact_probes
+WHERE artifact_id = $1
+ORDER BY operation, id DESC`, artifactID)
+	if err != nil {
+		return nil, fmt.Errorf("list artifact probes: %w", err)
+	}
+	defer rows.Close()
+	var out []*ArtifactProbe
+	for rows.Next() {
+		var p ArtifactProbe
+		var code, ev, prov, msg, rem sql.NullString
+		var payload []byte
+		if err := rows.Scan(&p.ID, &p.ArtifactID, &p.Operation, &p.Status,
+			&code, &ev, &prov, &msg, &rem, &payload, &p.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan artifact probe: %w", err)
+		}
+		p.Code, p.EvidenceID, p.Provider = code.String, ev.String, prov.String
+		p.Message, p.Remediation = msg.String, rem.String
+		p.Payload = json.RawMessage(payload)
+		out = append(out, &p)
+	}
+	return out, rows.Err()
+}
+
+// DeleteArtifact removes an artifact and (by cascade) its probes. The file on
+// disk is untouched — the workbench indexes artifacts, it does not own them.
+func (d *DB) DeleteArtifact(id int64) error {
+	_, err := d.Exec(`DELETE FROM artifacts WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete artifact: %w", err)
+	}
+	return nil
+}

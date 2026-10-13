@@ -1202,6 +1202,48 @@ export interface MCPDoctorResult {
   checks: MCPDoctorCheck[];
 }
 
+// ---- 逆向工作台 ----
+// 产物是"分析什么"，与网络资产（domain/ip/...）刻意分开：identity 是 sha256，
+// 同一份字节换个名字登记仍是同一个产物。
+export interface Artifact {
+  id: number;
+  name: string;
+  path: string;
+  sha256: string;
+  size_bytes: number;
+  format?: string;
+  architecture?: string;
+  note?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// 一次 REA 探测。status 三态是刻意的：unavailable 表示"REA 明确答复这个能力
+// 当前不适用/引擎没装"，它是结论而不是失败——界面上要把它和 error 区分开。
+export interface ArtifactProbe {
+  id: number;
+  artifact_id: number;
+  operation: string;
+  status: "ok" | "unavailable" | "error";
+  code?: string;
+  evidence_id?: string;
+  provider?: string;
+  message?: string;
+  remediation?: string;
+  payload?: unknown;
+  created_at: string;
+}
+
+export interface ArtifactDetail extends Artifact {
+  probes: ArtifactProbe[];
+}
+
+export interface SampleFile {
+  name: string;
+  path: string;
+  size_bytes: number;
+}
+
 // ---- Skills ----
 // Fields align with the agentskills.io open specification.
 // description covers both "what the skill does" and "when to use it".

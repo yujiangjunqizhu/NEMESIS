@@ -1384,3 +1384,51 @@ CREATE INDEX IF NOT EXISTS idx_notification_deliveries_batch
     ON notification_deliveries(batch_id) WHERE batch_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notification_deliveries_channel
     ON notification_deliveries(channel_id, id DESC);
+
+-- =====================================================================
+-- N. 交付产物与逆向探测（逆向工作台）
+-- =====================================================================
+-- 产物与网络资产是两类东西：资产回答"打到哪"，产物回答"分析什么"。刻意不并入
+-- assets——那张表的 kind 约束与资产图都是网络向的（domain/ip/cidr/...），把产物
+-- 混进去会把两套语义搅在一起，也会污染按 kind 的统计与范围判定。
+CREATE TABLE IF NOT EXISTS artifacts (
+    id           BIGSERIAL PRIMARY KEY,
+    name         TEXT NOT NULL,
+    path         TEXT NOT NULL,
+    sha256       TEXT NOT NULL,
+    size_bytes   BIGINT,
+    format       TEXT,
+    architecture TEXT,
+    note         TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_artifacts_sha UNIQUE (sha256)
+);
+-- 已有安装的补列（幂等）。
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS size_bytes BIGINT;
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS format TEXT;
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS architecture TEXT;
+ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS note TEXT;
+CREATE INDEX IF NOT EXISTS idx_artifacts_created ON artifacts(created_at DESC);
+DROP TRIGGER IF EXISTS trg_artifacts_upd ON artifacts;
+CREATE TRIGGER trg_artifacts_upd BEFORE UPDATE ON artifacts
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 一次 REA 探测的结果。status 三态是刻意的：REA 把"引擎没装 / 目标格式不适用"
+-- 作为结构化结论返回（capability_unavailable / unsupported_target + remediation），
+-- 那是有价值的答案，不能和"真的跑挂了"混成一个 error 吞掉。
+CREATE TABLE IF NOT EXISTS artifact_probes (
+    id          BIGSERIAL PRIMARY KEY,
+    artifact_id BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    operation   TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('ok','unavailable','error')),
+    code        TEXT,
+    evidence_id TEXT,
+    provider    TEXT,
+    message     TEXT,
+    remediation TEXT,
+    payload     JSONB,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_artifact_probes_artifact
+    ON artifact_probes(artifact_id, id DESC);

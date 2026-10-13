@@ -13,6 +13,8 @@ import type {
   AgentDetail,
   AgentTrigger,
   ArchiveBatchItem,
+  Artifact,
+  ArtifactDetail,
   Asset,
   AssetInterceptRule,
   AssetInterceptRuleInput,
@@ -79,6 +81,7 @@ import type {
   SkillItem,
   SSProject,
   SSTask,
+  SampleFile,
   Stats,
   Task,
   TaskArchive,
@@ -1109,6 +1112,16 @@ export const api = {
   mcpTools: (id: number) => get<{ tools: MCPTool[] }>(`/mcp/${id}/tools`).then((r) => arr(r.tools)),
   refreshMcpServer: (id: number) => post<{ tools: MCPTool[] }>(`/mcp/${id}/refresh`, {}).then((r) => arr(r.tools)),
   mcpDoctor: (id: number) => post<MCPDoctorResult>(`/mcp/${id}/doctor`, {}),
+
+  // ---- 逆向工作台（产物 + REA 探测）----
+  reverseSamples: () => get<{ dir: string; files: SampleFile[] }>("/reverse/samples"),
+  reverseArtifacts: () => get<{ artifacts: Artifact[] }>("/reverse/artifacts").then((r) => arr(r.artifacts)),
+  reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`),
+  // 探测会真起 REA 子进程，比普通接口慢，别套短超时。
+  reverseRegister: (body: { path: string; name?: string; note?: string }) =>
+    post<ArtifactDetail>("/reverse/artifacts", body),
+  reverseReprobe: (id: number) => post<ArtifactDetail>(`/reverse/artifacts/${id}/probe`, {}),
+  reverseDelete: (id: number) => del<{ deleted: number }>(`/reverse/artifacts/${id}`),
 
   // ---- 资产同步 (ScopeSentry 数据源) ----
   ssStatus: () =>
