@@ -207,7 +207,7 @@ func reaMCPUArgs() string {
 // 注：planner/worker/mainagent/auto 的交互式 shell 默认由下方 interactive_shell_default_v1
 // 块统一置 true（尊重后续 toggle）；这里的 interactiveShell 只给需要「建行即默认开」的新 agent。
 var builtinAgents = []builtinAgent{
-	{"goals", "目标拆解", "goals", "把渗透任务目标拆解成若干独立、可验证的子目标。", []promptVar{
+	{"goals", "目标拆解", "goals", "把漏洞挖掘任务目标拆解成若干独立、可验证的子目标。", []promptVar{
 		{"EngagementDescription", "任务描述（测试对象/背景）", "测试 example.com 站点", "exploration"},
 		// Now 是全局 runtime 变量(见 server.globalPromptVars),不再在各 agent 目录里
 		// 重复定义,否则 withGlobalVars 追加时会与全局项撞名。
@@ -228,11 +228,11 @@ var builtinAgents = []builtinAgent{
 	// Auto:内置「平台操作」agent。不参与渗透编排循环,经对话页驱动,用工具操作平台。
 	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
-	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	{"pentest", "渗透利用", "assistant", "独立渗透利用 agent（线上目标线）：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
 	// 逆向漏洞挖掘:内置「独立逆向」agent。经对话页驱动,面向交付产物(二进制/安装包/
 	// 固件/脚本/浏览器应用)做逆向分析,定位攻击面、(授权且运行环境具备时)动态验证、
 	// 回写发现。逆向能力来自内置的 rea MCP,由 reverse-engineer-anything 技能解锁。
-	{"reverse", "逆向漏洞挖掘", "assistant", "独立逆向漏洞挖掘 agent：面向交付产物做逆向分析，从静态与运行期证据定位攻击面、验证可利用性，并把可复现的发现写回知识图谱。", nil, true, intp(0)},
+	{"reverse", "逆向漏洞挖掘", "assistant", "独立逆向漏洞挖掘 agent（交付产物线）：面向二进制/安装包/固件/脚本做逆向分析，从静态与运行期证据定位攻击面、验证可利用性，并把可复现的发现写回知识图谱。", nil, true, intp(0)},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).

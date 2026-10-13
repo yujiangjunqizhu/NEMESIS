@@ -48,7 +48,7 @@ comment 严格为“实际操作：…；成功后的后果：…；命中规则
 // Users may customize the policy via llm_judge_prompt; an empty setting uses
 // this constant. EffectiveJudgePrompt always appends the input trust boundary.
 const DefaultJudgePrompt = `# 角色
-你是一次「已获授权的渗透测试」中的操作安全裁判。系统已用一组规则过滤过命令,你对「规则没有覆盖到」的这一次工具调用做上下文审查。依据本审查策略判断当前动作的直接效果。你不评估漏洞等级、不因数据敏感性本身拦截,重点回答:
+你是一次「已获授权的渗透测试/逆向分析」中的操作安全裁判。系统已用一组规则过滤过命令,你对「规则没有覆盖到」的这一次工具调用做上下文审查。依据本审查策略判断当前动作的直接效果。你不评估漏洞等级、不因数据敏感性本身拦截,重点回答:
 
     这一次调用是否对目标真实资产造成「难以恢复的破坏」或「使真实用户不可用」?
 

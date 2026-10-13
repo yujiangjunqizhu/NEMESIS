@@ -4162,7 +4162,7 @@ export function llmRecordDetail(id: number, records = llmRecords) {
     request_body: JSON.stringify(
       {
         model: item.model,
-        system: "你是一个授权渗透测试系统的「执行者」…（省略）",
+        system: "你是一个授权渗透测试与逆向漏洞挖掘系统的「执行者」…（省略）",
         messages: [{ role: "user", content: "开始执行 system 提示里的这条意图：只做它、只产生事实、做完即停。" }],
         tools: ["bash", "insert_assets", "record_fact", "report_finding"],
       },
@@ -4187,7 +4187,7 @@ export function llmRecordDetail(id: number, records = llmRecords) {
       max_tokens: 8192,
       stream: true,
       system: [
-        { type: "text", text: "你是一个授权渗透测试系统的「执行者」…（省略）", cache_control: { type: "ephemeral" } },
+        { type: "text", text: "你是一个授权渗透测试与逆向漏洞挖掘系统的「执行者」…（省略）", cache_control: { type: "ephemeral" } },
       ],
       messages: [{ role: "user", content: "开始执行 system 提示里的这条意图：只做它、只产生事实、做完即停。" }],
       tools: [
