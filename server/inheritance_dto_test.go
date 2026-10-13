@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/yujiangjunqizhu/nemesis/db"
 )
 
 func TestInheritedDTOProvenance(t *testing.T) {

@@ -14,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/enrich"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/yujiangjunqizhu/nemesis/agent"
+	pgdb "github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/enrich"
+	"github.com/yujiangjunqizhu/nemesis/guard"
+	"github.com/yujiangjunqizhu/nemesis/intercept"
+	"github.com/yujiangjunqizhu/nemesis/traffic"
 	actool "github.com/Autumn-27/norma/tool"
 )
 

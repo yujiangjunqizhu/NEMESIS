@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/yujiangjunqizhu/nemesis/agent"
+	pgdb "github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/traffic"
 )
 
 const taskArchivePollInterval = 2 * time.Second

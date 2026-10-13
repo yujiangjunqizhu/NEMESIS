@@ -2,7 +2,27 @@
 
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+> **来源说明**：`0.3.15` 及更早版本的记录来自上游项目
+> [ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0），是本仓库的前身历史，按原样保留。
+
 ## [Unreleased]
+
+### 逆向工程
+
+#### 新增的功能
+
+- **内置 REA 逆向工程能力**：[REA](https://github.com/morluto/rea)（MIT，Copyright (c) 2026 morluto）v6.4.0 的源码收录于 `rea/`，由平台以 stdio MCP 方式内置启动（`node rea/scripts/rea.mjs mcp`），实测暴露 191 个逆向分析工具，覆盖二进制 / 安装包 / 固件 / 脚本 / Electron 等交付产物。工具经 `skills/reverse-engineer-anything`（frontmatter `mcps: rea`）门控解锁，不默认铺满每个 agent 的工具表。
+- **新增内置 agent「逆向漏洞挖掘」**（key `reverse`）：面向交付产物的独立逆向 agent，自己规划、自己执行、自己对抗式验证；默认绑定资产与漏洞回写工具，并默认可见逆向技能。
+
+### 修复
+
+- **ScopeSentry 技能的 frontmatter 解析**：`skills/scopesentry/SKILL.md` 的头部此前把 `## name:` 写在分隔线之间，YAML 解析失败导致技能名与描述为空、按名取不到该技能。现改为合法 frontmatter，并补上 `mcps: ScopeSentry` 以对齐代码注释里既定的门控意图。
+- **内置依赖的 Node 版本**：Dockerfile 的 Node 由 20 升到 22——REA 要求 `^22.19 || ^24.11 || >=26`，Node 20 下内置的逆向 MCP 起不来。
+
+### 变更
+
+- **重命名 ARTEX → NEMESIS**：Go module 路径、二进制名、环境变量前缀（`ARTEX_*` → `NEMESIS_*`）、Docker 镜像与服务名、前端品牌与登录用户名、脚本与文档全部统一。上游版权与许可（AGPL-3.0）按 §5 保留，来源与致谢见 README。
+- 本地安装脚本（`install.sh`）与 Dockerfile 现在会编译内置的 `rea/`（其 `dist/` 不入库）；裸机缺 Node 时会在安装阶段给出明确提示。
 
 ## [0.3.15] - 2026-10-07
 

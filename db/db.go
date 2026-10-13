@@ -1,4 +1,4 @@
-// Package db is the PostgreSQL data source for ARTEX (取代旧 graph 单文件 SQLite)。
+// Package db is the PostgreSQL data source for NEMESIS (取代旧 graph 单文件 SQLite)。
 // 它打开连接、应用 schema、并 seed 内置 agent 与变量目录。
 package db
 
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/config"
+	"github.com/yujiangjunqizhu/nemesis/config"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx database/sql driver ("pgx")
 )
@@ -89,7 +89,7 @@ func coordinateWithSchemaMigration(tx *sql.Tx) error {
 }
 
 // DSN resolves the PostgreSQL connection string and reports where it came from.
-// Precedence: env ARTEX_PG_DSN > config file (config.json). There is no
+// Precedence: env NEMESIS_PG_DSN > config file (config.json). There is no
 // built-in default — it errors if neither source is configured.
 func DSN() (dsn, source string, err error) {
 	return config.PostgresDSN()
@@ -229,6 +229,10 @@ var builtinAgents = []builtinAgent{
 	{"auto", "Auto", "assistant", "平台操作助手：用工具管理任务(建/看/暂停/给提示)与资产，并可创建/修改 skill、自定义工具、MCP。", nil, false, nil},
 	// 渗透测试:内置「独立渗透」agent。经对话页驱动,一人从侦察到收尾走完整条渗透链,自己规划自己执行自己验证。默认开启交互式 shell。
 	{"pentest", "渗透测试", "assistant", "独立渗透 agent：一人从侦察→找攻击面→深入利用→验证→收尾走完整条链，自己规划、自己执行、自己对抗式验证。", nil, true, intp(0)},
+	// 逆向漏洞挖掘:内置「独立逆向」agent。经对话页驱动,面向交付产物(二进制/安装包/
+	// 固件/脚本/浏览器应用)做逆向分析,定位攻击面、(授权且运行环境具备时)动态验证、
+	// 回写发现。逆向能力来自内置的 rea MCP,由 reverse-engineer-anything 技能解锁。
+	{"reverse", "逆向漏洞挖掘", "assistant", "独立逆向漏洞挖掘 agent：面向交付产物做逆向分析，从静态与运行期证据定位攻击面、验证可利用性，并把可复现的发现写回知识图谱。", nil, true, intp(0)},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).
@@ -354,6 +358,9 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // that MCP is enabled/configured.
 var builtinSkillVisibility = map[string][]string{
 	"api-recon": {"auto", "pentest", "worker"},
+	// 逆向技能默认只给「逆向漏洞挖掘」agent：它解锁内置 rea MCP 的 ~100 个工具，
+	// 面很宽，按需给其它 agent 打开更合适。
+	"reverse-engineer-anything": {"reverse"},
 }
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default
