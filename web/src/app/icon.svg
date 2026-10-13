@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="NEMESIS">
+  <!--
+    NEMESIS mark — a solid N with one clean fracture across its diagonal. The
+    letter stands; the break is where it gives. That single device is the whole
+    idea, so nothing else competes: no container, no gradient, no shadow, and the
+    fracture is cut perpendicular to the stroke so it reads as a section through
+    the letter rather than as damage.
+
+    Two constraints shape the geometry:
+      1. Auth pages render this through `brightness-0 invert`, so the mark must be
+         one opaque colour on a transparent background — the gap then survives
+         inversion as background showing through. Knocked-out lettering inside a
+         filled tile would invert into a single solid block.
+      2. It sits on light *and* dark chrome, so the colour is the midpoint of the
+         product's own Soft Pop preset pair (light #4F46E5 / dark #818CF8).
+  -->
+  <defs>
+    <clipPath id="nemesisBox">
+      <rect x="52" y="44" width="152" height="168"/>
+    </clipPath>
+  </defs>
+  <g fill="#6366F1" shape-rendering="geometricPrecision">
+    <rect x="52" y="44" width="32" height="168"/>
+    <rect x="172" y="44" width="32" height="168"/>
+    <g clip-path="url(#nemesisBox)">
+      <path d="M98.2 36.6 L143.9 123.9 L115.6 138.8 L69.8 51.4 Z"/>
+      <path d="M151.0 137.4 L186.2 204.6 L157.8 219.4 L122.6 152.2 Z"/>
+    </g>
+  </g>
+</svg>
