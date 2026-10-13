@@ -3224,7 +3224,7 @@ function CreateTaskSheet({
               <Label htmlFor="name">名称（可选）</Label>
               <Input
                 id="name"
-                placeholder="给任务起个便于识别的名字，例如：Acme 官网渗透"
+                placeholder="给任务起个便于识别的名字，例如：Acme 客户端逆向 / 官网漏洞挖掘"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />

@@ -245,7 +245,7 @@ function TaskTemplateManager({
                     id="task-template-name"
                     value={draft.name}
                     maxLength={120}
-                    placeholder="例如：外部 Web 渗透"
+                    placeholder="例如：外部 Web 漏洞挖掘"
                     onChange={(event) => updateDraft("name", event.target.value)}
                   />
                 </Field>
