@@ -28,6 +28,14 @@ export const THEME_PRESET_OPTIONS = [
     },
   },
   {
+    label: "Nemesis",
+    value: "nemesis",
+    primary: {
+      light: "oklch(0.5854 0.2041 277.12)",
+      dark: "oklch(0.6801 0.1583 276.93)",
+    },
+  },
+  {
     label: "Soft Pop",
     value: "soft-pop",
     primary: {

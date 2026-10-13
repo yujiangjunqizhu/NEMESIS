@@ -73,7 +73,7 @@ export default function SetupPage() {
             alt="NEMESIS"
             width={160}
             height={160}
-            className="relative brightness-0 invert dark:brightness-100 dark:invert-0"
+            className="relative brightness-0 invert dark:brightness-0 dark:invert-0"
           />
         </div>
       </div>
