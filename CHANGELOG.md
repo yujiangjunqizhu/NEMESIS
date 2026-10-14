@@ -20,6 +20,15 @@
 - **ScopeSentry 技能的 frontmatter 解析**：`skills/scopesentry/SKILL.md` 的头部此前把 `## name:` 写在分隔线之间，YAML 解析失败导致技能名与描述为空、按名取不到该技能。现改为合法 frontmatter，并补上 `mcps: ScopeSentry` 以对齐代码注释里既定的门控意图。
 - **内置依赖的 Node 版本**：Dockerfile 的 Node 由 20 升到 22——REA 要求 `^22.19 || ^24.11 || >=26`，Node 20 下内置的逆向 MCP 起不来。
 
+### 文档
+
+- **README 清掉上游作者的痕迹**：删掉「交流群」整节（那是上游作者的微信公众号 SecSentry 与二维码
+  `screenshots/wx.png`——不是本项目的社群，留着会把访客导流到原作者）与「参考」节（指向上游参考项目
+  oritera/Cairn）。
+- **移除 13 张上游界面截图**：它们展示的是 ARTEX 的界面（旧标志、旧品牌、旧单组导航、旧配色），与本
+  仓库当前版本已不一致，接在 README 开头的「截图预览」里会让人以为项目没改。截图待补。上游署名与
+  许可（AGPL-3.0 / MIT）原样保留在「来源与致谢」。
+
 ### 变更
 
 - **内置 REA 升级**：`rea/` 由 `e05d3399f` 升到上游 `b3c5672ce`（相差 294 个提交，其中 200 个是修复）。本次新增 16 个工具（无移除），新增 GDB / Rizin / Cutter 调试器族与 `inspect_rust_binary`、`inspect_electron_fuses`、`inspect_with_objdump`、`search_bytes` 等。接口未变（启动器路径、`doctor --json` 结构、Node 要求都一致），故 MCP 种子、doctor 端点、`/reverse` 工作台无需改动。
