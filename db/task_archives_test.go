@@ -197,9 +197,20 @@ VALUES($1,$2,0,'quota_exhausted','balance exhausted',$3,$4,$3)`, task.ID, llmPro
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.AddFinding(task.ID, nodeID, vulnclass, "archive finding", SeverityCritical, "summary", "evidence", "worker", []int64{assetID}); err != nil {
+	findingID, err := d.AddFinding(task.ID, nodeID, vulnclass, "archive finding", SeverityCritical, "summary", "evidence", "worker", []int64{assetID})
+	if err != nil {
 		t.Fatal(err)
 	}
+	// 复测历史也要走一遍归档/还原：会话链接会降级置空（会话不在归档范围内），
+	// 但复测记录本身必须回来。
+	retest, retestConv, _, err := d.CreateFindingRetest(t.Context(), findingID, "归档往返")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retest == nil || retestConv == nil {
+		t.Fatal("复测记录未创建")
+	}
+	defer func() { _, _ = d.Exec(`DELETE FROM conversations WHERE id=$1`, retestConv.ID) }()
 	archive, err := d.QueueTaskArchive(task.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +232,9 @@ VALUES($1,$2,0,'quota_exhausted','balance exhausted',$3,$4,$3)`, task.ID, llmPro
 	}
 	if snapshot.DataCounts["assets"] != 1 || snapshot.DataCounts["exploration_nodes"] < 2 {
 		t.Fatalf("unexpected snapshot counts: %#v", snapshot.DataCounts)
+	}
+	if snapshot.DataCounts["finding_retests"] != 1 {
+		t.Fatalf("快照未带上复测记录: %#v", snapshot.DataCounts)
 	}
 	if err := d.CompleteTaskArchive(archive.ID, snapshot, "/tmp/test-task.tar.zst", "abc", 100, 50); err != nil {
 		t.Fatal(err)
@@ -277,6 +291,18 @@ VALUES($1,$2,0,'quota_exhausted','balance exhausted',$3,$4,$3)`, task.ID, llmPro
 	}
 	if !warningFound {
 		t.Fatalf("missing deleted company warning: %v", warnings)
+	}
+	// 复测记录应随任务还原回来；会话不在归档范围内，故其链接被置空并给出降级警告。
+	var retestRows, retestsStillLinked int
+	if err := d.QueryRow(`SELECT count(*), count(conversation_id) FROM finding_retests WHERE finding_id=$1`,
+		findingID).Scan(&retestRows, &retestsStillLinked); err != nil {
+		t.Fatal(err)
+	}
+	if retestRows != 1 || retestsStillLinked != 0 {
+		t.Fatalf("复测未正确还原: 行数=%d 仍带会话链接=%d", retestRows, retestsStillLinked)
+	}
+	if !strings.Contains(strings.Join(warnings, "\n"), "复测记录的会话链接已置空") {
+		t.Fatalf("缺少复测会话降级警告: %v", warnings)
 	}
 	live, err := d.GetTask(task.ID)
 	if err != nil || live == nil {

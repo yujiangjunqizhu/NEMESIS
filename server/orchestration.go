@@ -503,6 +503,9 @@ func (s *Server) seedOrchestrationTools() {
 	s.upgradeReporterTriggerMessage() // 老库补迁移:让 reporter 回传 evidence_version(一次性)
 	s.seedFindingTrafficTools()       // 增加可选证据参数及只读证据工具，保留用户配置
 	s.seedFindingWorkflowTools()
+	// 必须在上面那段之后：它先完成 reporter 的绑定升级，再把 retester 追加进流量工具；
+	// 反过来会破坏那段迁移的"仍是旧默认值"守卫（详见函数注释）。
+	s.seedRetesterTrafficBindings()
 	// 注：pentest 的默认工具绑定无需迁移——BuiltinToolSeeds 在全新初始化时就把
 	// list_assets/insert_assets/report_finding/list_findings/list_companies 连同
 	// pentest 一起 seed 好了（项目尚无旧库，不做迁移）。

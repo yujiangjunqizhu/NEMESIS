@@ -240,6 +240,17 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	if err != nil {
 		return nil, err
 	}
+	// 复测记录里的 conversation_id 有指向 conversations 的外键，而会话不随任务归档——
+	// 原样插回会撞外键。置空并在结束时给降级警告，与其它"部分关联已降级"路径一致；
+	// 复测的结论/状态/摘要/证据本身完整保留。
+	remappedTables, retestConvsDropped, err := dropRestoredRetestConversations(remappedTables)
+	if err != nil {
+		return nil, fmt.Errorf("restore finding_retests: %w", err)
+	}
+	if retestConvsDropped > 0 {
+		warnings = append(warnings, fmt.Sprintf(
+			"有 %d 条复测记录的会话链接已置空（会话不在任务归档范围内；复测结论与证据均已保留）", retestConvsDropped))
+	}
 	// Insert graph rows in foreign-key order. The archived stub has no graph rows,
 	// so an ID conflict signals external corruption and must stop the restore.
 	for _, table := range []string{"exploration_nodes", "exploration_edges", "exploration_anchors", "task_constraints", "activity"} {
@@ -267,7 +278,8 @@ WHERE archive.id=$1 FOR UPDATE OF archive,task`, archiveID).Scan(&taskID, &expID
 	} else {
 		warnings = append(warnings, warning...)
 	}
-	for _, table := range []string{"task_asset_links", "findings"} {
+	// finding_retests 必须排在 findings 之后——它按 finding_id 外键引用后者。
+	for _, table := range []string{"task_asset_links", "findings", "finding_retests"} {
 		if err := insertArchiveRows(tx, table, remappedTables[table]); err != nil {
 			return nil, fmt.Errorf("restore %s: %w", table, err)
 		}
@@ -339,6 +351,30 @@ func firstArchiveRow(raw json.RawMessage) json.RawMessage {
 	return rows[0]
 }
 
+// dropRestoredRetestConversations 把归档里复测记录的 conversation_id 置空。
+// 该列有指向 conversations 的外键，而会话不在任务归档范围内，原样插回会撞外键；
+// 复测记录本身（结论/状态/摘要/证据/时间）完整保留。返回被置空的条数，供调用方
+// 给出降级警告。旧归档没有 finding_retests 表时原样返回。
+func dropRestoredRetestConversations(tables map[string]json.RawMessage) (map[string]json.RawMessage, int, error) {
+	rows, err := decodeArchiveRows(tables["finding_retests"])
+	if err != nil || len(rows) == 0 {
+		return tables, 0, err
+	}
+	dropped := 0
+	for _, row := range rows {
+		if v, ok := row["conversation_id"]; ok && v != nil {
+			row["conversation_id"] = nil
+			dropped++
+		}
+	}
+	out := make(map[string]json.RawMessage, len(tables))
+	for k, v := range tables {
+		out[k] = v
+	}
+	out["finding_retests"], err = json.Marshal(rows)
+	return out, dropped, err
+}
+
 func decodeArchiveRows(raw json.RawMessage) ([]map[string]any, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -387,7 +423,8 @@ func insertArchiveRows(tx *sql.Tx, table string, raw json.RawMessage) error {
 	allowed := map[string]bool{
 		"exploration_nodes": true, "exploration_edges": true, "exploration_anchors": true,
 		"task_constraints": true, "activity": true, "task_asset_links": true, "findings": true,
-		"llm_records": true, "llm_usage": true, "skill_usage": true, "tool_usage": true,
+		"finding_retests": true,
+		"llm_records":     true, "llm_usage": true, "skill_usage": true, "tool_usage": true,
 		"side_question_sessions": true, "side_question_requests": true,
 	}
 	if !allowed[table] {

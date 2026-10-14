@@ -170,3 +170,28 @@ func (s *Server) toolBindFindingTraffic() actool.CoreTool {
 			return jsonResult(trafficSummary(list))
 		})
 }
+
+// seedRetesterTrafficBindings 给「漏洞复测」agent 绑上流量工具。它原本一个都没有，
+// 于是复测跑完一轮，"这个洞修了没有"的流量证据接不上（README 里记的已知限制）。
+// 给的是与 reporter 同款的读/写入口，由 retester 在核实后主动绑定——提示词第 7 条
+// 写明了纪律：域名与时间只用于筛选、不证明归属，所以**不做按时间窗自动绑定**，
+// 那种启发式会把无关流量当成证据。
+//
+// 必须独立于 seedFindingWorkflowTools 调用、且在它**之后**：那段迁移里的守卫是
+// "agents 仍等于旧默认值时才升级"，若先把 retester 追加进 traffic_search 的 agents，
+// 守卫就不再匹配，reporter 会永远拿不到 traffic_search（这个坑实测踩过一次）。
+// AddAgentToToolBinding 本身就是幂等追加，另有独立标志保证只跑一次、不复活用户后来
+// 手动解开的绑定。
+func (s *Server) seedRetesterTrafficBindings() {
+	const flag = "finding_workflow_tools_v4_retester_traffic"
+	if value, _, _ := s.m.pg.GetSetting(flag); value == "true" {
+		return
+	}
+	if err := s.m.pg.AddAgentToToolBinding("retester", []string{
+		"get_finding_traffic", "bind_finding_traffic", "traffic_search", "traffic_get", "traffic_blob",
+	}); err != nil {
+		log.Printf("[evidence] bind traffic tools to retester: %v", err)
+		return
+	}
+	_ = s.m.pg.SetSetting(flag, "true")
+}

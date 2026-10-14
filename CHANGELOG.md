@@ -33,6 +33,20 @@
   `TrafficBindings` 同理），由导出处理器用一次批量查询填入，载入失败不阻断导出但记日志。
   任务归档包仍未包含复测、也未自动关联流量包（README 已如实更新）。
 
+- **复测历史随任务归档/还原**：归档清单新增 `finding_retests`（连同还原白名单），任务归档一圈
+  回来不再是"这个洞修了没有"一无所知。会话不在归档范围内，所以还原时复测的 `conversation_id`
+  会被置空并给出降级提示（结论与证据完整保留）；旧归档没有该表时原样跳过。
+- **复测可关联流量证据**：`retester` 原本一个流量工具都没有。现给它与 reporter 同款的
+  读/写入口（`traffic_search` / `traffic_get` / `traffic_blob` / `get_finding_traffic` /
+  `bind_finding_traffic`），并在其提示词里写明纪律：**域名与时间只用于筛选、不证明归属**，
+  核实后再按复现顺序绑定，没有确切匹配就如实说明未绑定。
+  刻意**不做**"按时间窗自动绑定"——流量快照表没有会话/任务列，按时间归属会把并发运行的无关
+  流量当成证据，违反平台既有的证据纪律。
+  - 踩坑记录：这个绑定必须放在 `seedFindingWorkflowTools` **之后**独立执行。第一版塞进了那段
+    迁移内部，结果 `AddAgentToToolBinding` 先把 retester 追加进 `traffic_search` 的 agents，
+    破坏了紧随其后那段迁移"agents 仍等于旧默认值时才升级"的守卫，**reporter 从此拿不到
+    traffic_search**——由 `TestFindingWorkflowReporterBindsBeforeWritingReport` 当场抓出。
+
 ### 移除
 
 - **下线 `POST /api/gc` 空接口**：它恒返回 `{"removed": 0}`，代码注释写着 "GC not yet implemented"，
