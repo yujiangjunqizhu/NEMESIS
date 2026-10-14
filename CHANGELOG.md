@@ -11,18 +11,25 @@
 
 #### 新增的功能
 
-- **内置 REA 逆向工程能力**：[REA](https://github.com/morluto/rea)（MIT，Copyright (c) 2026 morluto）v6.4.0 的源码收录于 `rea/`，由平台以 stdio MCP 方式内置启动（`node rea/scripts/rea.mjs mcp`），实测暴露 191 个逆向分析工具，覆盖二进制 / 安装包 / 固件 / 脚本 / Electron 等交付产物。工具经 `skills/reverse-engineer-anything`（frontmatter `mcps: rea`）门控解锁，不默认铺满每个 agent 的工具表。
+- **内置 REA 逆向工程能力**：[REA](https://github.com/morluto/rea)（MIT，Copyright (c) 2026 morluto）v6.4.0 的源码收录于 `rea/`，由平台以 stdio MCP 方式内置启动（`node rea/scripts/rea.mjs mcp`），实测暴露 207 个逆向分析工具，覆盖二进制 / 安装包 / 固件 / 脚本 / Electron 等交付产物。工具经 `skills/reverse-engineer-anything`（frontmatter `mcps: rea`）门控解锁，不默认铺满每个 agent 的工具表。
 - **新增内置 agent「逆向漏洞挖掘」**（key `reverse`）：面向交付产物的独立逆向 agent，自己规划、自己执行、自己对抗式验证；默认绑定资产与漏洞回写工具，并默认可见逆向技能。
 
 ### 修复
 
+- **逆向拦截闸门覆盖不全**：原先 4 条规则是**逐个枚举工具名**的，实测漏掉了 14 个"真执行/真抓取/真落盘"的工具（`start_adb_app`、`capture_web_screenshot`、`observe_native_*`、`extract_artifact` 等在旧版就已存在）。改为**按动词族**设闸（`start|resume|load|install|push`、`*_console`/`*_command`、`capture_*`/`observe_*`、`pull_adb_*`/`read_adb_*`、`extract_*`/`export_*`），上游再加调试器也不会漏。已有库通过 v2 迁移就地拓宽（只动仍是旧正则的行，用户改过的不碰）。
 - **ScopeSentry 技能的 frontmatter 解析**：`skills/scopesentry/SKILL.md` 的头部此前把 `## name:` 写在分隔线之间，YAML 解析失败导致技能名与描述为空、按名取不到该技能。现改为合法 frontmatter，并补上 `mcps: ScopeSentry` 以对齐代码注释里既定的门控意图。
 - **内置依赖的 Node 版本**：Dockerfile 的 Node 由 20 升到 22——REA 要求 `^22.19 || ^24.11 || >=26`，Node 20 下内置的逆向 MCP 起不来。
 
 ### 变更
 
+- **内置 REA 升级**：`rea/` 由 `e05d3399f` 升到上游 `b3c5672ce`（相差 294 个提交，其中 200 个是修复）。本次新增 16 个工具（无移除），新增 GDB / Rizin / Cutter 调试器族与 `inspect_rust_binary`、`inspect_electron_fuses`、`inspect_with_objdump`、`search_bytes` 等。接口未变（启动器路径、`doctor --json` 结构、Node 要求都一致），故 MCP 种子、doctor 端点、`/reverse` 工作台无需改动。
+- **内置逆向技能升到上游 v42**（正文 285 → 341 行，4 个 references 更新）。适配点：把 `mcps:` 指向内置 `rea` 执行器，并把所有 `npx -y rea-agents@latest` 指引换成内置启动器 `node rea/scripts/rea.mjs`——本仓库内置 REA，不联网、不装 npm 包。
 - **重命名 ARTEX → NEMESIS**：Go module 路径、二进制名、环境变量前缀（`ARTEX_*` → `NEMESIS_*`）、Docker 镜像与服务名、前端品牌与登录用户名、脚本与文档全部统一。上游版权与许可（AGPL-3.0）按 §5 保留，来源与致谢见 README。
 - 本地安装脚本（`install.sh`）与 Dockerfile 现在会编译内置的 `rea/`（其 `dist/` 不入库）；裸机缺 Node 时会在安装阶段给出明确提示。
+
+### 新增的护栏
+
+- `db/testdata/rea-mcp-tools.txt`：内置 REA 的工具清单快照（207 个）。配一条漂移测试——凡属"附加/执行、抓取、读设备、落盘"族的工具，拦截规则必须命中。**下次升级 rea 时刷新快照，测试会把任何新的动态工具逼到闸门面前。**
 
 ## [0.3.15] - 2026-10-07
 

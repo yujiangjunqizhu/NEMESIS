@@ -67,8 +67,8 @@ NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把
 做成了平台的一等能力，而不是外挂一个 CLI：
 
 - **源码内置、离线可用**：REA v6.4.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
-  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **191 个**逆向分析工具。
-- **按需解锁，不污染工具表**：这 191 个工具由 [`skills/reverse-engineer-anything`](skills/reverse-engineer-anything)
+  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **207 个**逆向分析工具。
+- **按需解锁，不污染工具表**：这 207 个工具由 [`skills/reverse-engineer-anything`](skills/reverse-engineer-anything)
   门控（frontmatter `mcps: rea`）——技能被调用时才解锁，避免每个 agent 的工具表被铺满。
 - **专用 agent**：内置的「**逆向漏洞挖掘**」（key `reverse`）面向二进制 / 安装包 / 固件 / 脚本 /
   Electron 应用，自己做规划、执行与对抗式验证，并把确认的漏洞与资产回写进知识图谱。
@@ -110,9 +110,9 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 **③ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
 再**把提取出的二进制交给 REA 分析**。固件走"静态提取 + 静态分析"这条线。
 
-> 安全闸门：REA 的 ~191 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
+> 安全闸门：REA 的 ~207 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
 > 的规则约束。平台已默认播种四条 `ask` 规则，覆盖**附加/执行目标进程、运行时抓取、读取真实设备、
-> 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"191 次点头"。
+> 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"207 次点头"。
 
 ---
 

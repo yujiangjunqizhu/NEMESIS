@@ -317,6 +317,9 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedREInterceptRules(); err != nil {
 		return fmt.Errorf("seed RE intercept rules: %w", err)
 	}
+	if err := d.seedREInterceptRulesV2(); err != nil {
+		return fmt.Errorf("widen RE intercept rules: %w", err)
+	}
 	if err := d.seedBuiltinTaskTemplates(); err != nil {
 		return fmt.Errorf("seed builtin task templates: %w", err)
 	}
@@ -674,27 +677,33 @@ type reInterceptRule struct {
 // `^mcp__rea(_<executor>)?__` prefix so executors registered later (rea_win /
 // rea_android / …, see design/re-dynamic-analysis.md) are covered without new
 // rules. Read-only families are deliberately absent — see seedREInterceptRules.
+//
+// 按【动词族】设闸而不是枚举工具名：一开始是枚举的，结果上游 207 个工具里有 14 个
+// "真执行/真抓取/真落盘"的工具漏在闸门外（其中 start_adb_app、capture_web_screenshot、
+// observe_native_*、extract_artifact 在旧版就已存在）。枚举法每次上游加一个调试器
+// 都要人工补一次，迟早再漏；族规则只描述"什么算危险动作"。
+// 仍刻意不设闸的是纯枚举类：list_*（含 list_adb_devices / list_cutter_sessions）。
 func reInterceptRules() []reInterceptRule {
 	return []reInterceptRule{
 		{
 			Name:    "[内置] 逆向 · 附加/执行目标进程",
-			Pattern: `^mcp__rea(_\w+)?__(start_frida_session|resume_frida_session|load_frida_script)$`,
-			Message: "逆向工具要真实附加/执行目标进程（Frida 会话），可能改变目标状态。请确认目标与动作都在授权范围内",
+			Pattern: `^mcp__rea(_\w+)?__((start|resume|load|install|push)_\w+|gdb_console|\w+_command)$`,
+			Message: "逆向工具要真实附加/执行目标（Frida / GDB / Rizin / Cutter 调试会话、任意引擎命令，或向设备安装/写入），可能改变目标状态。请确认目标与动作都在授权范围内",
 		},
 		{
 			Name:    "[内置] 逆向 · 运行时抓取",
-			Pattern: `^mcp__rea(_\w+)?__(capture_process_scenario|capture_browser_scenario|capture_electron_scenario|capture_native_ui_scenario|observe_web_execution|observe_javascript_runtime)$`,
-			Message: "逆向工具要拉起并观察真实运行时（进程/浏览器/Electron），会执行目标。请确认授权范围",
+			Pattern: `^mcp__rea(_\w+)?__(capture_\w+|observe_\w+)$`,
+			Message: "逆向工具要拉起并观察真实运行时（进程/浏览器/Electron/原生 UI），会执行目标。请确认授权范围",
 		},
 		{
 			Name:    "[内置] 逆向 · 读取真实设备",
-			Pattern: `^mcp__rea(_\w+)?__(inspect_adb_device|pull_adb_package|pull_adb_file|capture_adb_screen|read_adb_logcat)$`,
+			Pattern: `^mcp__rea(_\w+)?__(inspect_adb_device|pull_adb_\w+|read_adb_\w+)$`,
 			Message: "逆向工具要读取真实设备（adb）：可能拉取设备上的应用与数据。请确认设备属于授权范围",
 		},
 		{
 			Name:    "[内置] 逆向 · 落盘写入",
-			Pattern: `^mcp__rea(_\w+)?__(extract_firmware|export_evidence_bundle|export_web_scripts)$`,
-			Message: "逆向工具要写入文件系统（提取固件 / 导出证据包或脚本）。请确认输出路径，避免覆盖已有证据",
+			Pattern: `^mcp__rea(_\w+)?__(extract_\w+|export_\w+)$`,
+			Message: "逆向工具要写入文件系统（提取产物/固件、导出证据或脚本）。请确认输出路径，避免覆盖已有证据",
 		},
 	}
 }
@@ -727,6 +736,41 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		}
 	}
 	return d.SetSetting("intercept_re_rules_v1", "done")
+}
+
+// reInterceptRulesV1Patterns are the narrow, name-enumerating patterns v1 shipped.
+// Kept only so v2 can recognise an untouched v1 row (and leave an edited one alone).
+var reInterceptRulesV1Patterns = []string{
+	`^mcp__rea(_\w+)?__(start_frida_session|resume_frida_session|load_frida_script)$`,
+	`^mcp__rea(_\w+)?__(capture_process_scenario|capture_browser_scenario|capture_electron_scenario|capture_native_ui_scenario|observe_web_execution|observe_javascript_runtime)$`,
+	`^mcp__rea(_\w+)?__(inspect_adb_device|pull_adb_package|pull_adb_file|capture_adb_screen|read_adb_logcat)$`,
+	`^mcp__rea(_\w+)?__(extract_firmware|export_evidence_bundle|export_web_scripts)$`,
+}
+
+// seedREInterceptRulesV2 widens the four built-in RE gates that v1 shipped as
+// name-by-name enumerations. v1's list let 14 dynamic tools through — upstream REA
+// grew whole debugger families (GDB / Rizin / Cutter) and even the version v1 was
+// written against already had start_adb_app / capture_web_screenshot /
+// observe_native_* / extract_artifact outside the gate. v2 replaces them with verb
+// families, which do not need editing every time upstream adds a tool.
+//
+// Updated in place by name rather than inserted: the names are identical, and a
+// second row of the same name would double every approval prompt. Only rows still
+// carrying one of the v1 patterns are touched, so a rule the user rewrote stays
+// theirs. Gated by its own flag.
+func (d *DB) seedREInterceptRulesV2() error {
+	if v, _, _ := d.GetSetting("intercept_re_rules_v2"); v == "done" {
+		return nil
+	}
+	for _, r := range reInterceptRules() {
+		if _, err := d.Exec(`
+UPDATE intercept_rules SET pattern = $2, message = $3
+WHERE name = $1 AND pattern = ANY($4)`,
+			r.Name, r.Pattern, r.Message, reInterceptRulesV1Patterns); err != nil {
+			return fmt.Errorf("widen rule %q: %w", r.Name, err)
+		}
+	}
+	return d.SetSetting("intercept_re_rules_v2", "done")
 }
 
 // seedBuiltinTaskTemplates ships a built-in preset so "对着一个交付产物挖洞" is a
