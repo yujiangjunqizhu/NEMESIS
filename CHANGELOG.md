@@ -24,6 +24,7 @@
 
 - **内置 REA 升级**：`rea/` 由 `e05d3399f` 升到上游 `b3c5672ce`（相差 294 个提交，其中 200 个是修复）。本次新增 16 个工具（无移除），新增 GDB / Rizin / Cutter 调试器族与 `inspect_rust_binary`、`inspect_electron_fuses`、`inspect_with_objdump`、`search_bytes` 等。接口未变（启动器路径、`doctor --json` 结构、Node 要求都一致），故 MCP 种子、doctor 端点、`/reverse` 工作台无需改动。
 - **内置逆向技能升到上游 v42**（正文 285 → 341 行，4 个 references 更新）。适配点：把 `mcps:` 指向内置 `rea` 执行器，并把所有 `npx -y rea-agents@latest` 指引换成内置启动器 `node rea/scripts/rea.mjs`——本仓库内置 REA，不联网、不装 npm 包。
+  - **未收录**上游同时新增的 `rea-ci-tests-audit` 技能：它审的是 **REA 自己的 CI 与测试套件**（面向 REA 维护者，不是逆向分析），且它的正文要求遵循 `AGENTS.md` / `docs/testing.md` / `CONTRIBUTING.md`——这三份文件在本仓库都不存在（REA 的 `docs/` 与仓库级文档我们没有内置），收进来等于让 agent 去读不存在的路径。它还自带一份 `agents/openai.yaml`，与本平台的 MCP 接法无关。
 - **重命名 ARTEX → NEMESIS**：Go module 路径、二进制名、环境变量前缀（`ARTEX_*` → `NEMESIS_*`）、Docker 镜像与服务名、前端品牌与登录用户名、脚本与文档全部统一。上游版权与许可（AGPL-3.0）按 §5 保留，来源与致谢见 README。
 - 本地安装脚本（`install.sh`）与 Dockerfile 现在会编译内置的 `rea/`（其 `dist/` 不入库）；裸机缺 Node 时会在安装阶段给出明确提示。
 
