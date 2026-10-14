@@ -168,12 +168,17 @@ docker compose up -d          # 拉取 yujiangjunqizhu/nemesis 镜像 + postgres
 
 ### 方式三：下载预编译二进制（Releases）
 
-到 [Releases](https://github.com/yujiangjunqizhu/NEMESIS/releases) 下载对应平台的 zip，解压后得到 `nemesis` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `config.example.json`：
+到 [Releases](https://github.com/yujiangjunqizhu/NEMESIS/releases) 下载对应平台的 zip，解压后得到 `nemesis` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `rea/`（源码）+ `config.example.json`：
 
 ```bash
-cp config.example.json config.json   # 填好 database 连接
-./start.sh                           # → http://localhost:8787
+cd rea && npm ci && npm run compile && cd ..   # 一次性：编译内置的逆向能力（需 Node ≥ 22）
+cp config.example.json config.json             # 填好 database 连接
+./start.sh                                     # → http://localhost:8787
 ```
+
+> ⚠️ **那条 `npm ci && npm run compile` 不能省**。发布包里只带 `rea/` 的**源码**（`dist/` 与
+> `node_modules/` 是构建产物、且含平台相关二进制，不能跨平台打包），不编译的话平台本身能跑，
+> 但内置的 `rea` MCP 起不来、**逆向工具列表会是空的**。走 Docker 镜像则不需要这一步（镜像里已编译）。
 
 > 请用 `start.sh` / `start.bat` 启动，而不是直接跑 `./nemesis`。它是个守护脚本：程序退出后按退出码决定是否重新拉起，**页面上的[一键更新](#方式一页面一键更新推荐)靠它完成换装**。直接运行 `./nemesis` 时更新完就不会被拉起了。
 > 后台常驻：`nohup ./start.sh >nemesis.log 2>&1 &`。

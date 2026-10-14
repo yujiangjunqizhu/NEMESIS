@@ -3,9 +3,12 @@
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 > **来源说明**：`0.3.15` 及更早版本的记录来自上游项目
-> [ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0），是本仓库的前身历史，按原样保留。
+> [ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0），按原样保留。**它们属于上游的版本线，与本仓库的
+> 版本号不是一回事**——本仓库自 `0.1.0` 从头计数（0.1.0 排在 0.3.15 上方是因为按时间倒序，不代表版本高低）。
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-10-14
 
 ### 逆向工程
 

@@ -182,6 +182,14 @@ package_binary() {
     chmod +x "$package_root/start.sh"
   fi
   cp -R skills "$package_root/"
+  # 内置的 REA 必须随包发出：平台的 rea MCP 指向 <BaseDir>/rea/scripts/rea.mjs，不带它的
+  # 话用户解压后逆向能力直接失效（发现工具报错、工具列表为空），而那是这个产品的招牌能力。
+  # 只带源码：node_modules 与 dist 是构建产物，且其中含平台相关的二进制，必须在目标机上
+  # 自行 `cd rea && npm ci && npm run compile`（README「方式三」有说明）。
+  if [ -d rea ]; then
+    command -v rsync >/dev/null 2>&1 || die "打包 rea/ 需要 rsync"
+    rsync -a --exclude=node_modules --exclude=dist rea/ "$package_root/rea/"
+  fi
   cp config.example.json "$package_root/"
   if [ -f README.md ]; then cp README.md "$package_root/"; fi
   (cd "$NEMESIS_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
