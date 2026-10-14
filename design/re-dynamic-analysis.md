@@ -32,6 +32,7 @@ NEMESIS 已把 REA（v6.4.0，MIT）作为**内置能力**接入：源码在 `re
 |---|---|
 | MCP 传输 | **仅 stdio**（`serveStdio`）。无 HTTP/SSE。 |
 | 动态能力依赖 | Frida（可选 npm 依赖）、宿主进程访问、adb（`REA_ADB_PATH`）、浏览器/Electron 运行时 |
+| **持久调试会话（v42 新增）** | GDB 与 Rizin/Cutter 会话**仅 Linux**——REA 用 `/proc` 校验 inferior 的描述符与输出路由。macOS 上实测返回 `capability_unavailable`，非配置问题。引擎自备：`REA_GDB_COMMAND`、`REA_CUTTER_BRIDGE_DIR` |
 | 需要 GUI 宿主 | **Hopper**（app + Python bridge）、**JEB**（`REA_JEB_MCP_URL`，客户端须运行） |
 | 需要特定宿主能力 | tshark/pcap 需 Linux + `prlimit`；pwntools/pwndbg 需 Python；`REA_TSHARK_COMMAND`、`REA_BINWALK_COMMAND`、`REA_UNBLOB_COMMAND`、`REA_WABT_BIN_DIRECTORY` 等均为**外部路径注入** |
 | 能力自检 | `rea doctor` / `rea mcp doctor`：逐项产出 `classification ∈ {healthy, missing_analysis_engine, config_drift, …}` + `remediation` |
@@ -98,6 +99,24 @@ NEMESIS 已把 REA（v6.4.0，MIT）作为**内置能力**接入：源码在 `re
 - 可选 `devices` / `group_add`（涉及 USB 调试设备时）。
 
 **收益**：Frida 会话、进程抓取、`inspect_binary_layout`(pwntools)、`inspect_recorded_crash` 等直接可用。
+
+**新增约束（上游 v42 带来 GDB / Rizin 后实测）**：REA 的**持久调试会话是 Linux 专属**——
+它用 `/proc` 校验 inferior 的描述符与输出路由。实测在 macOS 上调 `start_gdb_session` 与
+`start_rizin_debug_session` 都返回结构化拒绝：
+
+```
+capability_unavailable — Persistent GDB sessions are available only on Linux because
+REA verifies live inferior output descriptors through /proc.
+capability_unavailable — Persistent Rizin debugger sessions require Linux /proc
+descriptor readback to verify inferior detachment and output routing.
+```
+
+这意味着"动态分析落在 Linux 执行器上"不再是我们的偏好，而是**上游的硬限制**：本机
+macOS 开发环境下这六个工具（`start_/close_/status` × GDB、Rizin）结构性不可用，换配置也
+没用。好消息是主容器本身就是 Debian Linux，L1 这条线天然满足；坏消息是引擎仍需自备
+（`REA_GDB_COMMAND` / `REA_CUTTER_BRIDGE_DIR`，见 README「让分析引擎可用」）——且我们
+**刻意不预装**它们。
+
 **代价**：容器权限放宽，须配合 §7 的闸门与最小挂载。
 
 ### L2 · 远程执行器（核心解法，也是"虚拟机/模拟器"的正解）
