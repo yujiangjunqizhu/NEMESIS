@@ -72,11 +72,51 @@ NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把
   门控（frontmatter `mcps: rea`）——技能被调用时才解锁，避免每个 agent 的工具表被铺满。
 - **专用 agent**：内置的「**逆向漏洞挖掘**」（key `reverse`）面向二进制 / 安装包 / 固件 / 脚本 /
   Electron 应用，自己做规划、执行与对抗式验证，并把确认的漏洞与资产回写进知识图谱。
-- **分析引擎全部可选**：核心静态分析只依赖 Node 即可运行；Ghidra / IDA / Hopper / JADX / Frida /
-  Binwalk / Unblob / tshark / pwntools / WABT 等引擎按需接入，未提供时对应工具如实报告不可用。
+- **分析引擎全部可选**：核心静态分析只依赖 Node 即可运行。反编译与调试引擎（Ghidra / IDA /
+  Hopper / JADX / JEB / Frida / **GDB / Rizin / Cutter**）、解析与提取工具（Binwalk / Unblob /
+  **objdump** / apktool / WABT / sqlite）、抓包与信号（tshark / sigrok）、以及 adb / pwntools 等
+  按需接入；未提供时对应工具如实报告不可用并给出补救建议（`/reverse` 工作台与 MCP 页的「环境自检」
+  都能看到同一份结论）。
 
 > 运行时依赖 **Node ≥ 22**（REA 要求 `^22.19 || ^24.11 || >=26`）。Docker 镜像已内置；裸机安装
 > 由 `install.sh` 负责编译，缺失 Node 会给出提示。
+
+### 让分析引擎可用
+
+REA 不内置反编译器，也**不会替你安装引擎**——它只负责"指挥"：把活派给宿主上已有的引擎，引擎不在就如实报
+不可用。所以接引擎是**配路径**，不是装 REA 的一部分。
+
+**在哪配**：「系统 → MCP」→ 点 `rea` → 编辑 → **环境变量**（JSON），例如：
+
+```json
+{ "GHIDRA_INSTALL_DIR": "/opt/ghidra_12.1_PUBLIC", "REA_GDB_COMMAND": "/usr/local/bin/gdb" }
+```
+
+这些变量会注入 REA 子进程的环境（`NewStdioClient` 把该行的 env 叠加到父进程环境上），**下一次调用起
+新进程即生效**，不必重启、不必重装、不必重建镜像。
+
+| 能力 | 变量 | 备注 |
+|---|---|---|
+| Ghidra 反编译 | `GHIDRA_INSTALL_DIR` | 指向解压后的 Ghidra 目录（headless） |
+| IDA | `REA_IDA_MCP_CONFIG` | 指向既有 IDA MCP 的注册 JSON |
+| Hopper | `HOPPER_LAUNCHER_PATH` | **需要 Hopper GUI 在运行** |
+| JADX | `REA_JADX_MCP_JAR` | |
+| JEB | `REA_JEB_MCP_URL` | **需要 JEB 客户端在运行** |
+| GDB 调试会话 | `REA_GDB_COMMAND` | v42 新增的调试器族 |
+| Rizin / Cutter | `REA_CUTTER_BRIDGE_DIR` | v42 新增 |
+| objdump 分节/符号 | `REA_OBJDUMP_COMMAND` | 不配则用 `$PATH` 里的 objdump |
+| Binwalk / Unblob | `REA_BINWALK_COMMAND` / `REA_UNBLOB_COMMAND` | 固件提取 |
+| apktool | `REA_APKTOOL_COMMAND` | |
+| .NET 反编译 | `REA_ILSPY_CMD_PATH` | 注意是 `_CMD_PATH` |
+| WABT（WASM） | `REA_WABT_BIN_DIRECTORY` | |
+| adb（设备） | `REA_ADB_PATH` | |
+| tshark / sigrok | `REA_TSHARK_COMMAND` / `REA_SIGROK_COMMAND` | 抓包 / 信号 |
+
+**怎么确认配对了**：改完点该卡片的「**环境自检**」——它直接跑 REA 的 `doctor`，逐项给出"缺哪个引擎 /
+怎么补"；工具调不通时返回的也是同一份结构化结论（不是一句"失败"）。`/reverse` 工作台的探测结果同源。
+
+> 刻意**不**把这些引擎预装进镜像：镜像已经带 Node + Playwright + chromium，再塞 Ghidra/JDK/IDA 体积会失控，
+> 且多数用户的授权与许可不覆盖这些商用工具。按需在宿主上接，用完即走。
 
 ### 执行器拓扑（本地 / 远程）
 

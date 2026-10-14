@@ -94,12 +94,17 @@ type reaEnvelope struct {
 // is recorded as `unavailable` with its remediation — that is REA answering the
 // question, not REA failing. The parsed envelope is returned alongside so callers
 // can read the subject (format/architecture) without re-parsing.
-func runREAOp(ctx context.Context, artifactID int64, op, path string) (*db.ArtifactProbe, reaEnvelope) {
-	p := &db.ArtifactProbe{ArtifactID: artifactID, Operation: op}
+//
+// label is what lands in the probe row; extra holds positional CLI arguments that
+// come after the path (some operations take one, e.g. objdump's operation).
+func runREAOp(ctx context.Context, artifactID int64, label, op, path string, extra ...string) (*db.ArtifactProbe, reaEnvelope) {
+	p := &db.ArtifactProbe{ArtifactID: artifactID, Operation: label}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "node", reaScriptPath(), op, path, "--json")
+	argv := append([]string{reaScriptPath(), op, path}, extra...)
+	argv = append(argv, "--json")
+	cmd := exec.CommandContext(ctx, "node", argv...)
 	out, err := cmd.Output()
 	if len(out) == 0 {
 		p.Status = "error"
@@ -131,38 +136,67 @@ func runREAOp(ctx context.Context, artifactID int64, op, path string) (*db.Artif
 	return p, env
 }
 
+// reaProbe is one planned operation: the CLI subcommand, the label stored on the
+// probe row (so the UI can distinguish e.g. two objdump operations), and any
+// positional arguments that follow the path.
+type reaProbe struct {
+	op    string
+	label string
+	extra []string
+}
+
 // probePlan picks the operations worth running for a detected format. Running an
 // operation that cannot apply (PE resources on a Mach-O) only produces noise, and
 // REA is explicit about which formats each operation accepts.
-func probePlan(format string) []string {
+func probePlan(format string) []reaProbe {
+	objdump := reaProbe{op: "inspect-with-objdump", label: "inspect-with-objdump section_headers",
+		extra: []string{"section_headers"}}
 	switch {
 	case strings.HasPrefix(format, "mach-o"):
 		// Universal/fat containers must be thinned before some ops accept them;
 		// list-architectures and inspect-signature both handle fat binaries.
 		if format == "mach-o" {
-			return []string{"inspect-signature", "inspect-go-binary"}
+			return []reaProbe{
+				{op: "inspect-signature", label: "inspect-signature"},
+				{op: "inspect-go-binary", label: "inspect-go-binary"},
+				// 对非 Rust 也给出 bits / byte order，是 list-architectures 不给的身份信息。
+				{op: "inspect-rust-binary", label: "inspect-rust-binary"},
+				objdump,
+			}
 		}
-		return []string{"inspect-signature"}
+		return []reaProbe{
+			{op: "inspect-signature", label: "inspect-signature"},
+			objdump,
+		}
 	case strings.HasPrefix(format, "pe"):
-		return []string{"inspect-pe-resources", "inspect-managed-artifact"}
+		return []reaProbe{
+			{op: "inspect-pe-resources", label: "inspect-pe-resources"},
+			{op: "inspect-managed-artifact", label: "inspect-managed-artifact"},
+			objdump,
+		}
 	default: // elf, wasm, 未知格式
-		return []string{"inspect-binary-layout", "inspect-go-binary"}
+		return []reaProbe{
+			{op: "inspect-binary-layout", label: "inspect-binary-layout"},
+			{op: "inspect-go-binary", label: "inspect-go-binary"},
+			{op: "inspect-rust-binary", label: "inspect-rust-binary"},
+			objdump,
+		}
 	}
 }
 
 // runArtifactProbes runs the identity probe first (it is the only source of the
 // format), records it, then runs the format-appropriate set.
 func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
-	ident, env := runREAOp(ctx, a.ID, "list-architectures", a.Path)
+	ident, env := runREAOp(ctx, a.ID, "list-architectures", "list-architectures", a.Path)
 	if err := s.m.pg.SaveArtifactProbe(ident); err != nil {
 		return err
 	}
 	if err := s.m.pg.SetArtifactIdentity(a.ID, env.Subject.Format, env.Subject.Architecture); err != nil {
 		return err
 	}
-	for _, op := range probePlan(env.Subject.Format) {
-		pr, _ := runREAOp(ctx, a.ID, op, a.Path)
-		if err := s.m.pg.SaveArtifactProbe(pr); err != nil {
+	for _, pr := range probePlan(env.Subject.Format) {
+		got, _ := runREAOp(ctx, a.ID, pr.label, pr.op, a.Path, pr.extra...)
+		if err := s.m.pg.SaveArtifactProbe(got); err != nil {
 			return err
 		}
 	}
