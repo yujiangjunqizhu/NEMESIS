@@ -15,7 +15,10 @@ services:
     restart: unless-stopped
 
   nemesis:
-    image: yujiangjunqizhu/nemesis:${NEMESIS_TAG:-latest}
+    # 镜像来自 GitHub Container Registry，由打 v* 标签时的 CI 推送（用内置 GITHUB_TOKEN，
+    # 无需配置任何 secret）。想让别人免登录拉取，把该包的可见性改为 public；私有包则需先
+    # `docker login ghcr.io`。见 README「方式二」。
+    image: ${NEMESIS_IMAGE:-ghcr.io/yujiangjunqizhu/nemesis}:${NEMESIS_TAG:-latest}
     depends_on:
       postgres:
         condition: service_healthy

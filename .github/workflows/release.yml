@@ -96,25 +96,22 @@ jobs:
             dist/SHA256SUMS
           generate_release_notes: true
 
-  # ④ 多架构镜像 → 推 Docker Hub（复用 binaries 编好的 Linux 二进制，
-  #    镜像里只装工具 + 放二进制；arm64 仅需模拟 apt 层，构建快很多）
+  # ④ 多架构镜像 → GitHub Container Registry（ghcr.io）
   #
-  # 未配置 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN 时**跳过推镜像**而不是整个 job 失败：
-  # v0.1.0 那次就是因为登录步骤 "Username and password required" 把整条发布 run 判成了红，
-  # 而实际上二进制与 GitHub Release 都已正常产出。仓库 secret 不该是"发布成功"的前置条件。
+  # 用内置的 GITHUB_TOKEN，**不需要配置任何 secret**。原先推 Docker Hub 需要
+  # DOCKERHUB_USERNAME/TOKEN，没配时 v0.1.0 那条发布还被判成了红——仓库 secret 不该是
+  # "发布成功"的前置条件。镜像名跟随仓库所有者，fork 或改名都不会对不上。
+  #
+  # 首次推送后，GHCR 上的包默认继承仓库可见性（私有仓库 → 私有包）。想让别人免登录拉取，
+  # 去 GitHub → 你的 profile → Packages → nemesis → Package settings 把可见性改成 public
+  # （仓库本身可以继续私有）。私有包则需 `docker login ghcr.io`（PAT 勾 read:packages）。
   docker:
     needs: binaries
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: 检查 Docker Hub 凭据
-        id: creds
-        run: |
-          if [ -n "${{ secrets.DOCKERHUB_USERNAME }}" ] && [ -n "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::未配置 DOCKERHUB_USERNAME / DOCKERHUB_TOKEN，跳过镜像发布（二进制与 Release 不受影响）"
-          fi
       - uses: actions/checkout@v4 # 取 Dockerfile 与 skills/
       - uses: actions/download-artifact@v4
         with:
@@ -126,21 +123,19 @@ jobs:
           path: dist/arm64
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - if: steps.creds.outputs.ok == 'true'
-        uses: docker/login-action@v3
+      - uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - if: steps.creds.outputs.ok == 'true'
-        uses: docker/metadata-action@v5
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: yujiangjunqizhu/nemesis
+          images: ghcr.io/${{ github.repository_owner }}/nemesis
           tags: |
             type=ref,event=tag
             type=raw,value=latest
-      - if: steps.creds.outputs.ok == 'true'
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64

@@ -47,6 +47,18 @@
     破坏了紧随其后那段迁移"agents 仍等于旧默认值时才升级"的守卫，**reporter 从此拿不到
     traffic_search**——由 `TestFindingWorkflowReporterBindsBeforeWritingReport` 当场抓出。
 
+### 变更
+
+- **镜像发布改用 GitHub Container Registry（ghcr.io）**：原先推 Docker Hub 需要仓库配置
+  `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN`，没配时 v0.1.0 那条发布还被判成红。现在用内置的
+  `GITHUB_TOKEN`（job 级 `permissions: packages: write`），**不需要任何 secret**；镜像名跟随
+  仓库所有者（`ghcr.io/${{ github.repository_owner }}/nemesis`），fork 或改名都不会对不上。
+  compose 侧改为 `image: ${NEMESIS_IMAGE:-ghcr.io/yujiangjunqizhu/nemesis}:${NEMESIS_TAG:-latest}`，
+  `.env.example` 增加 `NEMESIS_IMAGE`，换命名空间只改一处。
+  注意：GHCR 上的包默认继承仓库可见性（私有仓库 → 私有包），要让别人免登录拉取，需在
+  Packages → Package settings 里把可见性改为 public（仓库本身可继续私有）；私有包则要
+  `docker login ghcr.io`（PAT 勾 `read:packages`）。
+
 ### 移除
 
 - **下线 `POST /api/gc` 空接口**：它恒返回 `{"removed": 0}`，代码注释写着 "GC not yet implemented"，

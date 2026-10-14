@@ -155,13 +155,16 @@ cd NEMESIS
 git clone https://github.com/yujiangjunqizhu/NEMESIS.git
 cd NEMESIS
 cp .env.example .env          # 填 POSTGRES_PASSWORD、可选 ANTHROPIC_API_KEY
-docker compose up -d          # 拉取 yujiangjunqizhu/nemesis 镜像 + postgres
+docker compose up -d          # 拉取 ghcr.io/yujiangjunqizhu/nemesis 镜像 + postgres
 # → http://localhost:8787
 ```
 
-> 预构建镜像只在**维护者配置了 Docker Hub 凭据**（仓库 secret `DOCKERHUB_USERNAME` /
-> `DOCKERHUB_TOKEN`）时才会随发版推送；没有镜像时改用本地构建——`docker compose build nemesis`
-> 后 `docker compose up -d`（构建期会装 Node 22 并编译内置的 `rea/`，比拉镜像慢几分钟）。
+> 镜像发布在 **GitHub Container Registry**（`ghcr.io/<仓库所有者>/nemesis`），由打 `v*` 标签时的
+> CI 推送——用内置的 `GITHUB_TOKEN`，**不需要配置任何 secret**。想让别人免登录拉取，把这个包的
+> 可见性改成 public（GitHub → 你的 profile → Packages → nemesis → Package settings；仓库本身可以
+> 继续私有）；私有包则需先 `docker login ghcr.io`（PAT 勾 `read:packages`）。
+> 拉不到镜像时也可以本地构建：`docker compose build nemesis` 后 `docker compose up -d`
+> （构建期会装 Node 22 并编译内置的 `rea/`，比拉镜像慢几分钟）。
 
 镜像已含常用工具（ripgrep/curl/vim/npm/nmap…），且**内置的逆向能力已编译好**（无需再跑
 `npm ci`）；`./skills`、`./data` 与样本目录 `./samples` 以绑定挂载持久化。
