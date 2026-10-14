@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
@@ -28,6 +29,57 @@ import (
 type mcpCallRequest struct {
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
+}
+
+// mcpConsoleSession 是控制台为某个 MCP server 保活的一条连接。REA 这类服务器是**会话式**
+// 的（先 open_binary 绑定目标，之后的分析工具作用于它），所以控制台的多次调用必须落在同一
+// 个进程里；连接挂在服务端长生命周期 ctx 上，请求结束不会杀掉它。
+type mcpConsoleSession struct {
+	mu          sync.Mutex // 同一 server 的调用串行（MCP 连接非并发安全，会话状态本就按序演进）
+	cl          mcpClient
+	fingerprint string // 命令/参数/环境/传输变了就重建，避免拿着旧配置的连接
+}
+
+// consoleFingerprint 覆盖所有会影响子进程的字段。
+func consoleFingerprint(m *db.MCPServer) string {
+	return strings.Join([]string{m.Transport, m.Command, string(m.Args), string(m.Env), m.URL},
+		"\x00")
+}
+
+// consoleSession 取（或建）某 server 的控制台会话。配置变了先关旧的；连接坏了由调用方
+// 通过 dropConsoleSession 丢弃，下次自动重连。
+func (s *Server) consoleSession(m *db.MCPServer) (*mcpConsoleSession, error) {
+	fp := consoleFingerprint(m)
+	s.mcpSessionMu.Lock()
+	defer s.mcpSessionMu.Unlock()
+	if s.mcpSessions == nil {
+		s.mcpSessions = map[int64]*mcpConsoleSession{}
+	}
+	if cur := s.mcpSessions[m.ID]; cur != nil {
+		if cur.fingerprint == fp {
+			return cur, nil
+		}
+		_ = cur.cl.Close()
+		delete(s.mcpSessions, m.ID)
+	}
+	// 用服务端 ctx 建连接：exec.CommandContext 会在 ctx 结束时杀掉子进程，若挂在请求 ctx 上，
+	// 一次调用返回就把会话状态一起带走了（这正是第一版的问题）。
+	cl, err := connectMCP(s.ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	sess := &mcpConsoleSession{cl: cl, fingerprint: fp}
+	s.mcpSessions[m.ID] = sess
+	return sess, nil
+}
+
+func (s *Server) dropConsoleSession(id int64, sess *mcpConsoleSession) {
+	s.mcpSessionMu.Lock()
+	if s.mcpSessions[id] == sess {
+		delete(s.mcpSessions, id)
+	}
+	s.mcpSessionMu.Unlock()
+	_ = sess.cl.Close()
 }
 
 // pgMCPCallTool connects to one MCP server, calls exactly one of its tools, and
@@ -74,17 +126,22 @@ func (s *Server) pgMCPCallTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 工具调用可能是长活（真去分析一个二进制），给足时间但仍封顶。
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-	defer cancel()
-	cl, err := connectMCP(ctx, target)
+	// 复用该 server 的会话连接（挂在 s.ctx 上，跨调用保活），这样 open_binary 之类
+	// "先绑定目标再分析"的会话式工具在控制台里才chain得起来。
+	sess, err := s.consoleSession(target)
 	if err != nil {
 		writeErr(w, 502, "连接失败："+err.Error())
 		return
 	}
-	defer cl.Close()
-	ts, err := cl.Tools(ctx)
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+
+	// 工具调用可能是长活（真去分析一个二进制），给足时间但仍封顶。
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+	ts, err := sess.cl.Tools(ctx)
 	if err != nil {
+		s.dropConsoleSession(target.ID, sess) // 连接可能已坏，下次重连
 		writeErr(w, 502, "读取工具列表失败："+err.Error())
 		return
 	}
@@ -108,6 +165,7 @@ func (s *Server) pgMCPCallTool(w http.ResponseWriter, r *http.Request) {
 		MaxOutputChars: 400_000,
 	})
 	if err != nil {
+		s.dropConsoleSession(target.ID, sess) // 连接可能已坏，下次重连
 		writeErr(w, 502, "调用失败："+err.Error())
 		return
 	}

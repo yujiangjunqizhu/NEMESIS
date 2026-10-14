@@ -51,6 +51,14 @@ type Server struct {
 	// free slots off the same snapshot and over-promote past the limit.
 	concMu sync.Mutex
 
+	// mcpSessionMu 保护 mcpSessions。MCP 工具控制台的人手调用必须**复用同一条连接**：
+	// 每次调用新起进程的话，open_binary 这类"先绑定目标、再分析"的会话式工具永远用不了
+	// ——状态活在进程里，调用一返回进程就被 exec.CommandContext 杀掉了。实测踩到过：
+	// open_binary 对 asar 成功，紧接着 inspect_artifact 报 "No app is open"。
+	// 连接挂在 s.ctx 上（长生命周期），请求结束不会杀掉它；同一 server 的调用串行复用。
+	mcpSessionMu sync.Mutex
+	mcpSessions  map[int64]*mcpConsoleSession
+
 	cfgMu     sync.Mutex
 	chatAgent *agent.ChatAgent // conversational runner for the chat page; nil w/o LLM
 	// llmProv is the fully-decorated global provider (recorder + failover chain)

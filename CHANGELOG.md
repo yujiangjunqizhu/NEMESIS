@@ -22,6 +22,14 @@
     由 Go 侧 `EnsureLLMUsageTable()` 创建（`schema.sql` 里没有，生产由 `server/manager.go` 启动时
     调用），测试却默认"表已存在"——于是只在被别的进程初始化过的库上通过。已显式确保建表。
 
+### 修复
+
+- **MCP 工具控制台复用同一条连接**：第一版每次调用都新起 MCP 进程，于是 REA 这类**会话式**
+  服务器用不了——`open_binary` 的状态活在进程里，调用一返回子进程就被 `exec.CommandContext`
+  杀掉。实测现象：`open_binary` 对 asar 成功，紧接着 `inspect_artifact` 报 "No app is open"。
+  现在按 server 保活一条连接（挂在服务端长生命周期 ctx 上），同 server 的调用串行复用；
+  命令/参数/环境/传输变更时自动重建，连接出错时丢弃重连。
+
 ### 新增
 
 - **CI 门禁**（`.github/workflows/ci.yml`）：`go build` + `go vet` + 逐包测试 + 前端 `tsc --noEmit`。
