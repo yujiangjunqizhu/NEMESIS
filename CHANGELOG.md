@@ -3,10 +3,35 @@
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 > **来源说明**：`0.3.15` 及更早版本的记录来自上游项目
-> [ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0），按原样保留。**它们属于上游的版本线，与本仓库的
+> [ARTEX](https://github.com/Autumn-27/ARTEX)（AGPL-3.0，上游仓库现已不可访问），按原样保留。**它们属于上游的版本线，与本仓库的
 > 版本号不是一回事**——本仓库自 `0.1.0` 从头计数（0.1.0 排在 0.3.15 上方是因为按时间倒序，不代表版本高低）。
 
 ## [Unreleased]
+
+### 修复
+
+- **修掉两个上游遗留的坏测试**——它们让整个测试套件长期处于红的状态，也就没人愿意给它加门禁：
+  - `agent`：`TestGraphOverviewExpandsAssociatedCompanyScope` 断言 `graph_overview` 载荷里
+    内嵌的 `coverage.scope` / `company_scope` / `company_keywords`，而生产端早已把这些从载荷里
+    去掉（每轮重复携带大量字符串、对规划决策价值有限，见 `agent/tools.go` 的 coverage 段注释）。
+    改为直接读回公司的范围规则——"范围确实配进去了"这个意图不变，不再依赖已删的键。该测试在
+    未改动的上游副本上同样失败，确属上游遗留。
+  - `llmrec`：`TestSideUsageRecordedOnceOnConsumerCancellation` 直接读写 `llm_usage`，而这张表
+    由 Go 侧 `EnsureLLMUsageTable()` 创建（`schema.sql` 里没有，生产由 `server/manager.go` 启动时
+    调用），测试却默认"表已存在"——于是只在被别的进程初始化过的库上通过。已显式确保建表。
+
+### 新增
+
+- **CI 门禁**（`.github/workflows/ci.yml`）：`go build` + `go vet` + 逐包测试 + 前端 `tsc --noEmit`。
+  原仓库只有发版 workflow、没有测试门禁，坏测试因此能一直躺着。
+  测试步骤**每个包用独立的空库**：这些测试会互相污染（同一个库里残留的任务/公司/资产会让别的包的
+  断言失败），实测共用一库时全量跑是红的、逐包跑才全绿。
+
+### 文档
+
+- 新增 [`NOTICE`](NOTICE)：列明本项目版权、对外部两个参考项目的致谢（含各自许可），以及本项目所做的修改。
+- README「来源与致谢」压缩为一句话提及 + 致谢（原先逐条罗列上游改动，读起来像上游的文档）；
+  同时注明 ARTEX 上游仓库现已不可访问。
 
 ## [0.1.0] - 2026-10-14
 

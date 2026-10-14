@@ -1,0 +1,77 @@
+name: ci
+
+# 原仓库没有测试门禁（只有发版 workflow），所以坏掉的测试能一直躺着：
+# 本次接手时全量跑是红的，其中还包含一个上游遗留的过期断言。这个 workflow 把
+# 「构建 + vet + 测试 + 前端类型检查」放进每次 push/PR，坏掉就当场红。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nemesis
+          POSTGRES_PASSWORD: nemesis
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nemesis"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: build + vet
+        run: |
+          go build ./...
+          go vet ./...
+
+      # 每个测试包用**自己的空库**。这些测试会互相污染——同一个库里残留的任务/公司/
+      # 资产会让别的包的断言失败（实测：共用一库时 `go test ./...` 全量跑是红的、
+      # 单包跑是绿的；串行 -p 1 也只是把失败收敛到 server）。一包一库后才全绿。
+      - name: test（每包独立数据库）
+        env:
+          PGPASSWORD: nemesis
+        run: |
+          set -euo pipefail
+          MOD=github.com/yujiangjunqizhu/nemesis
+          for pkg in $(go list ./...); do
+            rel="${pkg#$MOD/}"
+            [ "$rel" = "$pkg" ] && rel=""   # 根包（若有）
+            # 跳过没有测试文件的包，别把 [no test files] 当成一关
+            if ! ls ${rel:-.}/*_test.go >/dev/null 2>&1; then continue; fi
+            db="ci_$(printf '%s' "$pkg" | tr '/.' '__')"
+            psql -h 127.0.0.1 -U nemesis -d postgres -q \
+              -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
+            echo "── $pkg"
+            NEMESIS_PG_DSN="postgres://nemesis:nemesis@127.0.0.1:5432/$db?sslmode=disable" \
+              go test "./${rel:-.}/"
+          done
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: typecheck
+        run: npx tsc --noEmit
+        working-directory: web

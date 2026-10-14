@@ -92,6 +92,13 @@ func TestSideUsageRecordedOnceOnConsumerCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pg.Close()
+	// llm_usage 的建表在 Go 侧（db.EnsureLLMUsageTable），schema.sql 里没有——生产由
+	// server/manager.go 启动时调用。这个测试原来默认"表已经存在"，于是只在被别的进程
+	// 初始化过的库上通过，在全新库上必然失败（relation "llm_usage" does not exist）。
+	// 这里显式确保，测试才对库的初始状态无依赖。
+	if err := pg.EnsureLLMUsageTable(); err != nil {
+		t.Fatal(err)
+	}
 	for _, early := range []bool{false, true} {
 		profile := "btw-metering-" + uuid.NewString()
 		ctx, cancel := context.WithCancel(transcript.WithSessionID(t.Context(), "exp0-btw-test"))

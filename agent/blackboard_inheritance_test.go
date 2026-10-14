@@ -82,26 +82,35 @@ func TestGraphOverviewExpandsAssociatedCompanyScope(t *testing.T) {
 	if !ok {
 		t.Fatalf("coverage missing: %#v", overview["coverage"])
 	}
-	scopeRows, ok := coverage["scope"].([]map[string]any)
-	if !ok || len(scopeRows) != 1 {
-		t.Fatalf("task scope missing: %#v", coverage["scope"])
+	// 注意：graph_overview 的 coverage 载荷已按需瘦身，**不再内嵌** taskscope /
+	// company_scope / company_keywords（每轮重复携带大量字符串，对规划决策价值有限；
+	// 见 tools.go 里 coverage 段的注释）。原先这里从载荷里断言范围展开，于是这个测试
+	// 长期失败（在上游仓库同样失败）。改为直接读回公司范围规则——"范围确实配进去了"
+	// 这个意图不变；而"范围对本任务生效"由上面的资产关联 / provenance 断言覆盖。
+	scopeRules, err := companies.GetScope(companyID)
+	if err != nil || len(scopeRules) != len(inputs) {
+		t.Fatalf("company scope not readable: rules=%#v err=%v", scopeRules, err)
 	}
-	companyScope, ok := scopeRows[0]["company_scope"].([]map[string]any)
-	if !ok || len(companyScope) != len(inputs) {
-		t.Fatalf("company scope not expanded: %#v", scopeRows[0])
-	}
-	kinds := make(map[string]string, len(companyScope))
-	for _, rule := range companyScope {
-		kinds[fmt.Sprint(rule["kind"])] = fmt.Sprint(rule["value"])
-	}
-	for _, input := range inputs {
-		if kinds[input.Kind] != input.Value {
-			t.Errorf("scope %s=%q want %q", input.Kind, kinds[input.Kind], input.Value)
+	got := make(map[string]bool, len(scopeRules)*4)
+	for _, rule := range scopeRules {
+		for _, v := range []string{rule.Domain, rule.Net, rule.Value, rule.Raw} {
+			if v == "" {
+				continue
+			}
+			got[v] = true
+			// IP/CIDR 存库会被规范化（如补 /128），去掉掩码也算命中
+			if i := strings.Index(v, "/"); i > 0 {
+				got[v[:i]] = true
+			}
 		}
 	}
-	keywords, ok := scopeRows[0]["company_keywords"].([]string)
-	if !ok || len(keywords) != 1 || keywords[0] != keyword {
-		t.Fatalf("company keywords missing: %#v", scopeRows[0]["company_keywords"])
+	for _, input := range inputs {
+		if !got[input.Value] {
+			t.Errorf("company scope 缺少配置的值 %s=%q（读回: %#v）", input.Kind, input.Value, scopeRules)
+		}
+	}
+	if !got[keyword] {
+		t.Fatalf("company keyword 未读回: %#v", scopeRules)
 	}
 	if hc, _ := coverage["host_count"].(int); hc < 1 {
 		t.Fatalf("company asset host not counted in agent context: %#v", coverage["host_count"])

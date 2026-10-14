@@ -525,23 +525,14 @@ flowchart TB
 
 ## 来源与致谢
 
-NEMESIS 是以下开源项目的衍生作品，按各自许可保留其原始版权与署名：
+本项目的实现参考了两个开源项目，在此一并致谢：
 
-- **[ARTEX](https://github.com/Autumn-27/ARTEX)** — AGPL-3.0。本仓库的自主渗透测试平台底座
-  （Go 单体后端 + 内嵌 Next.js 前端，以及 [`norma`](https://github.com/Autumn-27/norma) SDK 集成）
-  来自该项目。NEMESIS 在其之上做了：整体重命名（ARTEX → NEMESIS）、内置 REA 逆向工程能力
-  （`rea/` 源码 + stdio MCP 种子 + `reverse-engineer-anything` 技能 + 「逆向漏洞挖掘」内置 agent）、
-  以及若干修复（ScopeSentry 技能 frontmatter 解析、Node 运行时版本与内置依赖编译）。
-- **[REA / rea-agents](https://github.com/morluto/rea)** — MIT，Copyright (c) 2026 morluto。
-  源码收录于本仓库 [`rea/`](rea/) 目录，**未作修改**，作为内置的逆向工程 MCP 使用；
-  其许可全文见 [`rea/LICENSE`](rea/LICENSE)，第三方组件声明见 [`rea/THIRD_PARTY_NOTICES.md`](rea/THIRD_PARTY_NOTICES.md)。
-  本仓库 `skills/reverse-engineer-anything/` 是 REA 自带技能经适配后的副本（改了 frontmatter
-  与「连接」一节），属于对本仓库自有文件的修改。
-- 其余第三方依赖与组件见 [`web/package.json`](web/package.json)、[`go.mod`](go.mod) 与
-  [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+- **[ARTEX](https://github.com/Autumn-27/ARTEX)**（AGPL-3.0）——自主渗透测试平台底座。该项目上游
+  仓库现已不可访问，本项目在其基础上重写品牌与文案、调整默认主题与信息架构，并新增了逆向分析能力。
+- **[REA](https://github.com/morluto/rea)**（MIT，Copyright (c) 2026 morluto）——逆向工程 CLI 与
+  MCP 服务器，源码收录于 [`rea/`](rea/)。
 
-按 AGPL-3.0 §5，本仓库作为衍生作品同样以 AGPL-3.0 发布，**保留上述全部原始版权声明**；
-对上游文件的每一处修改都在此说明。
+版权归属、两个项目的完整许可声明与本项目所做的修改，见 [`NOTICE`](NOTICE)。本项目以 AGPL-3.0 发布。
 
 ## 许可与免责声明
 
