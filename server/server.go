@@ -782,7 +782,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tokens/usage", s.pgUsageStats) // 全局 llm_usage 聚合（仪表盘新版视图）
 
 	mux.HandleFunc("GET /api/audit", s.getAudit)
-	mux.HandleFunc("POST /api/gc", s.gc)
 	mux.HandleFunc("GET /api/traffic", s.getTraffic)
 	mux.HandleFunc("GET /api/traffic/hosts", s.getTrafficHosts)
 	mux.HandleFunc("DELETE /api/traffic", s.deleteTraffic)
@@ -2146,6 +2145,19 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// 导出报告带上复测历史：此前"这个洞修了没有"只活在线界面上，报告一导出就丢了。
+	// 载入失败不阻断导出（复测只是附加信息），但要在日志里留痕。
+	exportIDs := make([]int64, 0, len(fs))
+	for _, f := range fs {
+		exportIDs = append(exportIDs, f.ID)
+	}
+	if rs, rerr := s.m.pg.ListFindingRetestsForFindings(exportIDs); rerr != nil {
+		log.Printf("[export] 载入复测历史失败（导出继续，报告不含复测节）: %v", rerr)
+	} else {
+		for _, f := range fs {
+			f.Retests = rs[f.ID]
+		}
 	}
 
 	stage, err := os.MkdirTemp("", "nemesis-finding-export-")
@@ -3878,11 +3890,6 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"entries": t.Guard.Audit(), "attributions": t.Guard.Attributions()})
-}
-
-// gc is a no-op stub (GC not yet implemented in the new asset store).
-func (s *Server) gc(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, map[string]any{"removed": 0})
 }
 
 // --- utils ---

@@ -85,6 +85,7 @@ func FindingsMarkdown(fs []*db.DBFinding, generatedAt time.Time) string {
 			b.WriteString("\n\n")
 		}
 		b.WriteString(findingTrafficMarkdown(f, false))
+		b.WriteString(findingRetestsMarkdown(f))
 		b.WriteString("---\n\n")
 	}
 	return b.String()
@@ -116,6 +117,50 @@ func SingleFindingMarkdown(f *db.DBFinding, generatedAt time.Time) string {
 		b.WriteString("\n")
 	}
 	b.WriteString(findingTrafficMarkdown(f, true))
+	b.WriteString(findingRetestsMarkdown(f))
+	return b.String()
+}
+
+// findingRetestsMarkdown 渲染一条漏洞的复测历史。此前导出的报告不含复测结论——
+// "修了没有"这条线索只活在线界面上，报告一导出就丢了。按时间正序列出每次复测的
+// 结论/状态/摘要/条件/证据。
+func findingRetestsMarkdown(f *db.DBFinding) string {
+	if len(f.Retests) == 0 {
+		return ""
+	}
+	retests := append([]db.FindingRetest(nil), f.Retests...)
+	sort.Slice(retests, func(i, j int) bool { return retests[i].CreatedAt.Before(retests[j].CreatedAt) })
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "## 复测历史（%d 次）\n\n", len(retests))
+	for i, r := range retests {
+		when := r.CreatedAt
+		if r.FinishedAt != nil {
+			when = *r.FinishedAt
+		}
+		head := nz(r.Verdict, "")
+		if head == "" {
+			head = nz(r.Status, "未知")
+		}
+		fmt.Fprintf(&b, "### %d. %s · %s\n\n", i+1, when.Format("2006-01-02 15:04:05"), head)
+		fmt.Fprintf(&b, "- **状态**：%s\n", nz(r.Status, "-"))
+		if v := strings.TrimSpace(r.Verdict); v != "" {
+			fmt.Fprintf(&b, "- **结论**：%s\n", v)
+		}
+		if s := strings.TrimSpace(r.Summary); s != "" {
+			fmt.Fprintf(&b, "- **摘要**：%s\n", s)
+		}
+		if n := strings.TrimSpace(r.Notes); n != "" {
+			fmt.Fprintf(&b, "- **复测条件/限制**：%s\n", n)
+		}
+		if e := strings.TrimSpace(r.Error); e != "" {
+			fmt.Fprintf(&b, "- **错误**：%s\n", e)
+		}
+		if ev := strings.TrimSpace(r.Evidence); ev != "" {
+			fmt.Fprintf(&b, "\n```\n%s\n```\n", ev)
+		}
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

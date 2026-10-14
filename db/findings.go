@@ -19,6 +19,7 @@ type DBFinding struct {
 	EvidenceVersion       int64
 	ReportEvidenceVersion int64
 	TrafficBindings       []FindingTrafficBinding // populated only for export
+	Retests               []FindingRetest         // populated only for export
 
 	ID              int64
 	TaskID          *int64

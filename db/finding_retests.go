@@ -148,6 +148,30 @@ func (d *DB) ListFindingRetests(findingID int64) ([]*FindingRetest, error) {
 	return out, rows.Err()
 }
 
+// ListFindingRetestsForFindings 批量取多条漏洞的复测记录，供导出时一次性附到
+// DBFinding 上——逐条查在导出上百条漏洞时会变成上百次往返。返回按 finding_id 分组，
+// 组内按 id 升序（导出按时间正序展示）。
+func (d *DB) ListFindingRetestsForFindings(findingIDs []int64) (map[int64][]FindingRetest, error) {
+	out := map[int64][]FindingRetest{}
+	if len(findingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := d.Query(`SELECT `+retestCols+` FROM finding_retests
+WHERE finding_id = ANY($1) ORDER BY finding_id, id`, findingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		r, err := scanRetest(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[r.FindingID] = append(out[r.FindingID], *r)
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) FindingRetestForConversation(ctx context.Context, conversationID int64) (*FindingRetest, error) {
 	r, err := scanRetest(d.QueryRowContext(ctx, `SELECT `+retestCols+` FROM finding_retests WHERE conversation_id=$1`, conversationID))
 	if err != nil || r == nil {
