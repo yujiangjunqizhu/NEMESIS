@@ -1255,6 +1255,44 @@ export interface SampleFile {
   size_bytes: number;
 }
 
+// ---- 产物版本对比 ----
+// 同一软件两个版本的差异，是逆向挖洞最常见的入口。分节表来自 objdump 的原始输出
+// （REA 有意不解析），由平台侧解析后按名字配对 diff。
+export interface ArtifactRef {
+  id: number;
+  name: string;
+  sha256: string;
+  size_bytes: number;
+  format?: string;
+  architecture?: string;
+}
+
+export interface SectionChange {
+  name: string;
+  left_size?: number;
+  right_size?: number;
+  left_vma?: number;
+  right_vma?: number;
+  size_delta: number;
+}
+
+export interface ArtifactCompare {
+  left: ArtifactRef;
+  right: ArtifactRef;
+  same_digest: boolean;
+  size_delta: number;
+  // 格式或架构不同 → 不是"同一软件的两个版本"，逐项 diff 会误导。
+  format_mismatch: boolean;
+  left_error?: string;
+  right_error?: string;
+  sections?: {
+    added: SectionChange[];
+    removed: SectionChange[];
+    changed: SectionChange[];
+    unchanged_count: number;
+  };
+}
+
 // ---- Skills ----
 // Fields align with the agentskills.io open specification.
 // description covers both "what the skill does" and "when to use it".

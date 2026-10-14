@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import {
   CheckCircle2Icon,
   CircleSlashIcon,
+  DiffIcon,
   FileWarningIcon,
   FingerprintIcon,
+  GitCompareIcon,
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -17,7 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import type { Artifact, ArtifactDetail, ArtifactProbe, SampleFile } from "@/lib/types";
+import type { Artifact, ArtifactCompare, ArtifactDetail, ArtifactProbe, SampleFile } from "@/lib/types";
 
 function fmtSize(n: number): string {
   if (!n) return "-";
@@ -60,6 +62,11 @@ export default function ReversePage() {
   const [samples, setSamples] = React.useState<SampleFile[]>([]);
   const [samplesDir, setSamplesDir] = React.useState("");
   const [detail, setDetail] = React.useState<ArtifactDetail | null>(null);
+  // 版本对比：选两个产物，看分节表差异。
+  const [cmpLeft, setCmpLeft] = React.useState("");
+  const [cmpRight, setCmpRight] = React.useState("");
+  const [cmp, setCmp] = React.useState<ArtifactCompare | null>(null);
+  const [cmpBusy, setCmpBusy] = React.useState(false);
 
   const [path, setPath] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -85,6 +92,7 @@ export default function ReversePage() {
   }, [load]);
 
   async function openDetail(id: number) {
+    setCmp(null); // 看详情时收起对比结果，否则右侧会停在上一次的 diff 上
     try {
       setDetail(await api.reverseArtifact(id));
     } catch (e) {
@@ -124,6 +132,29 @@ export default function ReversePage() {
       toast.error("重新探测失败：" + (e as Error).message);
     } finally {
       setReprobeing(false);
+    }
+  }
+
+  async function runCompare() {
+    const l = Number(cmpLeft);
+    const r = Number(cmpRight);
+    if (!l || !r) {
+      toast.error("请选择左右两个产物");
+      return;
+    }
+    if (l === r) {
+      toast.error("两个产物不能相同");
+      return;
+    }
+    setCmpBusy(true);
+    setCmp(null);
+    try {
+      setCmp(await api.reverseCompare(l, r));
+      setDetail(null);
+    } catch (e) {
+      toast.error("对比失败：" + (e as Error).message);
+    } finally {
+      setCmpBusy(false);
     }
   }
 
@@ -248,11 +279,170 @@ export default function ReversePage() {
               )}
             </CardContent>
           </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">版本对比</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              <p className="text-muted-foreground text-xs leading-relaxed">
+                比对两个产物的分节表——"同一软件两个版本之间哪变了"是逆向挖洞最常见的入口。
+              </p>
+              <div className="grid gap-1.5">
+                <Label htmlFor="cmp-left">左（旧）</Label>
+                <select
+                  id="cmp-left"
+                  value={cmpLeft}
+                  onChange={(e) => setCmpLeft(e.target.value)}
+                  className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
+                >
+                  <option value="">选择产物…</option>
+                  {artifacts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="cmp-right">右（新）</Label>
+                <select
+                  id="cmp-right"
+                  value={cmpRight}
+                  onChange={(e) => setCmpRight(e.target.value)}
+                  className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
+                >
+                  <option value="">选择产物…</option>
+                  {artifacts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button onClick={runCompare} disabled={cmpBusy || artifacts.length < 2}>
+                <GitCompareIcon className={cmpBusy ? "animate-pulse" : ""} />
+                {cmpBusy ? "对比中…" : "对比"}
+              </Button>
+              {artifacts.length < 2 && (
+                <p className="text-muted-foreground text-xs">至少需要两个已登记的产物。</p>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        {/* 右：详情 */}
+        {/* 右：对比结果 或 详情 */}
         <div className="min-w-0">
-          {!detail ? (
+          {cmp ? (
+            <div className="flex flex-col gap-4">
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <DiffIcon className="text-muted-foreground size-4 shrink-0" />
+                    <CardTitle className="min-w-0 truncate text-base">
+                      {cmp.left.name} → {cmp.right.name}
+                    </CardTitle>
+                  </div>
+                </CardHeader>
+                <CardContent className="grid gap-1.5 text-sm">
+                  <div className="flex gap-2">
+                    <span className="text-muted-foreground w-20 shrink-0">摘要</span>
+                    <span>
+                      {cmp.same_digest
+                        ? "两份内容完全相同（同一摘要）"
+                        : `大小 ${cmp.size_delta >= 0 ? "增加" : "减少"} ${fmtSize(Math.abs(cmp.size_delta))}`}
+                    </span>
+                  </div>
+                  {[cmp.left, cmp.right].map((a, i) => (
+                    <div key={a.id} className="flex gap-2">
+                      <span className="text-muted-foreground w-20 shrink-0">{i === 0 ? "左（旧）" : "右（新）"}</span>
+                      <span className="min-w-0">
+                        {a.format ?? "未知格式"}
+                        {a.architecture ? ` / ${a.architecture}` : ""} · {fmtSize(a.size_bytes)} ·{" "}
+                        <code className="font-mono text-xs">{a.sha256.slice(0, 12)}…</code>
+                      </span>
+                    </div>
+                  ))}
+                  {cmp.format_mismatch && (
+                    <p className="text-destructive text-xs">
+                      两侧格式或架构不同——这不是「同一软件的两个版本」，下面的逐项差异仅供参考。
+                    </p>
+                  )}
+                  {(cmp.left_error || cmp.right_error) && (
+                    <p className="text-muted-foreground text-xs">
+                      无法取得分节表：{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+
+              {cmp.sections && (
+                <>
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        变化的节（{cmp.sections.changed.length}）· 未变 {cmp.sections.unchanged_count}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col divide-y">
+                      {cmp.sections.changed.length === 0 ? (
+                        <p className="text-muted-foreground text-sm">没有大小或地址变化的节。</p>
+                      ) : (
+                        cmp.sections.changed.map((c, i) => (
+                          <div
+                            key={`${c.name}-${i}`}
+                            className="flex items-center gap-2 py-2 text-sm first:pt-0 last:pb-0"
+                          >
+                            <code className="font-mono">{c.name}</code>
+                            <span className="text-muted-foreground ml-auto text-xs">
+                              {fmtSize(c.left_size ?? 0)} → {fmtSize(c.right_size ?? 0)}
+                              <span
+                                className={
+                                  c.size_delta >= 0
+                                    ? "text-emerald-600 dark:text-emerald-400"
+                                    : "text-destructive"
+                                }
+                              >
+                                {" "}
+                                ({c.size_delta >= 0 ? "+" : "−"}
+                                {fmtSize(Math.abs(c.size_delta))})
+                              </span>
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        新增（{cmp.sections.added.length}）· 移除（{cmp.sections.removed.length}）
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="grid gap-1.5 text-sm">
+                      {cmp.sections.added.map((c, i) => (
+                        <div key={`a-${c.name}-${i}`} className="flex items-center gap-2">
+                          <span className="text-emerald-600 dark:text-emerald-400 w-8 shrink-0 text-xs">新增</span>
+                          <code className="font-mono">{c.name}</code>
+                          <span className="text-muted-foreground ml-auto text-xs">{fmtSize(c.right_size ?? 0)}</span>
+                        </div>
+                      ))}
+                      {cmp.sections.removed.map((c, i) => (
+                        <div key={`r-${c.name}-${i}`} className="flex items-center gap-2">
+                          <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
+                          <code className="font-mono">{c.name}</code>
+                          <span className="text-muted-foreground ml-auto text-xs">{fmtSize(c.left_size ?? 0)}</span>
+                        </div>
+                      ))}
+                      {cmp.sections.added.length === 0 && cmp.sections.removed.length === 0 && (
+                        <p className="text-muted-foreground text-sm">没有新增或移除的节。</p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+            </div>
+          ) : !detail ? (
             <Card className="h-full">
               <CardContent className="text-muted-foreground flex h-full min-h-64 items-center justify-center text-sm">
                 选一个产物，或登记一个新的。

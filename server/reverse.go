@@ -69,8 +69,10 @@ func resolveSamplePath(p string) (string, error) {
 type reaEnvelope struct {
 	EvidenceID string `json:"evidence_id"`
 	Subject    struct {
-		Name         string `json:"name"`
-		Digest       struct{ SHA256 string `json:"sha256"` } `json:"digest"`
+		Name   string `json:"name"`
+		Digest struct {
+			SHA256 string `json:"sha256"`
+		} `json:"digest"`
 		Format       string `json:"format"`
 		Architecture string `json:"architecture"`
 		LocalPath    string `json:"local_path"`

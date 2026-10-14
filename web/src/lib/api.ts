@@ -14,6 +14,7 @@ import type {
   AgentTrigger,
   ArchiveBatchItem,
   Artifact,
+  ArtifactCompare,
   ArtifactDetail,
   Asset,
   AssetInterceptRule,
@@ -1126,6 +1127,8 @@ export const api = {
     post<ArtifactDetail>("/reverse/artifacts", body),
   reverseReprobe: (id: number) => post<ArtifactDetail>(`/reverse/artifacts/${id}/probe`, {}),
   reverseDelete: (id: number) => del<{ deleted: number }>(`/reverse/artifacts/${id}`),
+  reverseCompare: (left: number, right: number) =>
+    get<ArtifactCompare>(`/reverse/compare?left=${left}&right=${right}`),
 
   // ---- 资产同步 (ScopeSentry 数据源) ----
   ssStatus: () =>

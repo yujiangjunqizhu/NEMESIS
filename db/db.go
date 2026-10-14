@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/config"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib" // pgx database/sql driver ("pgx")
+	"github.com/yujiangjunqizhu/nemesis/config"
 )
 
 //go:embed schema.sql
@@ -785,7 +785,7 @@ func (d *DB) seedBuiltinTaskTemplates() error {
 	if _, err := d.CreateTaskTemplate(TaskTemplateInput{
 		Name:        "交付产物逆向",
 		Description: "面向二进制 / 安装包 / 固件 / 脚本等交付产物：确认产物身份，还原关键逻辑，定位可被利用的缺陷。",
-		Goal: "对指定的交付产物完成逆向分析：先用指纹确认产物身份（SHA-256 / 格式 / 架构），再还原关键逻辑与数据流，定位可被利用的攻击面；在授权且运行环境具备时做动态验证。把确认的发现连同可复现证据写回，未证实的只记作存疑。",
+		Goal:        "对指定的交付产物完成逆向分析：先用指纹确认产物身份（SHA-256 / 格式 / 架构），再还原关键逻辑与数据流，定位可被利用的攻击面；在授权且运行环境具备时做动态验证。把确认的发现连同可复现证据写回，未证实的只记作存疑。",
 	}); err != nil && !errors.Is(err, ErrTaskTemplateNameConflict) {
 		return fmt.Errorf("seed 交付产物逆向 template: %w", err)
 	}

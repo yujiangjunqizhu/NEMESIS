@@ -877,6 +877,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}", s.reverseGetArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/probe", s.reverseReprobeArtifact)
 	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
+	mux.HandleFunc("GET /api/reverse/compare", s.reverseCompareArtifacts)
 	// 资产同步 — ScopeSentry 数据源
 	mux.HandleFunc("GET /api/sync/scopesentry/status", s.syncSSStatus)
 	mux.HandleFunc("POST /api/sync/scopesentry/datasource", s.syncSSDatasource)
