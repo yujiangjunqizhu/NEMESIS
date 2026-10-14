@@ -2481,6 +2481,28 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "POST") throw new Error("演示模式不支持旁路提问");
   }
 
+  // ── 逆向工作台（/reverse）──
+  // 必须显式命中：/reverse/artifacts 以 s 结尾，会被下面的读兜底判成集合返回 []。
+  if (path === "/reverse/samples" && m === "GET") {
+    return { dir: D.reverseSamplesDir, files: D.reverseSamples };
+  }
+  if (path === "/reverse/artifacts" && m === "GET") {
+    // 列表只带身份，不带探测详情（与后端 ListArtifacts 一致）。
+    return { artifacts: D.reverseArtifacts.map(({ probes: _probes, ...a }) => a) };
+  }
+  if (path === "/reverse/artifacts" && m === "POST") {
+    // 演示：登记后直接返回最新那个产物的详情。
+    return D.reverseArtifacts[D.reverseArtifacts.length - 1];
+  }
+  if (path === "/reverse/compare" && m === "GET") {
+    return D.reverseCompare;
+  }
+  if (seg[0] === "reverse" && seg[1] === "artifacts" && seg[2]) {
+    if (m === "DELETE") return { deleted: Number(seg[2]) };
+    // GET 详情 / POST 重新探测：都返回该产物详情。
+    return D.reverseArtifacts.find((a) => String(a.id) === seg[2]) ?? {};
+  }
+
   // ── 写操作兜底：成功但不落库 ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 

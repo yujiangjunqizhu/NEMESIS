@@ -7,6 +7,8 @@ import type {
   Activity,
   Agent,
   AgentDetail,
+  ArtifactCompare,
+  ArtifactDetail,
   Asset,
   Audit,
   Company,
@@ -28,6 +30,7 @@ import type {
   MissingSkill,
   PromptVar,
   PromptVersion,
+  SampleFile,
   SessionTokenUsage,
   Settings,
   SkillCall,
@@ -4221,3 +4224,146 @@ export function llmRecordDetail(id: number, records = llmRecords) {
     ].join("\n"),
   };
 }
+
+
+// =====================================================================
+// 逆向工作台（/reverse）的演示数据
+// =====================================================================
+// 新页也要能在 mock 模式下跑——"整站走 mock、无需后端"是这个仓库的一等功能
+// （在线 demo 就靠它）。这里给两个"同一客户端的两个版本"外加一份对比结果，
+// 形状与后端 /api/reverse/* 的实际返回一致。
+
+export const reverseSamplesDir = "/app/samples";
+
+export const reverseSamples: SampleFile[] = [
+  { name: "acme-client-2.1.0", path: "/app/samples/acme-client-2.1.0", size_bytes: 8421176 },
+  { name: "acme-client-2.2.0", path: "/app/samples/acme-client-2.2.0", size_bytes: 8602432 },
+];
+
+const probe = (
+  id: number,
+  artifact_id: number,
+  operation: string,
+  provider: string,
+  payload: unknown,
+): ArtifactDetail["probes"][number] => ({
+  id,
+  artifact_id,
+  operation,
+  status: "ok",
+  evidence_id: `ev_${String(id).padStart(4, "0")}${"a1b2c3d4e5f6".slice(0, 8)}`,
+  provider,
+  payload,
+  created_at: T("2026-10-13T09:12:00Z"),
+});
+
+export const reverseArtifacts: ArtifactDetail[] = [
+  {
+    id: 1,
+    name: "acme-client-2.1.0",
+    path: "/app/samples/acme-client-2.1.0",
+    sha256: "1f0a3d6c9b47e2580af61d3c4e7b9025aa18c4d6e2f39507b8c1a4d0e6f29384",
+    size_bytes: 8421176,
+    format: "mach-o",
+    architecture: "arm64",
+    note: "Acme 桌面客户端 v2.1.0（旧）",
+    created_at: T("2026-10-13T09:11:40Z"),
+    updated_at: T("2026-10-13T09:12:02Z"),
+    probes: [
+      probe(1, 1, "list-architectures", "macOS native inspection utilities", {
+        architectures: { items: [{ name: "arm64", cpu_type: "CPU_TYPE_ARM64", file_offset: 0, size: 8421176 }] },
+      }),
+      probe(2, 1, "inspect-signature", "macOS native inspection utilities", {
+        signed: true,
+        identifier: "com.acme.client",
+        team_identifier: "ACME123456",
+        format: "Mach-O 64-bit executable arm64",
+      }),
+      probe(3, 1, "inspect-go-binary", "REA Go build-information reader", {
+        artifact: { path: "/app/samples/acme-client-2.1.0", sha256: "1f0a3d6c9b47e2580af61d3c4e7b9025aa18c4d6e2f39507b8c1a4d0e6f29384", bytes: 8421176 },
+        format: "macho",
+        architecture: "arm64",
+        bits: 64,
+        byte_order: "little",
+        auditable_metadata: null,
+        rustc_commit: null,
+      }),
+      probe(4, 1, "inspect-with-objdump section_headers", "REA objdump provider", {
+        signal: null,
+        stderr: "",
+        stdout:
+          "/app/samples/acme-client-2.1.0:\tfile format mach-o arm64\n\nSections:\nIdx Name      Size     VMA              Type\n  0 __text    000c4a10 0000000100004000 TEXT\n  1 __const   0002a8c0 00000001000c8a20 DATA\n  2 __data    0000f400 00000001000f3300 DATA\n",
+      }),
+    ],
+  },
+  {
+    id: 2,
+    name: "acme-client-2.2.0",
+    path: "/app/samples/acme-client-2.2.0",
+    sha256: "9c4b77e1508ad3f26b0e9a4c7d2188ff30ba6e5c1d97420a83fe6b0c5d7a4e11",
+    size_bytes: 8602432,
+    format: "mach-o",
+    architecture: "arm64",
+    note: "Acme 桌面客户端 v2.2.0（新）",
+    created_at: T("2026-10-13T09:14:10Z"),
+    updated_at: T("2026-10-13T09:14:31Z"),
+    probes: [
+      probe(5, 2, "list-architectures", "macOS native inspection utilities", {
+        architectures: { items: [{ name: "arm64", cpu_type: "CPU_TYPE_ARM64", file_offset: 0, size: 8602432 }] },
+      }),
+      probe(6, 2, "inspect-signature", "macOS native inspection utilities", {
+        signed: true,
+        identifier: "com.acme.client",
+        team_identifier: "ACME123456",
+        format: "Mach-O 64-bit executable arm64",
+      }),
+      probe(7, 2, "inspect-go-binary", "REA Go build-information reader", {
+        artifact: { path: "/app/samples/acme-client-2.2.0", sha256: "9c4b77e1508ad3f26b0e9a4c7d2188ff30ba6e5c1d97420a83fe6b0c5d7a4e11", bytes: 8602432 },
+        format: "macho",
+        architecture: "arm64",
+        bits: 64,
+        byte_order: "little",
+        auditable_metadata: null,
+        rustc_commit: null,
+      }),
+      probe(8, 2, "inspect-with-objdump section_headers", "REA objdump provider", {
+        signal: null,
+        stderr: "",
+        stdout:
+          "/app/samples/acme-client-2.2.0:\tfile format mach-o arm64\n\nSections:\nIdx Name      Size     VMA              Type\n  0 __text    000d2f40 0000000100004000 TEXT\n  1 __const   0002a8c0 00000001000d6f60 DATA\n  2 __data    0000f400 0000000100102e40 DATA\n  3 __updater 0001c200 0000000100112240 DATA\n",
+      }),
+    ],
+  },
+];
+
+// 对比结果：与后端 diffSections 的形状一致（变化项按大小变化幅度降序）。
+export const reverseCompare: ArtifactCompare = {
+  left: {
+    id: 1,
+    name: "acme-client-2.1.0",
+    sha256: reverseArtifacts[0].sha256,
+    size_bytes: reverseArtifacts[0].size_bytes,
+    format: "mach-o",
+    architecture: "arm64",
+  },
+  right: {
+    id: 2,
+    name: "acme-client-2.2.0",
+    sha256: reverseArtifacts[1].sha256,
+    size_bytes: reverseArtifacts[1].size_bytes,
+    format: "mach-o",
+    architecture: "arm64",
+  },
+  same_digest: false,
+  format_mismatch: false,
+  size_delta: 181256,
+  sections: {
+    added: [{ name: "__updater", right_size: 115200, right_vma: 0x100112240, size_delta: 115200 }],
+    removed: [],
+    changed: [
+      { name: "__text", left_size: 805392, right_size: 864064, left_vma: 0x100004000, right_vma: 0x100004000, size_delta: 58672 },
+      { name: "__const", left_size: 174272, right_size: 174272, left_vma: 0x1000c8a20, right_vma: 0x1000d6f60, size_delta: 0 },
+    ],
+    unchanged_count: 1,
+  },
+};

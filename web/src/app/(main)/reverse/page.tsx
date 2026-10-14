@@ -395,17 +395,22 @@ export default function ReversePage() {
                             <code className="font-mono">{c.name}</code>
                             <span className="text-muted-foreground ml-auto text-xs">
                               {fmtSize(c.left_size ?? 0)} → {fmtSize(c.right_size ?? 0)}
-                              <span
-                                className={
-                                  c.size_delta >= 0
-                                    ? "text-emerald-600 dark:text-emerald-400"
-                                    : "text-destructive"
-                                }
-                              >
-                                {" "}
-                                ({c.size_delta >= 0 ? "+" : "−"}
-                                {fmtSize(Math.abs(c.size_delta))})
-                              </span>
+                              {c.size_delta === 0 ? (
+                                // 大小没变但仍被列出 → 是地址挪了；别把它显示成"增加了 0"
+                                <span> （大小未变，地址变化）</span>
+                              ) : (
+                                <span
+                                  className={
+                                    c.size_delta > 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-destructive"
+                                  }
+                                >
+                                  {" "}
+                                  ({c.size_delta > 0 ? "+" : "−"}
+                                  {fmtSize(Math.abs(c.size_delta))})
+                                </span>
+                              )}
                             </span>
                           </div>
                         ))
