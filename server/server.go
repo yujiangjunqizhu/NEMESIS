@@ -869,6 +869,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/mcp/{id}/tools", s.pgMCPTools)
 	mux.HandleFunc("POST /api/mcp/{id}/refresh", s.pgRefreshMCP)
 	mux.HandleFunc("POST /api/mcp/{id}/doctor", s.pgMCPDoctor)
+	mux.HandleFunc("POST /api/mcp/{id}/call", s.pgMCPCallTool)
 	// 逆向工作台：交付产物登记 + REA CLI 探测
 	mux.HandleFunc("GET /api/reverse/samples", s.reverseListSamples)
 	mux.HandleFunc("GET /api/reverse/artifacts", s.reverseListArtifacts)

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   CircleCheckIcon,
   CircleXIcon,
+  PlayIcon,
   PlusIcon,
   RefreshCwIcon,
   ServerIcon,
@@ -29,9 +30,67 @@ import {
 } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import type { MCPServer, MCPTool, Agent, MCPDoctorResult } from "@/lib/types";
+import type { MCPServer, MCPTool, Agent, MCPDoctorResult, MCPCallResult } from "@/lib/types";
 
 type Transport = "stdio" | "http" | "sse";
+
+// ---- MCP 工具控制台的 schema 辅助 ----
+// REA 这类服务器的 schema 把类型与描述放在 $defs 里、properties 用 $ref 指过去，
+// 所以先把引用解开，否则参数说明全是空的 $ref。
+type JSONSchema = Record<string, unknown>;
+
+function deref(schema: JSONSchema | undefined, node: unknown): JSONSchema {
+  let cur = node as JSONSchema | undefined;
+  let guard = 0;
+  while (cur && typeof cur === "object" && typeof cur.$ref === "string" && guard++ < 10) {
+    const path = cur.$ref.replace(/^#\//, "").split("/");
+    let target: unknown = schema;
+    for (const seg of path) target = (target as JSONSchema | undefined)?.[seg];
+    if (!target) break;
+    cur = { ...(target as JSONSchema), ...cur };
+  }
+  return (cur ?? {}) as JSONSchema;
+}
+
+type ParamDoc = { name: string; type: string; required: boolean; description: string };
+
+function paramDocs(schema: JSONSchema | undefined): ParamDoc[] {
+  const props = (schema?.properties ?? {}) as Record<string, unknown>;
+  const required = new Set<string>(
+    Array.isArray(schema?.required) ? (schema?.required as string[]) : [],
+  );
+  return Object.entries(props).map(([name, raw]) => {
+    const n = deref(schema, raw);
+    const type =
+      typeof n.type === "string"
+        ? n.type
+        : Array.isArray(n.enum)
+          ? "enum"
+          : Array.isArray(n.anyOf)
+            ? "anyOf"
+            : "—";
+    return {
+      name,
+      type,
+      required: required.has(name),
+      description: typeof n.description === "string" ? n.description : "",
+    };
+  });
+}
+
+// 只把必填项放进骨架：多数工具还有一堆可选项，全填进去等于让人先删一半。
+function argsSkeleton(schema: JSONSchema | undefined): Record<string, unknown> {
+  const props = (schema?.properties ?? {}) as Record<string, unknown>;
+  const required = Array.isArray(schema?.required) ? (schema?.required as string[]) : [];
+  const out: Record<string, unknown> = {};
+  for (const name of required) {
+    const n = deref(schema, props[name]);
+    const t = n.type;
+    out[name] = t === "boolean" ? false : t === "number" || t === "integer" ? 0 : t === "array" ? [] : t === "object" ? {} : "";
+  }
+  return out;
+}
+
 type FormState = {
   name: string;
   transport: Transport;
@@ -66,6 +125,12 @@ export default function MCPPage() {
   const [refreshing, setRefreshing] = React.useState(false);
   const [doctor, setDoctor] = React.useState<MCPDoctorResult | null>(null);
   const [doctorLoading, setDoctorLoading] = React.useState(false);
+  // 工具控制台：手动跑某个工具一次，看看它到底返回什么。
+  const [toolQuery, setToolQuery] = React.useState("");
+  const [callTool, setCallTool] = React.useState<MCPTool | null>(null);
+  const [callArgs, setCallArgs] = React.useState("{}");
+  const [callResult, setCallResult] = React.useState<MCPCallResult | null>(null);
+  const [callBusy, setCallBusy] = React.useState(false);
 
   const load = React.useCallback(() => {
     api.agents().then(setAgents).catch(() => {});
@@ -221,8 +286,33 @@ export default function MCPPage() {
     }
   }
 
-  async function removeServer(s: MCPServer) {
+  function openCall(t: MCPTool) {
+    setCallTool(t);
+    setCallArgs(JSON.stringify(argsSkeleton(t.schema), null, 2));
+    setCallResult(null);
+  }
+
+  async function runCall() {
+    if (!editing || !callTool) return;
+    let parsed: Record<string, unknown>;
     try {
+      parsed = callArgs.trim() ? JSON.parse(callArgs) : {};
+    } catch (e) {
+      toast.error("参数不是合法 JSON：" + (e as Error).message);
+      return;
+    }
+    setCallBusy(true);
+    setCallResult(null);
+    try {
+      setCallResult(await api.mcpCallTool(editing.id, callTool.name, parsed));
+    } catch (e) {
+      toast.error("调用失败：" + (e as Error).message);
+    } finally {
+      setCallBusy(false);
+    }
+  }
+
+  async function removeServer(s: MCPServer) {    try {
       await api.deleteMcpServer(s.id);
       toast.success(`已删除：${s.name}`);
       setOpen(false);
@@ -424,17 +514,113 @@ export default function MCPPage() {
         ) : tools.length === 0 ? (
           <p className="text-muted-foreground text-sm">尚未发现工具，点击刷新重新获取。</p>
         ) : (
-          <div className="flex flex-col divide-y">
-            {tools.map((t) => (
-              <div key={t.name} className="py-2.5">
-                <code className="font-mono text-sm">{t.name}</code>
-                {t.description && (
-                  <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
-                    {t.description}
-                  </p>
-                )}
-              </div>
-            ))}
+          <div className="flex flex-col gap-2">
+            <Input
+              value={toolQuery}
+              onChange={(e) => setToolQuery(e.target.value)}
+              placeholder={`在 ${tools.length} 个工具里搜名字或描述…`}
+            />
+            {(() => {
+              const q = toolQuery.trim().toLowerCase();
+              const shown = q
+                ? tools.filter(
+                    (t) =>
+                      t.name.toLowerCase().includes(q) || (t.description ?? "").toLowerCase().includes(q),
+                  )
+                : tools;
+              if (shown.length === 0) {
+                return <p className="text-muted-foreground text-sm">没有匹配的工具。</p>;
+              }
+              return (
+                <div className="flex flex-col divide-y">
+                  {shown.map((t) => {
+                    const open = callTool?.name === t.name;
+                    const docs = open ? paramDocs(t.schema) : [];
+                    return (
+                      <div key={t.name} className="py-2.5">
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <code className="font-mono text-sm">
+                              {editing ? t.name.replace(`mcp__${editing.name}__`, "") : t.name}
+                            </code>
+                            {t.description && (
+                              <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">
+                                {t.description}
+                              </p>
+                            )}
+                          </div>
+                          <Button
+                            size="sm"
+                            variant={open ? "default" : "outline"}
+                            className="shrink-0"
+                            onClick={() => (open ? setCallTool(null) : openCall(t))}
+                          >
+                            {open ? "收起" : "调用"}
+                          </Button>
+                        </div>
+
+                        {open && (
+                          <div className="bg-muted/40 mt-2 flex flex-col gap-2 rounded-md border p-3">
+                            {docs.length > 0 && (
+                              <div className="flex flex-col gap-1">
+                                <span className="text-muted-foreground text-xs">参数</span>
+                                {docs.map((d) => (
+                                  <div key={d.name} className="text-xs">
+                                    <code className="font-mono">{d.name}</code>
+                                    <span className="text-muted-foreground">
+                                      {" "}
+                                      {d.type}
+                                      {d.required ? " · 必填" : " · 可选"}
+                                      {d.description ? ` — ${d.description}` : ""}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="grid gap-1">
+                              <span className="text-muted-foreground text-xs">
+                                参数 JSON（已按 schema 预填必填项）
+                              </span>
+                              <textarea
+                                value={callArgs}
+                                onChange={(e) => setCallArgs(e.target.value)}
+                                spellCheck={false}
+                                rows={Math.min(12, Math.max(3, callArgs.split("\n").length))}
+                                className="w-full rounded-md border bg-transparent p-2 font-mono text-xs"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Button size="sm" disabled={callBusy} onClick={runCall}>
+                                <PlayIcon className={callBusy ? "animate-pulse" : ""} />
+                                {callBusy ? "运行中…" : "运行"}
+                              </Button>
+                              {callResult && (
+                                <span className="text-muted-foreground text-xs">
+                                  {callResult.elapsed_ms} ms
+                                  {callResult.is_error ? " · 工具报错" : ""}
+                                </span>
+                              )}
+                            </div>
+                            {callResult && (
+                              <pre
+                                className={`max-h-96 overflow-auto rounded-md border p-2 text-xs whitespace-pre-wrap ${
+                                  callResult.is_error ? "text-destructive" : ""
+                                }`}
+                              >
+                                {callResult.output || "(空输出)"}
+                              </pre>
+                            )}
+                            <p className="text-muted-foreground text-xs">
+                              这个调用是你直接发起的，不经过 agent 的审批闸门——按下运行就是你的授权。
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"time"
@@ -58,7 +59,16 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 	}
 	tools := make([]db.MCPTool, 0, len(ts))
 	for _, t := range ts {
-		tools = append(tools, db.MCPTool{Name: t.Name(), Description: t.Description()})
+		// Cache the input schema too: the MCP console shows a human what a tool
+		// actually takes, and with ~191 tools on one server that is the difference
+		// between usable and guessing.
+		var schema json.RawMessage
+		if s := t.InputSchema(); len(s) > 0 {
+			if b, err := json.Marshal(s); err == nil {
+				schema = b
+			}
+		}
+		tools = append(tools, db.MCPTool{Name: t.Name(), Description: t.Description(), Schema: schema})
 	}
 	if err := s.m.pg.SaveMCPTools(m.ID, tools); err != nil {
 		return err

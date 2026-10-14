@@ -64,6 +64,7 @@ import type {
   LLMRetryPolicy,
   LLMTask,
   MCPServer,
+  MCPCallResult,
   MCPDoctorResult,
   MCPTool,
   MissingSkill,
@@ -1112,6 +1113,9 @@ export const api = {
   mcpTools: (id: number) => get<{ tools: MCPTool[] }>(`/mcp/${id}/tools`).then((r) => arr(r.tools)),
   refreshMcpServer: (id: number) => post<{ tools: MCPTool[] }>(`/mcp/${id}/refresh`, {}).then((r) => arr(r.tools)),
   mcpDoctor: (id: number) => post<MCPDoctorResult>(`/mcp/${id}/doctor`, {}),
+  // 调用会真起 MCP 进程/真分析目标，比普通接口慢，别套短超时。
+  mcpCallTool: (id: number, tool: string, args: Record<string, unknown>) =>
+    post<MCPCallResult>(`/mcp/${id}/call`, { tool, arguments: args }),
 
   // ---- 逆向工作台（产物 + REA 探测）----
   reverseSamples: () => get<{ dir: string; files: SampleFile[] }>("/reverse/samples"),

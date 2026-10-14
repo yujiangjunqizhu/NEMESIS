@@ -1184,6 +1184,9 @@ export interface MCPServer {
 export interface MCPTool {
   name: string;
   description: string;
+  // 该工具的输入 JSON-Schema（发现工具时一并缓存）。控制台按它生成参数骨架与
+  // 参数说明——191 个工具的入参没法靠猜。
+  schema?: Record<string, unknown>;
 }
 
 // 执行器环境自检（POST /api/mcp/{id}/doctor）。classification 说明这条检查属于
@@ -1200,6 +1203,14 @@ export interface MCPDoctorCheck {
 export interface MCPDoctorResult {
   healthy: boolean;
   checks: MCPDoctorCheck[];
+}
+
+// MCP 工具控制台：人手调一次工具的结果。output 是工具返回的文本（已从内容块
+// 拍平），is_error 由工具自己标记——"工具说他不行"和"平台跑挂了"要分开看。
+export interface MCPCallResult {
+  output: string;
+  is_error: boolean;
+  elapsed_ms: number;
 }
 
 // ---- 逆向工作台 ----
