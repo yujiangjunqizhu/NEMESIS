@@ -159,7 +159,12 @@ docker compose up -d          # 拉取 yujiangjunqizhu/nemesis 镜像 + postgres
 # → http://localhost:8787
 ```
 
-镜像已含常用工具（ripgrep/curl/vim/npm/nmap…）；`./skills` 与 `./data` 以绑定挂载持久化。
+> 预构建镜像只在**维护者配置了 Docker Hub 凭据**（仓库 secret `DOCKERHUB_USERNAME` /
+> `DOCKERHUB_TOKEN`）时才会随发版推送；没有镜像时改用本地构建——`docker compose build nemesis`
+> 后 `docker compose up -d`（构建期会装 Node 22 并编译内置的 `rea/`，比拉镜像慢几分钟）。
+
+镜像已含常用工具（ripgrep/curl/vim/npm/nmap…），且**内置的逆向能力已编译好**（无需再跑
+`npm ci`）；`./skills`、`./data` 与样本目录 `./samples` 以绑定挂载持久化。
 
 远程 MCP 可在系统设置中选择 `http`（Streamable HTTP）或 `sse`（旧版 SSE）。
 旧版 SSE 服务通常使用 `GET /sse` 建立事件流，再通过服务返回的
