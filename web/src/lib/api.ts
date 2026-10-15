@@ -18,6 +18,8 @@ import type {
   ArtifactDetail,
   Asset,
   AssetInterceptRule,
+  BrowseResult,
+  DemangleReply,
   AssetInterceptRuleInput,
   Audit,
   BatchCategoryItem,
@@ -28,6 +30,7 @@ import type {
   CompanyScopeMutation,
   CompanyScopeRule,
   Conversation,
+  ConvREAPanel,
   ConvTokenSummary,
   CoverageAssetRefs,
   CoverageGraphData,
@@ -59,6 +62,13 @@ import type {
   JudgeUsage,
   LLMPoolStatus,
   LLMProfile,
+  ListingInsn,
+  ListingPage,
+  ListingSection,
+  ListingSymbol,
+  ListingView,
+  ObserveReply,
+  ObserveRequest,
   LLMRecordDetail,
   LLMRecordItem,
   LLMRetryOverride,
@@ -83,6 +93,7 @@ import type {
   SkillItem,
   SSProject,
   SSTask,
+  ReverseRoot,
   SampleFile,
   Stats,
   Task,
@@ -1010,8 +1021,13 @@ export const api = {
 
   // ---- conversations (chat page) ----
   conversations: () => get<{ conversations: Conversation[] }>("/conversations").then((r) => arr(r.conversations)),
-  createConversation: (agent_key: string, title = "", llm_profile_id?: number | null) =>
-    post<Conversation>("/conversations", { agent_key, title, llm_profile_id: llm_profile_id ?? null }),
+  createConversation: (agent_key: string, title = "", llm_profile_id?: number | null, artifact_id?: number | null) =>
+    post<Conversation>("/conversations", {
+      agent_key,
+      title,
+      llm_profile_id: llm_profile_id ?? null,
+      artifact_id: artifact_id ?? null,
+    }),
   updateConversation: (id: number, input: { title?: string; pinned?: boolean }) =>
     patch<Conversation>(`/conversations/${id}`, input),
   renameConversation: (id: number, title: string) => patch<Conversation>(`/conversations/${id}`, { title }),
@@ -1037,6 +1053,13 @@ export const api = {
   },
   conversationMsgDetail: (id: number, seq: number) =>
     get<{ detail: string }>(`/conversations/${id}/messages/${seq}`).then((r) => r.detail ?? ""),
+  // 对话式逆向的实时面板：本次会话里智能体调过的 REA 工具与结果。
+  conversationREA: (id: number) =>
+    get<ConvREAPanel>(`/conversations/${id}/rea`).then((r) => ({
+      artifact_id: r.artifact_id ?? null,
+      timeline: arr(r.timeline),
+      observe: arr(r.observe),
+    })),
   sendConversationMessage: (id: number, message: string, attachments?: ChatAttachment[]) =>
     post<{ status: string }>(`/conversations/${id}/messages`, { message, attachments }),
   stopConversation: (id: number) => post<{ status: string }>(`/conversations/${id}/stop`, {}),
@@ -1119,6 +1142,11 @@ export const api = {
 
   // ---- 逆向工作台（产物 + REA 探测）----
   reverseSamples: () => get<{ dir: string; files: SampleFile[] }>("/reverse/samples"),
+  // 目录浏览：只允许 reverse.root 之下的路径，返回的 path 是相对 root 的。
+  reverseBrowse: (path?: string) =>
+    get<BrowseResult>(`/reverse/browse${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  reverseRoot: () => get<ReverseRoot>("/reverse/root"),
+  reverseSetRoot: (root: string) => put<ReverseRoot>("/reverse/root", { root }),
   reverseArtifacts: () => get<{ artifacts: Artifact[] }>("/reverse/artifacts").then((r) => arr(r.artifacts)),
   reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`),
   // 探测会真起 REA 子进程，比普通接口慢，别套短超时。
@@ -1128,6 +1156,23 @@ export const api = {
   reverseDelete: (id: number) => del<{ deleted: number }>(`/reverse/artifacts/${id}`),
   reverseCompare: (left: number, right: number) =>
     get<ArtifactCompare>(`/reverse/compare?left=${left}&right=${right}`),
+  // 结构/符号直接读登记时采到的探测；反汇编首次访问会现场补跑，同样别套短超时。
+  reverseListing: <T extends ListingSection | ListingSymbol | ListingInsn>(
+    id: number,
+    view: ListingView,
+    opts?: { offset?: number; limit?: number; q?: string },
+  ) => {
+    const p = new URLSearchParams({ view });
+    if (opts?.offset) p.set("offset", String(opts.offset));
+    if (opts?.limit) p.set("limit", String(opts.limit));
+    if (opts?.q) p.set("q", opts.q);
+    return get<ListingPage<T>>(`/reverse/artifacts/${id}/listing?${p.toString()}`);
+  },
+  // 运行观察会真的把样本当子进程跑起来（LLDB），比普通接口慢得多，别套短超时。
+  reverseObserve: (id: number, body: ObserveRequest) =>
+    post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
+  reverseDemangle: (id: number, symbols: string[]) =>
+    post<DemangleReply>(`/reverse/artifacts/${id}/demangle`, { symbols }),
 
   // ---- 资产同步 (ScopeSentry 数据源) ----
   ssStatus: () =>

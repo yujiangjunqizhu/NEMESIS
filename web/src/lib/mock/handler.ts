@@ -2306,12 +2306,19 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       agent_key: String(b.agent_key ?? "mainagent"),
       title,
       llm_profile_id: typeof b.llm_profile_id === "number" ? b.llm_profile_id : undefined,
+      // 对话式逆向：会话可绑定一个产物，右侧面板据此知道展示谁的结构。
+      artifact_id: typeof b.artifact_id === "number" ? b.artifact_id : null,
       pinned: false,
       created_at: now,
       updated_at: now,
     };
     mockConversations.unshift(conversation);
     return structuredClone(conversation);
+  }
+  // 对话式逆向的实时面板。必须在详情兜底之前命中：/conversations/1/rea 以 a 结尾，
+  // 否则会被读兜底判成集合返回 []，面板静默空转。
+  if (seg[0] === "conversations" && seg[2] === "rea" && m === "GET") {
+    return D.convREA;
   }
   if (seg[0] === "conversations" && seg.length === 2 && m === "PATCH") {
     const conversation = mockConversations.find((item) => item.id === Number(seg[1]));
@@ -2485,6 +2492,13 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/reverse/samples" && m === "GET") {
     return { dir: D.reverseSamplesDir, files: D.reverseSamples };
   }
+  if (path === "/reverse/browse" && m === "GET") {
+    return q.get("path") === "bin" ? D.reverseBrowseBin : D.reverseBrowse;
+  }
+  if (path === "/reverse/root") {
+    if (m === "PUT") return D.reverseRoot;
+    return D.reverseRoot;
+  }
   if (path === "/reverse/artifacts" && m === "GET") {
     // 列表只带身份，不带探测详情（与后端 ListArtifacts 一致）。
     return { artifacts: D.reverseArtifacts.map(({ probes: _probes, ...a }) => a) };
@@ -2495,6 +2509,22 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   }
   if (path === "/reverse/compare" && m === "GET") {
     return D.reverseCompare;
+  }
+  // 列表视图：必须在详情兜底之前命中，否则 /reverse/artifacts/1/listing 会被
+  // 当成"产物 1 的详情"返回。
+  if (seg[0] === "reverse" && seg[1] === "artifacts" && seg[3] === "listing") {
+    const view = q.get("view");
+    if (view === "symbols") return D.reverseSymbols;
+    if (view === "disassemble") return D.reverseDisassembly;
+    return D.reverseSections;
+  }
+  // 运行观察 / Swift 还原：同样必须先于详情兜底，而且 POST 兜底只给 {ok:true}，
+  // 缺 status 会让面板以为没结果。演示模式下不真的跑样本，直接给预置结果。
+  if (seg[0] === "reverse" && seg[1] === "artifacts" && seg[3] === "observe") {
+    return D.reverseObserve;
+  }
+  if (seg[0] === "reverse" && seg[1] === "artifacts" && seg[3] === "demangle") {
+    return D.reverseDemangle;
   }
   if (seg[0] === "reverse" && seg[1] === "artifacts" && seg[2]) {
     if (m === "DELETE") return { deleted: Number(seg[2]) };

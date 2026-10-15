@@ -11,10 +11,13 @@ import type {
   ArtifactDetail,
   Asset,
   Audit,
+  BrowseResult,
   Company,
   Conversation,
   ConvTokenSummary,
+  ConvREAPanel,
   DailyTokenBucket,
+  DemangleReply,
   Edge,
   Finding,
   FindingAsset,
@@ -25,11 +28,17 @@ import type {
   LLMPoolStatus,
   LLMProfile,
   LLMTask,
+  ListingInsn,
+  ListingPage,
+  ListingSection,
+  ListingSymbol,
   MCPServer,
   MCPTool,
   MissingSkill,
+  ObserveReply,
   PromptVar,
   PromptVersion,
+  ReverseRoot,
   SampleFile,
   SessionTokenUsage,
   Settings,
@@ -4366,4 +4375,266 @@ export const reverseCompare: ArtifactCompare = {
     ],
     unchanged_count: 1,
   },
+};
+
+// 工作台的文件选择器：根目录可改，浏览结果里的 path 是相对 root 的。
+export const reverseRoot: ReverseRoot = {
+  root: reverseSamplesDir,
+  default_root: "/app/samples",
+};
+
+export const reverseBrowse: BrowseResult = {
+  root: reverseSamplesDir,
+  path: "",
+  parent: "",
+  dirs: [{ name: "bin", path: "bin" }],
+  files: reverseSamples.map((f) => ({ name: f.name, path: f.name, abs: f.path, size_bytes: f.size_bytes })),
+};
+
+export const reverseBrowseBin: BrowseResult = {
+  root: reverseSamplesDir,
+  path: "bin",
+  parent: "",
+  dirs: [],
+  files: [
+    { name: "helper", path: "bin/helper", abs: `${reverseSamplesDir}/bin/helper`, size_bytes: 204800 },
+  ],
+};
+
+// 列表视图：形状与后端 listingPage 一致。反汇编刻意给一段短样本——mock 是给人
+// 看交互的，不是给人滚三百万行的。
+export const reverseSections: ListingPage<ListingSection> = {
+  view: "sections",
+  status: "ok",
+  truncated: false,
+  provider: "REA objdump provider",
+  total: 3,
+  offset: 0,
+  limit: 5000,
+  rows: [
+    { name: "__text", size: 805392, vma: 0x100004000, type: "TEXT" },
+    { name: "__const", size: 174272, vma: 0x1000c8a20, type: "DATA" },
+    { name: "__data", size: 62464, vma: 0x1000f3300, type: "DATA" },
+  ],
+};
+
+export const reverseSymbols: ListingPage<ListingSymbol> = {
+  view: "symbols",
+  status: "ok",
+  truncated: false,
+  provider: "REA objdump provider",
+  total: 4,
+  offset: 0,
+  limit: 200,
+  rows: [
+    { address: "0000000100004000", kind: "g F", section: "__TEXT,__text", name: "__mh_execute_header" },
+    { address: "0000000100004240", kind: "g F", section: "__TEXT,__text", name: "_main" },
+    { address: "00000001000051c0", kind: "g F", section: "__TEXT,__text", name: "_acme_fetch_updates" },
+    { address: "0000000000000000", kind: "", section: "*UND*", name: "_dispatch_async" },
+  ],
+};
+
+export const reverseDisassembly: ListingPage<ListingInsn> = {
+  view: "disassemble",
+  // 大产物上 REA 会因 16 MiB 上限截断，这里用 2.1.0 那样的小样本演示「不截断」，
+  // 截断态由截断提示组件的测试覆盖。
+  status: "ok",
+  truncated: false,
+  completion: "complete",
+  provider: "REA objdump provider",
+  total: 6,
+  offset: 0,
+  limit: 200,
+  rows: [
+    { line: 1, kind: "section", text: "__TEXT,__text" },
+    { line: 2, kind: "insn", address: "100004240", bytes: "f4 4f be a9", mnemonic: "stp", operands: "x20, x19, [sp, #-0x20]!" },
+    { line: 3, kind: "insn", address: "100004244", bytes: "fd 7b 01 a9", mnemonic: "stp", operands: "x29, x30, [sp, #0x10]" },
+    { line: 4, kind: "insn", address: "100004248", bytes: "fd 43 00 91", mnemonic: "add", operands: "x29, sp, #0x10" },
+    { line: 5, kind: "insn", address: "10000424c", bytes: "13 00 00 94", mnemonic: "bl", operands: "0x100004298 ; symbol stub for: _acme_fetch_updates" },
+    { line: 6, kind: "insn", address: "100004250", bytes: "c0 03 5f d6", mnemonic: "ret", operands: "" },
+  ],
+};
+
+// 运行观察与 Swift 还原：演示模式下不真的跑样本，只给形状一致的结果。
+export const reverseObserve: ObserveReply = {
+  status: "ok",
+  provider: "macOS native inspection utilities",
+  payload: {
+    target: { path: "/app/samples/acme-client-2.1.0", architecture: "arm64", arguments: [] },
+    debugger: { path: "/usr/bin/lldb", version: "lldb-2103.0.34.103" },
+    process: { pid: 4242, outcome: "duration-elapsed" },
+    breakpoints: [
+      { index: 0, request: { kind: "function", name: "open" }, location_count: 8 },
+      { index: 1, request: { kind: "function", name: "acme_verify_license" }, location_count: 1 },
+    ],
+    events: [
+      {
+        sequence: 0,
+        elapsed_ms: 12,
+        thread_id: 6403,
+        breakpoint_index: 0,
+        symbol: "open",
+        module: "libsystem_kernel.dylib",
+        load_address: "0x18f2b3c40",
+        file_address: null,
+        registers: [
+          { name: "x0", value: "0x100621ab0" },
+          { name: "x1", value: "0x0" },
+          { name: "x2", value: "0x100621940" },
+          { name: "x3", value: "0x1006219d0" },
+        ],
+        backtrace: [
+          { symbol: "_resolve_and_stat_path", module: "dyld", load_address: "0x18f2b3c40", file_address: null },
+          { symbol: "_xpc_bundle_resolve_sync", module: "dyld", load_address: "0x18f2b3d10", file_address: null },
+        ],
+      },
+      {
+        sequence: 1,
+        elapsed_ms: 48,
+        thread_id: 6403,
+        breakpoint_index: 1,
+        symbol: "acme_verify_license",
+        module: "acme-client",
+        load_address: "0x1000051c0",
+        file_address: "0x51c0",
+        registers: [
+          { name: "x0", value: "0x16fdfec38" },
+          { name: "x1", value: "0x2" },
+        ],
+        backtrace: [{ symbol: "_main", module: "acme-client", load_address: "0x100004240", file_address: "0x4240" }],
+      },
+    ],
+    captured_output: { text: "", bytes: 0, truncated: false, complete: true },
+  },
+};
+
+export const reverseDemangle: DemangleReply = {  status: "ok",
+  provider: "macOS native inspection utilities",
+  payload: {
+    symbols: [
+      { input: "_$s4main3fooyyF", output: "main.foo() -> ()", status: "demangled" },
+      {
+        input: "_$sSS19stringInterpolationSSs013DefaultStringB0V_tcfC",
+        output: "Swift.String.init(stringInterpolation:)",
+        status: "demangled",
+      },
+    ],
+  },
+};
+
+// 对话式逆向的面板：形状与后端 /api/conversations/{id}/rea 一致。
+// 演示模式下不真的跑样本，所以给预置的工具时间线与一次成功的观察。
+export const convREA: ConvREAPanel = {
+  artifact_id: 1,
+  timeline: [
+    {
+      seq: 3,
+      tool: "mcp__rea__open_binary",
+      name: "open_binary",
+      args: `{"path": "/app/samples/acme-client-2.1.0"}`,
+      is_error: false,
+      has_result: true,
+      is_rea: true,
+      created_at: "09:12:04",
+    },
+    {
+      seq: 5,
+      tool: "mcp__rea__inspect_macho",
+      name: "inspect_macho",
+      args: `{"detail": "summary"}`,
+      is_error: false,
+      has_result: true,
+      is_rea: true,
+      created_at: "09:12:07",
+    },
+    {
+      seq: 7,
+      tool: "mcp__rea__binary_overview",
+      name: "binary_overview",
+      // 引擎缺失是结构化结论，不是失败——面板照实标红即可。
+      is_error: true,
+      has_result: true,
+      is_rea: true,
+      created_at: "09:12:08",
+    },
+    {
+      seq: 11,
+      tool: "mcp__rea__observe_native_calls",
+      name: "observe_native_calls",
+      args: `{"breakpoints":[{"kind":"function","name":"open"}]}`,
+      is_error: false,
+      has_result: true,
+      is_rea: true,
+      created_at: "09:12:31",
+    },
+    {
+      // 非 REA 的调用也要展示：智能体常绕开 REA 干活（REA 的 PE 工具对 >64MiB 的
+      // 文件直接拒绝，实测一个 186MB 安装包真正解出块链的是 25 次 Bash）。
+      seq: 13,
+      tool: "Bash",
+      name: "Bash",
+      args: `{"command":"otool -l acme-client | head -40"}`,
+      is_error: false,
+      has_result: true,
+      is_rea: false,
+      created_at: "09:12:34",
+    },
+  ],
+  observe: [
+    {
+      seq: 11,
+      normalized: {
+        target: {
+          path: "/app/samples/acme-client-2.1.0",
+          architecture: "arm64",
+          arguments: [],
+        },
+        debugger: { path: "/usr/bin/lldb", version: "lldb-2103.0.34.103" },
+        process: { pid: 5107, outcome: "duration-elapsed" },
+        breakpoints: [
+          { index: 0, request: { kind: "function", name: "open" }, location_count: 8 },
+        ],
+        events: [
+          {
+            sequence: 0,
+            elapsed_ms: 12,
+            thread_id: 6403,
+            breakpoint_index: 0,
+            symbol: "open",
+            module: "libsystem_kernel.dylib",
+            load_address: "0x18f2b3c40",
+            file_address: null,
+            registers: [
+              { name: "x0", value: "0x100621ab0" },
+              { name: "x1", value: "0x0" },
+              { name: "x2", value: "0x100621940" },
+              { name: "x3", value: "0x1006219d0" },
+            ],
+            backtrace: [
+              { symbol: "_resolve_and_stat_path", module: "dyld", load_address: "0x18f2b3c40", file_address: null },
+              { symbol: "_xpc_bundle_resolve_sync", module: "dyld", load_address: "0x18f2b3d10", file_address: null },
+            ],
+          },
+          {
+            sequence: 1,
+            elapsed_ms: 48,
+            thread_id: 6403,
+            breakpoint_index: 0,
+            symbol: "open",
+            module: "acme-client",
+            load_address: "0x1000051c0",
+            file_address: "0x51c0",
+            registers: [
+              { name: "x0", value: "0x16fdfec38" },
+              { name: "x1", value: "0x2" },
+            ],
+            backtrace: [
+              { symbol: "_acme_verify_license", module: "acme-client", load_address: "0x100004240", file_address: "0x4240" },
+            ],
+          },
+        ],
+        captured_output: { text: "", bytes: 0, truncated: false, complete: true },
+      },
+    },
+  ],
 };

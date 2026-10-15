@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -26,22 +27,40 @@ import (
 // CLI 的 --json 是稳定契约（成功 = evidence_id/subject/normalized_result，
 // 失败 = 结构化错误信封 + exit 1），比面向 LLM 的工具结果好解析。
 
-// samplesDir is the only directory the workbench will analyze. Restricting to it
-// is a security boundary, not a convenience: without it, the web UI would be an
-// arbitrary-local-file reader for anything the server process can open.
-func samplesDir() string { return filepath.Join(config.BaseDir(), "samples") }
+// reverseRootSettingKey holds the directory the workbench may read artifacts
+// from. It is a settings row rather than a constant so an operator can point the
+// workbench at wherever their samples actually live, without a rebuild.
+const reverseRootSettingKey = "reverse.root_dir"
 
-// reaScriptPath mirrors the launcher the MCP seed points at.
-func reaScriptPath() string { return filepath.Join(config.BaseDir(), "rea", "scripts", "rea.mjs") }
+// defaultReverseRoot is where artifacts live unless configured otherwise.
+func defaultReverseRoot() string { return filepath.Join(config.BaseDir(), "samples") }
 
-// resolveSamplePath resolves a caller-supplied path and refuses anything that
-// escapes samplesDir. Both the joined and the symlink-resolved form are checked,
-// so a symlink inside samples/ cannot be used to reach outside it.
-func resolveSamplePath(p string) (string, error) {
-	root, err := filepath.Abs(samplesDir())
-	if err != nil {
-		return "", err
+// reverseRoot resolves the allowed root directory.
+//
+// The restriction exists because artifact paths are handed to REA, which runs
+// local tooling (objdump, codesign, …) against them. With no root at all, this
+// page would be an arbitrary-local-file reader for anything the server process
+// can open. The default is the install's samples/ dir; operators can widen it.
+func (s *Server) reverseRoot() string {
+	if s != nil && s.m != nil && s.m.pg != nil {
+		if v, ok, _ := s.m.pg.GetSetting(reverseRootSettingKey); ok {
+			if p := strings.TrimSpace(v); p != "" {
+				if abs, err := filepath.Abs(p); err == nil {
+					return abs
+				}
+			}
+		}
 	}
+	return defaultReverseRoot()
+}
+
+// resolveArtifactPath resolves a caller-supplied path against root and refuses
+// anything escaping it. Both the joined and the symlink-resolved form are
+// checked, so a symlink planted inside the root cannot reach outside it.
+//
+// Relative paths are taken as relative to root; absolute paths are accepted only
+// when they already sit inside it.
+func resolveArtifactPath(root, p string) (string, error) {
 	if p == "" {
 		return "", fmt.Errorf("缺少 path")
 	}
@@ -50,18 +69,33 @@ func resolveSamplePath(p string) (string, error) {
 		abs = filepath.Join(root, abs)
 	}
 	abs = filepath.Clean(abs)
-	inside := func(candidate string) bool {
-		rel, err := filepath.Rel(root, candidate)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	outside := fmt.Errorf("只允许分析 %s 目录内的产物", root)
+	if !pathInside(root, abs) {
+		return "", outside
 	}
-	if !inside(abs) {
-		return "", fmt.Errorf("只允许分析 samples 目录内的产物")
-	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil && !inside(real) {
-		return "", fmt.Errorf("产物经符号链接指向 samples 目录之外")
+	if real, err := filepath.EvalSymlinks(abs); err == nil && !pathInside(root, real) {
+		return "", fmt.Errorf("产物经符号链接指向 %s 之外", root)
 	}
 	return abs, nil
 }
+
+// pathInside reports whether candidate is root itself or sits beneath it.
+func pathInside(root, candidate string) bool {
+	rel, err := filepath.Rel(root, candidate)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// relUnderRoot renders p relative to root, using "" for the root itself.
+func relUnderRoot(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == "." {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// reaScriptPath mirrors the launcher the MCP seed points at.
+func reaScriptPath() string { return filepath.Join(config.BaseDir(), "rea", "scripts", "rea.mjs") }
 
 // reaEnvelope is the union of REA's success and failure JSON shapes. Success
 // carries evidence_id/subject/normalized_result; failure carries code/message/
@@ -147,43 +181,119 @@ type reaProbe struct {
 	extra []string
 }
 
+// objdumpProbe builds one objdump view. The label carries the operation because
+// ListArtifactProbes collapses to the newest row per operation — without the
+// suffix every objdump view would overwrite the previous one.
+func objdumpProbe(op string) reaProbe {
+	return reaProbe{op: "inspect-with-objdump", label: "inspect-with-objdump " + op, extra: []string{op}}
+}
+
+// structureProbes are the objdump views every format supports. They are cheap
+// next to a disassembly (kilobytes, not megabytes) and back the 结构/符号 tabs.
+// A view that does not apply to a given format comes back as `unavailable`,
+// which is an answer, not a failure.
+func structureProbes() []reaProbe {
+	return []reaProbe{
+		objdumpProbe("file_headers"),
+		objdumpProbe("section_headers"),
+		objdumpProbe("symbols"),
+	}
+}
+
+// artifactFanout asks REA for everything it can say about the file without being
+// told what it is: it returns an inventory of observations plus the probes REA
+// itself suggests next. Works on any artifact kind, so it leads every plan.
+var artifactFanout = reaProbe{op: "inspect-artifact", label: "inspect-artifact"}
+
 // probePlan picks the operations worth running for a detected format. Running an
 // operation that cannot apply (PE resources on a Mach-O) only produces noise, and
 // REA is explicit about which formats each operation accepts.
 func probePlan(format string) []reaProbe {
-	objdump := reaProbe{op: "inspect-with-objdump", label: "inspect-with-objdump section_headers",
-		extra: []string{"section_headers"}}
 	switch {
 	case strings.HasPrefix(format, "mach-o"):
 		// Universal/fat containers must be thinned before some ops accept them;
 		// list-architectures and inspect-signature both handle fat binaries.
 		if format == "mach-o" {
-			return []reaProbe{
+			return append([]reaProbe{
+				artifactFanout,
+				// inspect-macho 比 objdump 的节表细：段表、加载命令、UUID、入口点。
+				{op: "inspect-macho", label: "inspect-macho"},
 				{op: "inspect-signature", label: "inspect-signature"},
 				{op: "inspect-go-binary", label: "inspect-go-binary"},
 				// 对非 Rust 也给出 bits / byte order，是 list-architectures 不给的身份信息。
 				{op: "inspect-rust-binary", label: "inspect-rust-binary"},
-				objdump,
-			}
+			}, structureProbes()...)
 		}
-		return []reaProbe{
+		return append([]reaProbe{
+			artifactFanout,
+			{op: "inspect-macho", label: "inspect-macho"},
 			{op: "inspect-signature", label: "inspect-signature"},
-			objdump,
-		}
+		}, structureProbes()...)
 	case strings.HasPrefix(format, "pe"):
-		return []reaProbe{
+		return append([]reaProbe{
+			artifactFanout,
 			{op: "inspect-pe-resources", label: "inspect-pe-resources"},
 			{op: "inspect-managed-artifact", label: "inspect-managed-artifact"},
-			objdump,
-		}
+		}, structureProbes()...)
 	default: // elf, wasm, 未知格式
-		return []reaProbe{
+		return append([]reaProbe{
+			artifactFanout,
 			{op: "inspect-binary-layout", label: "inspect-binary-layout"},
 			{op: "inspect-go-binary", label: "inspect-go-binary"},
 			{op: "inspect-rust-binary", label: "inspect-rust-binary"},
-			objdump,
+		}, structureProbes()...)
+	}
+}
+
+// typeProbes are operations that only apply to particular file kinds, so they are
+// chosen from the path rather than the detected binary format. Running them on the
+// wrong kind just yields unsupported_target / capability_unavailable.
+//
+// App-bundle operations (inspect-plist, inspect-keyed-archive,
+// inspect-asset-catalog) are deliberately absent: they want a directory, and the
+// workbench registers files (identity is the sha256 of one file's bytes).
+func typeProbes(path string) []reaProbe {
+	lower := strings.ToLower(path)
+	for _, ext := range []string{".sqlite", ".sqlite3", ".db"} {
+		if strings.HasSuffix(lower, ext) {
+			return []reaProbe{{op: "inspect-sqlite-database", label: "inspect-sqlite-database"}}
 		}
 	}
+	return nil
+}
+
+// detectFormatByMagic reads the file's own magic bytes to name its container
+// format. Provider-independent on purpose — see runArtifactProbes for why the
+// probe-based detection cannot be the only source.
+func detectFormatByMagic(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var b [4]byte
+	if _, err := io.ReadFull(f, b[:]); err != nil {
+		return ""
+	}
+	switch {
+	case b[0] == 'M' && b[1] == 'Z':
+		return "pe"
+	case b[0] == 0x7f && b[1] == 'E' && b[2] == 'L' && b[3] == 'F':
+		return "elf"
+	case b[0] == 0xca && b[1] == 0xfe && b[2] == 0xba && b[3] == 0xbe:
+		return "mach-o-universal" // fat 容器
+	case b[0] == 0xfe && b[1] == 0xed && b[2] == 0xfa:
+		return "mach-o" // 32/64 位 big-endian 魔数
+	case b[0] == 0xcf && b[1] == 0xfa && b[2] == 0xed && b[3] == 0xfe:
+		return "mach-o" // 64 位 little-endian
+	case b[0] == 0xce && b[1] == 0xfa && b[2] == 0xed && b[3] == 0xfe:
+		return "mach-o" // 32 位 little-endian
+	case b[0] == 0x00 && b[1] == 'a' && b[2] == 's' && b[3] == 'm':
+		return "wasm"
+	case b[0] == 'P' && b[1] == 'K' && b[2] == 0x03 && b[3] == 0x04:
+		return "zip"
+	}
+	return ""
 }
 
 // runArtifactProbes runs the identity probe first (it is the only source of the
@@ -193,10 +303,32 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 	if err := s.m.pg.SaveArtifactProbe(ident); err != nil {
 		return err
 	}
-	if err := s.m.pg.SetArtifactIdentity(a.ID, env.Subject.Format, env.Subject.Architecture); err != nil {
+	format, arch := env.Subject.Format, env.Subject.Architecture
+	// list-architectures 走 macOS 原生工具（Hopper 系），**不认 PE**：拿一个 Windows
+	// 安装包问它，得到的是 capability_unavailable，格式空着。那样探测计划会落到
+	// "未知格式"分支，PE 专用的 inspect-pe-resources / inspect-managed-artifact 永远
+	// 不会跑，而用户看到的原因还是那条与 PE 无关的 pwntools 提示。
+	//
+	// 所以用一个不依赖任何 provider 的来源兜底：文件自己的魔数。
+	if format == "" {
+		format = detectFormatByMagic(a.Path)
+	}
+	if err := s.m.pg.SetArtifactIdentity(a.ID, format, arch); err != nil {
 		return err
 	}
-	for _, pr := range probePlan(env.Subject.Format) {
+	plan := append(probePlan(format), typeProbes(a.Path)...)
+	// 清掉新计划里没有的旧探测：重探是"替换探测集"，不是往上叠。否则换了计划之后，
+	// 旧计划的答案会一直挂在界面上（例如按"未知格式"采过 inspect-binary-layout 的
+	// 文件，重新探测成 PE 之后那条仍会显示，看着像跑过 Linux 分析）。
+	keep := make([]string, 0, len(plan)+1)
+	keep = append(keep, ident.Operation)
+	for _, pr := range plan {
+		keep = append(keep, pr.label)
+	}
+	if _, err := s.m.pg.ClearArtifactProbesExcept(a.ID, keep); err != nil {
+		return err
+	}
+	for _, pr := range plan {
 		got, _ := runREAOp(ctx, a.ID, pr.label, pr.op, a.Path, pr.extra...)
 		if err := s.m.pg.SaveArtifactProbe(got); err != nil {
 			return err
@@ -228,18 +360,38 @@ type reverseArtifactRequest struct {
 	Note string `json:"note"`
 }
 
-// reverseListSamples lists the files the workbench is allowed to analyze.
-func (s *Server) reverseListSamples(w http.ResponseWriter, r *http.Request) {
-	dir := samplesDir()
-	entries, err := os.ReadDir(dir)
+// reverseBrowse lists one directory under the allowed root, so the UI can offer a
+// real file picker instead of asking the operator to type absolute paths.
+func (s *Server) reverseBrowse(w http.ResponseWriter, r *http.Request) {
+	root := s.reverseRoot()
+	rel := strings.TrimSpace(r.URL.Query().Get("path"))
+	abs := root
+	if rel != "" {
+		var err error
+		if abs, err = resolveArtifactPath(root, rel); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	entries, err := os.ReadDir(abs)
 	if err != nil {
-		// A missing samples/ is not an error — it just means nothing is dropped yet.
-		writeJSON(w, 200, map[string]any{"dir": dir, "files": []any{}})
+		// A missing root is not an error — it just means nothing is dropped yet.
+		if abs == root {
+			writeJSON(w, 200, map[string]any{"root": root, "path": "", "dirs": []any{}, "files": []any{}})
+			return
+		}
+		writeErr(w, 400, "无法读取目录："+err.Error())
 		return
 	}
+	dirs := make([]map[string]any, 0, 8)
 	files := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		full := filepath.Join(abs, e.Name())
+		if e.IsDir() {
+			dirs = append(dirs, map[string]any{"name": e.Name(), "path": relUnderRoot(root, full)})
 			continue
 		}
 		info, err := e.Info()
@@ -248,11 +400,75 @@ func (s *Server) reverseListSamples(w http.ResponseWriter, r *http.Request) {
 		}
 		files = append(files, map[string]any{
 			"name":       e.Name(),
-			"path":       filepath.Join(dir, e.Name()),
+			"path":       relUnderRoot(root, full),
+			"abs":        full,
 			"size_bytes": info.Size(),
 		})
 	}
-	writeJSON(w, 200, map[string]any{"dir": dir, "files": files})
+	// Directories first, then files, each alphabetically: the picker reads the
+	// same way every time.
+	sort.Slice(dirs, func(i, j int) bool { return dirs[i]["name"].(string) < dirs[j]["name"].(string) })
+	sort.Slice(files, func(i, j int) bool { return files[i]["name"].(string) < files[j]["name"].(string) })
+
+	parent := ""
+	if abs != root {
+		parent = relUnderRoot(root, filepath.Dir(abs))
+	}
+	writeJSON(w, 200, map[string]any{
+		"root": root, "path": relUnderRoot(root, abs), "parent": parent,
+		"dirs": dirs, "files": files,
+	})
+}
+
+// reverseGetRoot / reverseSetRoot expose the allowed root as a setting.
+func (s *Server) reverseGetRoot(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"root":         s.reverseRoot(),
+		"default_root": defaultReverseRoot(),
+	})
+}
+
+func (s *Server) reverseSetRoot(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	var req struct {
+		Root string `json:"root"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, "无效的请求体")
+		return
+	}
+	p := strings.TrimSpace(req.Root)
+	if p == "" {
+		// Empty means "back to the built-in default".
+		if err := pg.SetSetting(reverseRootSettingKey, ""); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"root": s.reverseRoot(), "default_root": defaultReverseRoot()})
+		return
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		writeErr(w, 400, "路径无效："+err.Error())
+		return
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		writeErr(w, 400, "目录不存在："+abs)
+		return
+	}
+	if !st.IsDir() {
+		writeErr(w, 400, "必须是一个目录："+abs)
+		return
+	}
+	if err := pg.SetSetting(reverseRootSettingKey, abs); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"root": abs, "default_root": defaultReverseRoot()})
 }
 
 // reverseRegisterArtifact registers a product by path, then probes it. The same
@@ -267,7 +483,7 @@ func (s *Server) reverseRegisterArtifact(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, "无效的请求体")
 		return
 	}
-	abs, err := resolveSamplePath(req.Path)
+	abs, err := resolveArtifactPath(s.reverseRoot(), req.Path)
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
@@ -357,8 +573,8 @@ func (s *Server) reverseReprobeArtifact(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// Re-check the path every time: the file may have been replaced underneath us.
-	if _, err := resolveSamplePath(a.Path); err != nil {
-		writeErr(w, 400, "产物路径不再位于 samples 目录内")
+	if _, err := resolveArtifactPath(s.reverseRoot(), a.Path); err != nil {
+		writeErr(w, 400, "产物路径已不在允许分析的目录内")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)

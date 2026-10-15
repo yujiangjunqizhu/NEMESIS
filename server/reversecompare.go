@@ -26,6 +26,9 @@ type objSection struct {
 	Name string `json:"name"`
 	Size uint64 `json:"size"`
 	VMA  uint64 `json:"vma"`
+	// Type is Mach-O's TEXT/DATA/BSS column. ELF prints LMA there instead, so it
+	// is only filled when the column reads as a bare mnemonic; the diff ignores it.
+	Type string `json:"type,omitempty"`
 }
 
 // parseObjdumpSections reads the section table out of `objdump`'s text output.
@@ -48,9 +51,24 @@ func parseObjdumpSections(stdout string) []objSection {
 		if err1 != nil || err2 != nil {
 			continue
 		}
-		out = append(out, objSection{Name: f[1], Size: size, VMA: vma})
+		out = append(out, objSection{Name: f[1], Size: size, VMA: vma, Type: sectionType(f)})
 	}
 	return out
+}
+
+// sectionType picks the fifth column when it reads as a bare mnemonic. Mach-O
+// puts TEXT/DATA/BSS there; ELF puts the load address, which is hex and so
+// deliberately does not match — better empty than a wrong label.
+func sectionType(fields []string) string {
+	if len(fields) < 5 {
+		return ""
+	}
+	for _, r := range fields[4] {
+		if r < 'A' || r > 'Z' {
+			return ""
+		}
+	}
+	return fields[4]
 }
 
 type sectionChange struct {

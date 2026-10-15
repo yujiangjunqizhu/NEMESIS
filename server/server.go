@@ -838,6 +838,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/conversations/{id}/messages", s.pgSendConversationMessage)
 	mux.HandleFunc("POST /api/conversations/{id}/stop", s.pgStopConversation)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{seq}", s.pgConversationMsgDetail)
+	// 对话式逆向的实时面板：本次会话里智能体调过的 REA 工具与结果。
+	mux.HandleFunc("GET /api/conversations/{id}/rea", s.pgConversationREA)
 
 	mux.HandleFunc("GET /api/agents", s.pgListAgents)
 	mux.HandleFunc("POST /api/agents", s.pgCreateAgent)
@@ -878,11 +880,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/mcp/{id}/doctor", s.pgMCPDoctor)
 	mux.HandleFunc("POST /api/mcp/{id}/call", s.pgMCPCallTool)
 	// 逆向工作台：交付产物登记 + REA CLI 探测
-	mux.HandleFunc("GET /api/reverse/samples", s.reverseListSamples)
+	mux.HandleFunc("GET /api/reverse/samples", s.reverseBrowse)
+	mux.HandleFunc("GET /api/reverse/browse", s.reverseBrowse)
+	mux.HandleFunc("GET /api/reverse/root", s.reverseGetRoot)
+	mux.HandleFunc("PUT /api/reverse/root", s.reverseSetRoot)
 	mux.HandleFunc("GET /api/reverse/artifacts", s.reverseListArtifacts)
 	mux.HandleFunc("POST /api/reverse/artifacts", s.reverseRegisterArtifact)
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}", s.reverseGetArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/probe", s.reverseReprobeArtifact)
+	mux.HandleFunc("GET /api/reverse/artifacts/{id}/listing", s.reverseArtifactListing)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
 	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
 	mux.HandleFunc("GET /api/reverse/compare", s.reverseCompareArtifacts)
 	// 资产同步 — ScopeSentry 数据源

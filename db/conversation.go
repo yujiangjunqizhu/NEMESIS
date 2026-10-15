@@ -50,14 +50,18 @@ GROUP BY c.id`)
 // Conversation is one ChatGPT-style chat thread bound to an agent key. It lives
 // independent of the pentest exploration graph — see schema.sql §I.
 type Conversation struct {
-	ID           int64      `json:"id"`
-	AgentKey     string     `json:"agent_key"`
-	Title        string     `json:"title"`
-	LLMProfileID *int64     `json:"llm_profile_id,omitempty"`
-	Pinned       bool       `json:"pinned"`
-	PinnedAt     *time.Time `json:"pinned_at,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID           int64  `json:"id"`
+	AgentKey     string `json:"agent_key"`
+	Title        string `json:"title"`
+	LLMProfileID *int64 `json:"llm_profile_id,omitempty"`
+	// ArtifactID binds a conversation to one registered 交付产物. That is what
+	// makes the thread a 对话式逆向 session: the panel knows which artifact to
+	// inspect, and the agent is told the artifact's path on every turn.
+	ArtifactID *int64     `json:"artifact_id,omitempty"`
+	Pinned     bool       `json:"pinned"`
+	PinnedAt   *time.Time `json:"pinned_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // ConversationPatch updates only the fields whose pointers are non-nil.
@@ -66,17 +70,25 @@ type ConversationPatch struct {
 	Pinned *bool
 }
 
-const convCols = `id, agent_key, title, llm_profile_id, pinned_at, created_at, updated_at`
+const convCols = `id, agent_key, title, llm_profile_id, artifact_id, pinned_at, created_at, updated_at`
 
 func scanConv(row interface{ Scan(...any) error }) (Conversation, error) {
 	var c Conversation
 	var pinnedAt sql.NullTime
-	err := row.Scan(&c.ID, &c.AgentKey, &c.Title, &c.LLMProfileID, &pinnedAt, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.AgentKey, &c.Title, &c.LLMProfileID, &c.ArtifactID, &pinnedAt, &c.CreatedAt, &c.UpdatedAt)
 	if pinnedAt.Valid {
 		c.Pinned = true
 		c.PinnedAt = &pinnedAt.Time
 	}
 	return c, err
+}
+
+// SetConversationArtifact binds (or with nil, unbinds) the artifact a conversation
+// works on. Kept separate from CreateConversation so the 20-odd existing call
+// sites keep their three-argument signature.
+func (d *DB) SetConversationArtifact(id int64, artifactID *int64) error {
+	_, err := d.Exec(`UPDATE conversations SET artifact_id=$2 WHERE id=$1`, id, artifactID)
+	return err
 }
 
 // CreateConversation opens a new chat thread for agentKey with an initial title.
@@ -324,4 +336,46 @@ func (d *DB) ConvActivityDetail(convID, id int64) (string, error) {
 		return "", nil
 	}
 	return s.String, err
+}
+
+// ConvToolActivities returns this conversation's tool_use / tool_result rows with
+// their Detail blobs, oldest-first.
+//
+// ConvActivityList deliberately omits Detail (it feeds the transcript, which
+// lazy-loads per row); the live RE panel needs the outputs themselves, so it goes
+// through this narrower query instead of N per-row detail fetches.
+//
+// 刻意返回**全部**工具而不只是 REA 的：智能体经常绕开 REA 干活（实测一个 186MB 的
+// NSIS 安装包，REA 的 PE 工具因超 64 MiB 拒绝，智能体改用 25 次 Bash 自己解块链）。
+// 只显示 REA 调用会让面板看上去"什么都没做"——而它该回答的是"智能体做了什么"。
+// 是否 REA 由服务端标成 is_rea，前端据此区分。
+//
+// REA 的工具是技能门控的，智能体不直接调 mcp__rea__*，而是经 ExecuteExtraTool
+// 转手（真实工具名在 Detail 里），所以这里不能按工具名过滤。
+func (d *DB) ConvToolActivities(convID int64, limit int) ([]Activity, error) {
+	if limit <= 0 || limit > 4000 {
+		limit = 4000
+	}
+	rows, err := d.Query(`
+SELECT id, COALESCE(worker,''), COALESCE(kind,''), COALESCE(tool,''), COALESCE(tool_use_id,''),
+       is_error, COALESCE(summary,''), COALESCE(detail,''), created_at
+FROM (
+    SELECT * FROM conversation_activities
+    WHERE conversation_id=$1 AND kind IN ('tool_use','tool_result')
+    ORDER BY id DESC LIMIT $2
+) t ORDER BY id`, convID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Activity{}
+	for rows.Next() {
+		var a Activity
+		if err := rows.Scan(&a.ID, &a.Worker, &a.Kind, &a.Tool, &a.ToolUseID, &a.IsError,
+			&a.Summary, &a.Detail, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

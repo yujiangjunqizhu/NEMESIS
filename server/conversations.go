@@ -79,6 +79,8 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 		AgentKey     string `json:"agent_key"`
 		Title        string `json:"title"`
 		LLMProfileID *int64 `json:"llm_profile_id"`
+		// ArtifactID binds the thread to a registered 交付产物 (对话式逆向的入口).
+		ArtifactID *int64 `json:"artifact_id,omitempty"`
 	}
 	if !decodeConversationRequest(w, r, &req) {
 		return
@@ -119,6 +121,24 @@ func (s *Server) pgCreateConversation(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	// 绑定产物：先确认它存在，别让会话指着一个不存在的目标——那会让每次对话都在
+	// 消息里塞一条指向空气的路径。
+	if req.ArtifactID != nil {
+		a, err := pg.GetArtifact(*req.ArtifactID)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if a == nil {
+			writeErr(w, 404, "产物不存在")
+			return
+		}
+		if err := pg.SetConversationArtifact(c.ID, req.ArtifactID); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		c.ArtifactID = req.ArtifactID
 	}
 	writeJSON(w, 200, c)
 }
@@ -454,7 +474,15 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 	// conv-<id>/), matching chatUpload's landing dir and agent/chat.go's sessionWorkDir
 	// — busyKey == convBusyKey(c.ID) == "conv-<id>" == that session id.
 	baseDir := filepath.Join(s.m.dir, "sessions", busyKey)
-	s.runConversation(c, composeAgentMessage(agentMessage, req.Attachments, baseDir), busyKey, msg)
+	outMsg := composeAgentMessage(agentMessage, req.Attachments, baseDir)
+	// 绑了产物就把它的身份一起交出去。走消息文本而不是新增提示词变量通道——和上面
+	// 附件清单同一个手法，且跨轮次天然持久（每轮都重新拼）。
+	if c.ArtifactID != nil {
+		if a, err := pg.GetArtifact(*c.ArtifactID); err == nil && a != nil {
+			outMsg = composeArtifactMessage(outMsg, a)
+		}
+	}
+	s.runConversation(c, outMsg, busyKey, msg)
 	writeJSON(w, 202, map[string]any{"status": "accepted"})
 }
 

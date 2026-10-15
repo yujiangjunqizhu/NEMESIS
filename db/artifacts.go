@@ -187,6 +187,41 @@ ORDER BY operation, id DESC`, artifactID)
 	return out, rows.Err()
 }
 
+// ClearArtifactProbesExcept removes the artifact's probe rows whose operation is not
+// in keep, and returns how many went.
+//
+// Re-probing must REPLACE the probe set, not accumulate onto it:
+// ListArtifactProbes collapses to newest-per-operation, so a probe the new plan
+// dropped would linger forever and the UI would keep showing it. 实测：一个 PE 文件
+// 重新探测后，界面上仍挂着上一轮按「未知格式」采的 inspect-binary-layout
+// （Linux x64 only）——看上去像跑过 Linux 分析。格式探测变准了，不该把旧计划的答案
+// 留在屏幕上。
+func (d *DB) ClearArtifactProbesExcept(artifactID int64, keep []string) (int64, error) {
+	keepSet := make(map[string]bool, len(keep))
+	for _, k := range keep {
+		keepSet[k] = true
+	}
+	existing, err := d.ListArtifactProbes(artifactID)
+	if err != nil {
+		return 0, err
+	}
+	var removed int64
+	for _, p := range existing {
+		if keepSet[p.Operation] {
+			continue
+		}
+		res, err := d.Exec(`DELETE FROM artifact_probes WHERE artifact_id=$1 AND operation=$2`,
+			artifactID, p.Operation)
+		if err != nil {
+			return removed, fmt.Errorf("clear stale probe %q: %w", p.Operation, err)
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			removed += n
+		}
+	}
+	return removed, nil
+}
+
 // DeleteArtifact removes an artifact and (by cascade) its probes. The file on
 // disk is untouched — the workbench indexes artifacts, it does not own them.
 func (d *DB) DeleteArtifact(id int64) error {

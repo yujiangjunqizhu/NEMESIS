@@ -27,10 +27,11 @@ Idx Name               Size      VMA               LMA               File off  A
 		want []objSection
 	}{
 		{"mach-o", macho, []objSection{
-			{Name: "__text", Size: 0x00b5b734, VMA: 0x0000000100001000},
-			{Name: "__symbol_stub1", Size: 0x000006c0, VMA: 0x0000000100b5c740},
-			{Name: "__rodata", Size: 0x0035fc79, VMA: 0x0000000100b5ce00},
+			{Name: "__text", Size: 0x00b5b734, VMA: 0x0000000100001000, Type: "TEXT"},
+			{Name: "__symbol_stub1", Size: 0x000006c0, VMA: 0x0000000100b5c740, Type: "TEXT"},
+			{Name: "__rodata", Size: 0x0035fc79, VMA: 0x0000000100b5ce00, Type: "DATA"},
 		}},
+		// ELF 的第五列是 LMA（纯十六进制），不能当成 TEXT/DATA 那种类型标签。
 		{"elf", elf, []objSection{
 			{Name: ".interp", Size: 0x1c, VMA: 0x318},
 			{Name: ".note.gnu.property", Size: 0x20, VMA: 0x338},

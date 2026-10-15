@@ -1432,3 +1432,21 @@ CREATE TABLE IF NOT EXISTS artifact_probes (
 );
 CREATE INDEX IF NOT EXISTS idx_artifact_probes_artifact
     ON artifact_probes(artifact_id, id DESC);
+
+-- 会话可以绑定一个交付产物——这是「对话式逆向」的入口：选一个产物、用自然语言
+-- 说需求，智能体自己去调 REA。
+--
+-- 放在本节而不是 §I（会话）是因为外键指向 artifacts，而 artifacts 在这里才建。
+-- ON DELETE SET NULL 而不是 CASCADE：移除产物只该解除绑定，不该把整段对话连同
+-- 历史记录一起删掉。
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS artifact_id BIGINT;
+DO $$
+BEGIN
+    ALTER TABLE conversations ADD CONSTRAINT fk_conversations_artifact
+        FOREIGN KEY (artifact_id) REFERENCES artifacts(id) ON DELETE SET NULL;
+EXCEPTION
+    WHEN duplicate_object THEN NULL;  -- 已建过，幂等
+    WHEN duplicate_table THEN NULL;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_conversations_artifact
+    ON conversations(artifact_id) WHERE artifact_id IS NOT NULL;

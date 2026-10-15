@@ -741,10 +741,45 @@ export interface Conversation {
   agent_key: string;
   title: string;
   llm_profile_id?: number;
+  // 绑定的交付产物。对话式逆向的入口：选一个产物、用自然语言说需求，智能体自己去
+  // 调 REA；右侧面板据此知道该展示哪个产物的结构/符号。
+  artifact_id?: number | null;
   pinned?: boolean;
   pinned_at?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// ---- 对话式逆向的实时面板 ----
+// 数据来自这条会话自己的 conversation_activities（tool_use 存入参、tool_result 存
+// 输出），所以展示的是智能体实际做了什么，而不是另跑一套探测。结构/符号/反汇编不在
+// 这里——那是产物的属性，走 /api/reverse/artifacts/{id}/listing。
+export interface ConvREATimelineEntry {
+  seq: number;
+  tool: string; // 平台记下的工具名
+  name: string; // 解包后的裸名
+  summary?: string;
+  args?: string;
+  is_error: boolean;
+  has_result: boolean;
+  // 是否为走 REA 的逆向调用。非 REA 的也在时间线里（智能体常绕开 REA 干活——
+  // 一个 186MB 的 NSIS 样本，REA 的 PE 工具因超限拒绝，真正解出块链的是 25 次 Bash）。
+  is_rea: boolean;
+  created_at?: string;
+}
+
+export interface ConvREAObserveRun {
+  seq: number;
+  // REA 的 normalized_result 原样透传，直接套 ObserveResult 渲染。
+  normalized?: ObserveResult | null;
+  result?: unknown;
+  error?: string;
+}
+
+export interface ConvREAPanel {
+  artifact_id?: number | null;
+  timeline: ConvREATimelineEntry[];
+  observe: ConvREAObserveRun[];
 }
 
 // ---- Backend logs (/logs page) ----
@@ -1253,6 +1288,164 @@ export interface SampleFile {
   name: string;
   path: string;
   size_bytes: number;
+}
+
+// 目录浏览：工作台只允许分析 reverse.root 之下的文件，所以选择器返回的是相对
+// root 的路径（path），绝对路径（abs）只用于展示。
+export interface BrowseDir {
+  name: string;
+  path: string;
+}
+
+export interface BrowseResult {
+  root: string;
+  path: string;
+  parent: string;
+  dirs: BrowseDir[];
+  // abs 是绝对路径（用于显示与登记），path 是相对 root 的形式。
+  files: { name: string; path: string; abs: string; size_bytes: number }[];
+}
+
+export interface ReverseRoot {
+  root: string;
+  default_root: string;
+}
+
+// ---- 产物列表视图（结构 / 符号 / 反汇编）----
+// 三者共用一个信封：REA 的原始输出由平台侧解析，解析结果按 offset/limit 分页。
+// truncated 是 REA 自己的诚实标注（单次输出有 16 MiB 上限）——界面必须照实显示，
+// 不能让人以为看到的是完整清单。
+export interface ListingSection {
+  name: string;
+  size: number;
+  vma: number;
+  type?: string;
+}
+
+export interface ListingSymbol {
+  address: string;
+  kind: string;
+  section: string;
+  name: string;
+}
+
+export interface ListingInsn {
+  line: number;
+  kind: "section" | "func" | "insn" | "note";
+  address?: string;
+  bytes?: string;
+  mnemonic?: string;
+  operands?: string;
+  text?: string;
+}
+
+export type ListingView = "sections" | "symbols" | "disassemble";
+
+// ---- 运行观察（observe-native-calls / LLDB）----
+// REA 在 macOS 上唯一可用的动态能力：把样本作为子进程启动在 LLDB 下，在指定函数
+// 入口下断点，记录每次命中时的参数寄存器与调用栈。它不提供自由的寄存器读写或单步
+// ——那是调试器会话，REA 明确要求 Linux /proc。
+export interface ObserveRegister {
+  name: string;
+  value: string;
+}
+
+export interface ObserveFrame {
+  symbol?: string | null;
+  module?: string | null;
+  module_path?: string | null;
+  load_address: string;
+  file_address?: string | null;
+}
+
+export interface ObserveEvent {
+  sequence: number;
+  elapsed_ms: number;
+  thread_id: number;
+  breakpoint_index: number;
+  symbol?: string | null;
+  module?: string | null;
+  module_path?: string | null;
+  selector?: string | null;
+  receiver_class?: string | null;
+  load_address: string;
+  file_address?: string | null;
+  registers: ObserveRegister[];
+  backtrace: ObserveFrame[];
+}
+
+export interface ObserveBreakpointResolution {
+  index: number;
+  request: { kind: string; name?: string; selector?: string; module?: string };
+  location_count: number;
+}
+
+export interface ObserveResult {
+  target: { path: string; architecture: string; arguments: string[] };
+  debugger: { path: string; version: string };
+  process: { pid: number; outcome: string };
+  breakpoints: ObserveBreakpointResolution[];
+  events: ObserveEvent[];
+  captured_output?: { text: string; bytes: number; truncated: boolean; complete: boolean };
+  limitations?: string[];
+}
+
+export interface ObserveBreakpoint {
+  kind: "function" | "objc-method";
+  name?: string;
+  module?: string;
+  selector?: string;
+  class_name?: string;
+  method_type?: "instance" | "class" | "any";
+}
+
+export interface ObserveRequest {
+  breakpoints: ObserveBreakpoint[];
+  arguments?: string[];
+  environment?: Record<string, string>;
+  duration_ms?: number;
+  max_events?: number;
+  argument_registers?: number;
+  backtrace_frames?: number;
+}
+
+// 运行观察与 Swift 还原共用同一个信封形状（三态 status + 原文 payload），
+// 但 payload 各自不同，所以各自成类型而不是共用一个宽泛的 payload: unknown。
+interface ReaReplyBase {
+  status: "ok" | "unavailable" | "error";
+  message?: string;
+  code?: string;
+  remediation?: string;
+  provider?: string;
+}
+
+export interface ObserveReply extends ReaReplyBase {
+  payload?: ObserveResult | null;
+}
+
+export interface DemangledSymbol {
+  input: string;
+  output: string;
+  status: string;
+}
+
+export interface DemangleReply extends ReaReplyBase {
+  payload?: { symbols?: DemangledSymbol[] } | null;
+}
+
+export interface ListingPage<T> {
+  view: ListingView;
+  status: "ok" | "unavailable" | "error";
+  message?: string;
+  code?: string;
+  remediation?: string;
+  truncated: boolean;
+  completion?: string;
+  provider?: string;
+  total: number;
+  offset: number;
+  limit: number;
+  rows: T[];
 }
 
 // ---- 产物版本对比 ----

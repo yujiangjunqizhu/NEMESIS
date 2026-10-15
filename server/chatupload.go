@@ -140,6 +140,32 @@ func composeAgentMessage(msg string, atts []chatAttachment, baseDir string) stri
 	return b.String()
 }
 
+// composeArtifactMessage prepends the artifact a conversation is bound to, so the
+// agent knows what to work on without the user restating it every turn.
+//
+// Same trick as the attachment manifest above: hand over ABSOLUTE paths as message
+// text rather than adding a prompt-variable channel. The alias is included because
+// REA tools on a Mach-O also answer to it, and the sha256 is included because that
+// is how the workbench identifies an artifact — if the file changes underneath, the
+// agent can notice the mismatch instead of analyzing something else.
+func composeArtifactMessage(msg string, a *db.Artifact) string {
+	if a == nil {
+		return msg
+	}
+	var b strings.Builder
+	b.WriteString("【本次会话绑定的交付产物】\n")
+	fmt.Fprintf(&b, "- 名称：%s\n", a.Name)
+	fmt.Fprintf(&b, "- 绝对路径：%s\n", a.Path)
+	if a.Format != "" || a.Architecture != "" {
+		fmt.Fprintf(&b, "- 格式：%s %s\n", a.Format, a.Architecture)
+	}
+	fmt.Fprintf(&b, "- 大小：%s\n", humanBytes(a.SizeBytes))
+	fmt.Fprintf(&b, "- sha256：%s\n", a.SHA256)
+	b.WriteString("分析这个产物时用上面的绝对路径；需要解释某个符号或指令可直接提问。\n\n")
+	b.WriteString(msg)
+	return b.String()
+}
+
 // userActivityWithAttachments builds the persisted 'user' activity. With attachments,
 // Detail holds JSON {text, attachments} so the transcript renders text + attachment
 // cards; Summary stays the plain text (the list payload omits Detail, lazy-loaded).
