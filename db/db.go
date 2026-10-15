@@ -320,6 +320,16 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedREInterceptRulesV2(); err != nil {
 		return fmt.Errorf("widen RE intercept rules: %w", err)
 	}
+	// v3 补上"包装调用"那一半：技能门控下智能体经 ExecuteExtraTool 调 REA 工具，
+	// v1/v2 的 tool_name 规则看不到真实工具名（见 seedREInterceptRulesV3）。
+	if err := d.seedREInterceptRulesV3(); err != nil {
+		return fmt.Errorf("gate wrapped RE calls: %w", err)
+	}
+	// 规则写对还不够：guard 另有一层「哪些工具进闸门系统」的白名单，REA 整族从来
+	// 不在里面，导致上面的规则一次都没被查询过。
+	if err := d.seedInterceptEnabledToolsREA(); err != nil {
+		return fmt.Errorf("admit REA tools to intercept: %w", err)
+	}
 	if err := d.seedBuiltinTaskTemplates(); err != nil {
 		return fmt.Errorf("seed builtin task templates: %w", err)
 	}
@@ -671,41 +681,95 @@ type reInterceptRule struct {
 	Name    string
 	Pattern string
 	Message string
+	// MatchTarget is "tool_name" (default) or "tool_input". The latter exists
+	// because REA's tools are skill-gated: the agent calls them through the
+	// ExecuteExtraTool wrapper, so the tool_name rules above never see
+	// `mcp__rea__observe_native_calls` — the real name only appears inside the
+	// input JSON. Without these rules the whole §7 gate is bypassable, which was
+	// only discovered by actually running an agent turn.
+	MatchTarget string
 }
+
+// wrappedREAInputPrefix matches REA tool invocations made through the wrapper:
+// {"params":{…},"tool_name":"mcp__rea__observe_native_calls"}. Key order is not
+// guaranteed, so the rules below key on the tool_name suffix that always follows
+// the field name.
+const wrappedREAInputPrefix = `"tool_name"\s*:\s*"mcp__rea(_\w+)?__`
 
 // reInterceptRules is the gate list itself. Matched on tool_name with the
 // `^mcp__rea(_<executor>)?__` prefix so executors registered later (rea_win /
-// rea_android / …, see design/re-dynamic-analysis.md) are covered without new
-// rules. Read-only families are deliberately absent — see seedREInterceptRules.
+// rea_android / …, see design/re-dynamic-analysis.md) are covered without new// rules. Read-only families are deliberately absent — see seedREInterceptRules.
 //
 // 按【动词族】设闸而不是枚举工具名：一开始是枚举的，结果上游 207 个工具里有 14 个
 // "真执行/真抓取/真落盘"的工具漏在闸门外（其中 start_adb_app、capture_web_screenshot、
 // observe_native_*、extract_artifact 在旧版就已存在）。枚举法每次上游加一个调试器
 // 都要人工补一次，迟早再漏；族规则只描述"什么算危险动作"。
 // 仍刻意不设闸的是纯枚举类：list_*（含 list_adb_devices / list_cutter_sessions）。
-func reInterceptRules() []reInterceptRule {
-	return []reInterceptRule{
+// reVerbFamily 用一个危险动词族描述「什么算危险动作」，工具名去掉 mcp__rea__ 前缀
+// 之后的正文即 Body。直调与包装调用两条匹配器都由它派生，所以一个族不可能只在一条
+// 路上设闸——而这正是包装绕行发生的成因：族规则只写了 tool_name 那一半。
+type reVerbFamily struct {
+	Name    string
+	Body    string
+	Message string
+}
+
+func reVerbFamilies() []reVerbFamily {
+	return []reVerbFamily{
 		{
 			Name:    "[内置] 逆向 · 附加/执行目标进程",
-			Pattern: `^mcp__rea(_\w+)?__((start|resume|load|install|push)_\w+|gdb_console|\w+_command)$`,
+			Body:    `(start|resume|load|install|push)_\w+|gdb_console|\w+_command`,
 			Message: "逆向工具要真实附加/执行目标（Frida / GDB / Rizin / Cutter 调试会话、任意引擎命令，或向设备安装/写入），可能改变目标状态。请确认目标与动作都在授权范围内",
 		},
 		{
 			Name:    "[内置] 逆向 · 运行时抓取",
-			Pattern: `^mcp__rea(_\w+)?__(capture_\w+|observe_\w+)$`,
+			Body:    `capture_\w+|observe_\w+`,
 			Message: "逆向工具要拉起并观察真实运行时（进程/浏览器/Electron/原生 UI），会执行目标。请确认授权范围",
 		},
 		{
 			Name:    "[内置] 逆向 · 读取真实设备",
-			Pattern: `^mcp__rea(_\w+)?__(inspect_adb_device|pull_adb_\w+|read_adb_\w+)$`,
+			Body:    `inspect_adb_device|pull_adb_\w+|read_adb_\w+`,
 			Message: "逆向工具要读取真实设备（adb）：可能拉取设备上的应用与数据。请确认设备属于授权范围",
 		},
 		{
 			Name:    "[内置] 逆向 · 落盘写入",
-			Pattern: `^mcp__rea(_\w+)?__(extract_\w+|export_\w+)$`,
+			Body:    `extract_\w+|export_\w+`,
 			Message: "逆向工具要写入文件系统（提取产物/固件、导出证据或脚本）。请确认输出路径，避免覆盖已有证据",
 		},
 	}
+}
+
+func reInterceptRules() []reInterceptRule {
+	var out []reInterceptRule
+	for _, f := range reVerbFamilies() {
+		out = append(out, reInterceptRule{
+			Name:        f.Name,
+			Pattern:     `^mcp__rea(_\w+)?__(` + f.Body + `)$`,
+			Message:     f.Message,
+			MatchTarget: "tool_name",
+		})
+	}
+	return out
+}
+
+// reWrappedInterceptRules gates the SAME verb families as they arrive through the
+// skill-gated wrapper.
+//
+// 技能门控让 REA 工具在解锁前对模型不可见，智能体只能经 ExecuteExtraTool 转手调用
+// ——于是 tool 列是包装器名，上面那些 tool_name 规则永远匹配不到。实测：让智能体
+// "用 observe_native_calls 观察这个样本"，它真的把样本跑起来了，而一张审批卡都没弹。
+// 真实工具名出现在入参 JSON 里，所以这组规则匹配 tool_input。
+func reWrappedInterceptRules() []reInterceptRule {
+	var out []reInterceptRule
+	for _, f := range reVerbFamilies() {
+		out = append(out, reInterceptRule{
+			Name:        f.Name + "（包装调用）",
+			Pattern:     wrappedREAInputPrefix + `(` + f.Body + `)"`,
+			Message:     f.Message,
+			MatchTarget: "tool_input",
+		})
+	}
+	return out
 }
 
 // seedREInterceptRules gates the destructive / live-target actions that the bundled
@@ -771,6 +835,85 @@ WHERE name = $1 AND pattern = ANY($4)`,
 		}
 	}
 	return d.SetSetting("intercept_re_rules_v2", "done")
+}
+
+// seedREInterceptRulesV3 closes the wrapper bypass.
+//
+// 技能门控把 REA 工具藏起来直到技能被引用，智能体因此经 ExecuteExtraTool 转手调用
+// ——tool 列变成包装器名，v1/v2 那些匹配 tool_name 的规则一条都命中不了。实测后果：
+// 让智能体"用 observe_native_calls 观察这个样本"，它真把样本跑起来了，全程零审批。
+//
+// 修法：同一批动词族再生成一组匹配 tool_input 的规则（真实工具名就写在入参 JSON
+// 里）。名字带（包装调用）后缀，和直接调用那条并存，两条路都设闸。
+// Gated by its own flag so a user's edit is never resurrected.
+func (d *DB) seedREInterceptRulesV3() error {
+	if v, _, _ := d.GetSetting("intercept_re_rules_v3"); v == "done" {
+		return nil
+	}
+	for _, r := range reWrappedInterceptRules() {
+		if _, err := d.Exec(`
+INSERT INTO intercept_rules(name, enabled, priority, match_target, match_type, pattern, action, message, timeout_enabled, timeout_seconds, timeout_action)
+SELECT $1, true, 71, 'tool_input', 'regex', $2, 'ask', $3, true, 600, 'deny'
+WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
+			r.Name, r.Pattern, r.Message,
+		); err != nil {
+			return fmt.Errorf("wrapped rule %q: %w", r.Name, err)
+		}
+	}
+	return d.SetSetting("intercept_re_rules_v3", "done")
+}
+
+// reaGateTools are the entries appended to intercept_enabled_tools so the REA
+// families (and the wrapper that carries them) reach the rule matcher at all.
+var reaGateTools = []string{"mcp__rea_*", "ExecuteExtraTool"}
+
+// seedInterceptEnabledToolsREA appends the REA tool families to an already-saved
+// intercept_enabled_tools list.
+//
+// guard 在规则匹配之前还有一层「这些工具进不进闸门系统」的白名单，不在名单里的直接
+// 放行。默认名单是 Bash/Write 这类通用工具，REA 的整套工具——以及技能门控用来转发
+// 它们的 ExecuteExtraTool——从来不在里面。后果：动词族规则尽管写得没错，却一次都没
+// 被查询过。实测让智能体跑 observe_native_calls，样本真的被执行，零审批卡。
+//
+// 只追加、不覆盖：用户从名单里删掉的其它工具（比如刻意放行 Write）不会被复活。
+// 已有安装才会走到这里；没保存过名单的安装用新默认值，本来就包含这几项。
+func (d *DB) seedInterceptEnabledToolsREA() error {
+	const flag = "intercept_enabled_tools_re_v1"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	val, ok, err := d.GetSetting("intercept_enabled_tools")
+	if err != nil {
+		return fmt.Errorf("read enabled tools: %w", err)
+	}
+	if !ok {
+		return d.SetSetting(flag, "done")
+	}
+	var names []string
+	if json.Unmarshal([]byte(val), &names) != nil {
+		return d.SetSetting(flag, "done") // 值坏了就别动它
+	}
+	have := make(map[string]bool, len(names))
+	for _, n := range names {
+		have[n] = true
+	}
+	changed := false
+	for _, n := range reaGateTools {
+		if !have[n] {
+			names = append(names, n)
+			changed = true
+		}
+	}
+	if changed {
+		b, err := json.Marshal(names)
+		if err != nil {
+			return err
+		}
+		if err := d.SetSetting("intercept_enabled_tools", string(b)); err != nil {
+			return fmt.Errorf("append REA gate tools: %w", err)
+		}
+	}
+	return d.SetSetting(flag, "done")
 }
 
 // seedBuiltinTaskTemplates ships a built-in preset so "对着一个交付产物挖洞" is a

@@ -123,12 +123,13 @@ type Reviewer func(ctx context.Context, profileID int64, prompt string, input Re
 // Interceptor loads intercept rules from the database and evaluates them on
 // tool calls. It is safe for concurrent use.
 type Interceptor struct {
-	db           *db.DB
-	mu           sync.RWMutex
-	cached       []compiledRule  // sorted by priority DESC; nil means not loaded yet
-	enabledTools map[string]bool // nil means not loaded yet
-	pending      *pendingManager
-	reviewer     Reviewer // nil = LLM fallback judge not wired
+	db              *db.DB
+	mu              sync.RWMutex
+	cached          []compiledRule  // sorted by priority DESC; nil means not loaded yet
+	enabledTools    map[string]bool // nil means not loaded yet
+	enabledPrefixes []string        // entries ending in '*', without the star
+	pending         *pendingManager
+	reviewer        Reviewer // nil = LLM fallback judge not wired
 }
 
 // SetReviewer installs the LLM fallback judge callback. Passing nil disables it.
@@ -140,10 +141,53 @@ func (i *Interceptor) SetReviewer(r Reviewer) {
 
 // defaultEnabledTools is the hard-coded set of tools that enter the intercept
 // rule system when no intercept_enabled_tools setting has been saved.
+//
+// 末尾带 '*' 的是前缀通配（只支持尾部一个星）。REA 的 ~207 个工具全都要进闸门，但
+// 名字随上游版本增删（升级 rea 会多出新的调试器族），逐个枚举必然漏——漏掉的那个
+// 就是后门。单个前缀 mcp__rea_ 同时覆盖 mcp__rea__<tool> 与
+// mcp__rea_<executor>__<tool>，又不会误伤 mcp__react__x 这类名字。
+//
+// ExecuteExtraTool 是技能门控引入的包装：REA 工具解锁前对模型不可见，智能体只能经
+// 它转手调用，真实工具名写在入参里。少了这一条，整族工具会绕过闸门（实测：让智能体
+// 跑 observe_native_calls，样本真的被执行了，零审批）。
 var defaultEnabledTools = []string{
 	"Bash", "WebFetch", "web_search",
 	"shell_open", "shell_send",
 	"Write", "Edit", "MultiEdit",
+	"mcp__rea_*", "ExecuteExtraTool",
+}
+
+// IsToolEnabled reports whether a tool enters the rule system at all. A configured
+// entry ending in '*' matches by prefix — see defaultEnabledTools for why the REA
+// families are admitted wholesale rather than enumerated.
+func (i *Interceptor) IsToolEnabled(name string) bool {
+	i.mu.RLock()
+	if i.enabledTools != nil {
+		v := i.toolEnabledLocked(name)
+		i.mu.RUnlock()
+		return v
+	}
+	i.mu.RUnlock()
+
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.enabledTools == nil {
+		_ = i.loadLocked()
+	}
+	return i.toolEnabledLocked(name)
+}
+
+// toolEnabledLocked must be called with i.mu held.
+func (i *Interceptor) toolEnabledLocked(name string) bool {
+	if i.enabledTools[name] {
+		return true
+	}
+	for _, p := range i.enabledPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // New creates an Interceptor backed by d. The rule cache is lazy-loaded on
@@ -159,6 +203,7 @@ func (i *Interceptor) Invalidate() {
 	i.mu.Lock()
 	i.cached = nil
 	i.enabledTools = nil
+	i.enabledPrefixes = nil
 	i.mu.Unlock()
 }
 
@@ -186,25 +231,32 @@ func (i *Interceptor) loadLocked() error {
 
 	// Load enabled-tools set from settings, falling back to hard-coded defaults.
 	val, ok, _ := i.db.GetSetting("intercept_enabled_tools")
+	var names []string
 	if !ok {
-		m := make(map[string]bool, len(defaultEnabledTools))
-		for _, n := range defaultEnabledTools {
-			m[n] = true
-		}
-		i.enabledTools = m
-	} else {
-		var names []string
-		if json.Unmarshal([]byte(val), &names) != nil {
-			i.enabledTools = map[string]bool{}
-		} else {
-			m := make(map[string]bool, len(names))
-			for _, n := range names {
-				m[n] = true
-			}
-			i.enabledTools = m
-		}
+		names = defaultEnabledTools
+	} else if json.Unmarshal([]byte(val), &names) != nil {
+		names = nil
 	}
+	i.enabledTools, i.enabledPrefixes = splitEnabledTools(names)
 	return nil
+}
+
+// splitEnabledTools separates exact names from trailing-star prefixes. Only a
+// trailing '*' is honoured; a star anywhere else is kept as a literal character
+// (so a typo fails closed to "no match" rather than matching everything).
+func splitEnabledTools(names []string) (map[string]bool, []string) {
+	exact := make(map[string]bool, len(names))
+	prefixes := make([]string, 0, 4)
+	for _, n := range names {
+		if p, cut := strings.CutSuffix(n, "*"); cut {
+			if p != "" {
+				prefixes = append(prefixes, p)
+			}
+			continue
+		}
+		exact[n] = true
+	}
+	return exact, prefixes
 }
 
 func (i *Interceptor) rules() ([]compiledRule, error) {
@@ -230,23 +282,6 @@ func (i *Interceptor) rules() ([]compiledRule, error) {
 // IsToolEnabled returns true if the named tool is in the intercept-enabled set
 // (i.e. it should enter the rule-matching path). Uses the same double-check lock
 // pattern as rules().
-func (i *Interceptor) IsToolEnabled(name string) bool {
-	i.mu.RLock()
-	if i.enabledTools != nil {
-		v := i.enabledTools[name]
-		i.mu.RUnlock()
-		return v
-	}
-	i.mu.RUnlock()
-
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if i.enabledTools == nil {
-		_ = i.loadLocked()
-	}
-	return i.enabledTools[name]
-}
-
 // GetEnabledTools returns the ordered list of tool names that are currently
 // configured to enter the intercept rule system. When the setting has never been
 // saved the hard-coded default list is returned.

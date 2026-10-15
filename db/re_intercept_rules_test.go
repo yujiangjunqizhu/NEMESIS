@@ -172,3 +172,78 @@ func TestREInterceptRulesCoverDynamicFamilies(t *testing.T) {
 	}
 	t.Logf("快照 %d 个工具，其中属危险族 %d 个，全部已被闸门覆盖", total, dynamic)
 }
+
+// 技能门控下智能体不直接调 mcp__rea__*，而是经 ExecuteExtraTool 转手，真实工具名
+// 在入参 JSON 里。只按 tool_name 设闸等于没设——实测让智能体"用 observe_native_calls
+// 观察样本"，它真把样本跑起来了而一张审批卡都没弹。这条测试就是那次事故的护栏。
+func TestWrappedREInterceptRulesGateDynamicFamilies(t *testing.T) {
+	rules := reWrappedInterceptRules()
+	if len(rules) == 0 {
+		t.Fatal("没有定义任何包装调用规则")
+	}
+	compiled := make([]*regexp.Regexp, 0, len(rules))
+	for _, r := range rules {
+		if r.MatchTarget != "tool_input" {
+			t.Errorf("包装规则 %q 的 MatchTarget 应为 tool_input，得到 %q", r.Name, r.MatchTarget)
+		}
+		if r.Message == "" {
+			t.Errorf("包装规则 %q 缺少 message", r.Name)
+		}
+		re, err := regexp.Compile(r.Pattern)
+		if err != nil {
+			t.Fatalf("包装规则 %q 编译失败: %v", r.Name, err)
+		}
+		compiled = append(compiled, re)
+	}
+	// 用智能体实际的入参形状（含冒号后的空格）构造样本，而不是紧凑 JSON。
+	wrapped := func(tool string) string {
+		return `{"params": {"path": "/tmp/x"}, "tool_name": "` + tool + `"}`
+	}
+	gated := func(tool string) bool {
+		subject := wrapped(tool)
+		for _, re := range compiled {
+			if re.MatchString(subject) {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, tool := range []string{
+		"mcp__rea__observe_native_calls",
+		"mcp__rea__start_gdb_session",
+		"mcp__rea__gdb_console",
+		"mcp__rea__capture_process_scenario",
+		"mcp__rea__extract_artifact",
+		"mcp__rea_win__capture_process_scenario",
+	} {
+		if !gated(tool) {
+			t.Errorf("包装调用应被拦截却放行: %s", tool)
+		}
+	}
+	// 只读工具经包装调用同样不该拦，否则逆向会被审批卡淹没。
+	for _, tool := range []string{
+		"mcp__rea__open_binary",
+		"mcp__rea__inspect_macho",
+		"mcp__rea__list_strings",
+		"mcp__rea__close_binary",
+		"other_server__some_tool",
+	} {
+		if gated(tool) {
+			t.Errorf("误拦只读工具: %s", tool)
+		}
+	}
+}
+
+// 包装规则必须作用在 tool_name 字段上，不能只对什么都匹配——否则每个
+// ExecuteExtraTool 调用都会弹审批。
+func TestWrappedREInterceptRulesRequireREANamespace(t *testing.T) {
+	for _, r := range reWrappedInterceptRules() {
+		if !strings.Contains(r.Pattern, `"?tool_name"?`) && !strings.Contains(r.Pattern, `tool_name`) {
+			t.Errorf("包装规则 %q 没有锚定在 tool_name 字段上: %s", r.Name, r.Pattern)
+		}
+		if !strings.Contains(r.Pattern, "mcp__rea") {
+			t.Errorf("包装规则 %q 没有限定 REA 命名空间: %s", r.Name, r.Pattern)
+		}
+	}
+}
