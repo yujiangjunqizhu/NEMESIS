@@ -570,6 +570,9 @@ func (s *Server) reverseRegisterArtifact(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 500, "探测失败："+err.Error())
 		return
 	}
+	// 登记成功即预热 Ghidra 会话（后台，不占请求）：审计/面板首个请求就不用撞
+	// 30 秒的冷启动——那会被 Next 开发代理掐断。
+	s.WarmREASession(a.Path)
 	fresh, _ := pg.GetArtifact(a.ID)
 	probes, _ := pg.ListArtifactProbes(a.ID)
 	writeJSON(w, 200, db.ArtifactWithProbes{Artifact: *fresh, Probes: probes})
@@ -637,6 +640,8 @@ func (s *Server) reverseReprobeArtifact(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, "探测失败："+err.Error())
 		return
 	}
+	// 同登记：探测完成后预热 Ghidra 会话，后续审计/面板请求不撞冷启动。
+	s.WarmREASession(a.Path)
 	fresh, _ := pg.GetArtifact(id)
 	probes, _ := pg.ListArtifactProbes(id)
 	writeJSON(w, 200, db.ArtifactWithProbes{Artifact: *fresh, Probes: probes})

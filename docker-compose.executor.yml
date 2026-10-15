@@ -1,0 +1,43 @@
+# 逆向动态分析执行器（Linux）
+#
+# REA 的持久调试会话（GDB / Rizin）硬性要求 Linux /proc —— 见
+# design/re-dynamic-analysis.md §L1 与 rea/src/rizin/RizinDebugSessionManager.ts。
+# macOS 宿主机上动态分析必须落进一个 Linux 容器，这就是那个容器。
+#
+# 用法（宿主机）：
+#   docker compose -f docker-compose.executor.yml up -d --build executor
+#   # 宿主机生成密钥一次：
+#   ssh-keygen -t ed25519 -N '' -f ~/.ssh/nemesis_executor
+#   docker compose -f docker-compose.executor.yml exec executor \
+#     sh -c 'mkdir -p /root/.ssh && cat > /root/.ssh/authorized_keys' < ~/.ssh/nemesis_executor.pub
+#   # 测试：ssh -i ~/.ssh/nemesis_executor -p 2222 root@127.0.0.1 true && echo ok
+#
+# 然后在 NEMESIS「系统 → MCP 服务器」加一条（或由 db 种子自动加）：
+#   name: rea_linux   transport: stdio
+#   command: ssh      args: ["-i","~/.ssh/nemesis_executor","-p","2222",
+#                            "-o","StrictHostKeyChecking=no","root@127.0.0.1",
+#                            "/opt/rea/scripts/rea.mjs","mcp"]
+# 平台会把它的工具登记为 mcp__rea_linux__*（拦截规则已按 mcp__rea(_\w+)?__ 覆盖）。
+#
+# SYS_PTRACE + seccomp=unconfined 是 ptrace 类调试（gdb attach、Frida）的前提；
+# 该容器只用于受控样本的动态分析，不跑任何平台服务。
+services:
+  executor:
+    # context 是仓库根，因为镜像要把 vendored 的 rea/ 拷进去
+    build:
+      context: .
+      dockerfile: docker/executor/Dockerfile
+    image: nemesis-executor:latest
+    container_name: nemesis-executor
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp=unconfined
+    ports:
+      - "127.0.0.1:2222:22"   # 只绑回环：执行器不对局域网暴露
+    # 被分析样本投放点（宿主机 ./samples → 容器 /samples，只读）
+    volumes:
+      - ./samples:/samples:ro
+      # core dump / 临时产物落这里，方便从宿主侧取证
+      - ./data/executor:/var/crash
+    restart: unless-stopped

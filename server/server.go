@@ -889,6 +889,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}", s.reverseGetArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/probe", s.reverseReprobeArtifact)
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}/listing", s.reverseArtifactListing)
+	// 函数级批量审计：敏感 API 调用点索引（数据来自 REA 的 search + xrefs）。
+	mux.HandleFunc("GET /api/reverse/artifacts/{id}/audit", s.reverseAuditIndex)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
 	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
