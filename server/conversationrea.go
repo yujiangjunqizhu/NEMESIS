@@ -29,40 +29,43 @@ const (
 	observeRunsReturned = 5
 )
 
-// resolveToolName returns the REA tool actually invoked, plus the arguments that
-// were passed to it. For the wrapper that means unwrapping {tool_name, params};
-// for a direct call it is the tool name itself.
-func resolveToolName(tool, detail string) (name string, args string) {
+// resolveToolName returns the tool actually invoked, the arguments passed to it, and
+// whether it arrived through the skill-gated wrapper.
+//
+// The wrapper flag is the reliable signal for "this is a REA tool": 技能门控的工具
+// 只能经 ExecuteExtraTool 调用，而它的入参里带着真实工具名。早先我用「不在内置名单
+// 里就算 REA」的排除法标注，结果 TaskOutput / insert_assets 这类平台工具被误标成
+// REA——排除法永远会漏。
+func resolveToolName(tool, detail string) (name, args string, wrapped bool) {
 	short := strings.TrimPrefix(tool, reaToolPrefix)
 	if short != extraToolWrapper {
-		return short, detail
+		return short, detail, strings.HasPrefix(tool, reaToolPrefix)
 	}
 	var call struct {
 		ToolName string          `json:"tool_name"`
 		Params   json.RawMessage `json:"params"`
 	}
 	if err := json.Unmarshal([]byte(detail), &call); err != nil || call.ToolName == "" {
-		return short, detail
+		return short, detail, false
 	}
 	params := string(call.Params)
 	if params == "" {
 		params = "{}"
 	}
-	return strings.TrimPrefix(call.ToolName, reaToolPrefix), params
+	return strings.TrimPrefix(call.ToolName, reaToolPrefix), params, true
 }
 
-// isREATool reports whether a (possibly unwrapped) tool is one of REA's. Used to
-// LABEL timeline rows, not to filter them — the panel should show the agent's real
-// work either way.
+// isREATool reports whether a directly-called (unwrapped) tool name is one of REA's.
+// Only for names that did NOT come through the wrapper — for those, the wrapper flag
+// is the answer, and this denylist is not consulted.
 func isREATool(name string) bool {
 	if name == "" || name == extraToolWrapper || name == "Skill" {
 		return false
 	}
-	// 常见的内置工具不是 REA 的；其余按"不在内置名单里"当成 REA 的（REA 的工具名
-	// 没有统一前缀能识别——包装器把前缀吃掉了）。
 	switch name {
 	case "Bash", "Read", "Write", "Edit", "MultiEdit", "LS", "Glob", "Grep",
-		"TodoWrite", "SearchExtraTools", "ExecuteExtraTool", "WebFetch", "web_search":
+		"TodoWrite", "TaskOutput", "TaskStop", "SearchExtraTools", "WebFetch", "web_search",
+		"insert_assets", "list_assets", "add_finding", "list_findings", "list_companies":
 		return false
 	}
 	return true
@@ -143,11 +146,11 @@ func (s *Server) pgConversationREA(w http.ResponseWriter, r *http.Request) {
 	for _, a := range acts {
 		switch a.Kind {
 		case "tool_use":
-			name, args := resolveToolName(a.Tool, a.Detail)
+			name, args, wrapped := resolveToolName(a.Tool, a.Detail)
 			byUseID[a.ToolUseID] = len(panel.Timeline)
 			panel.Timeline = append(panel.Timeline, reaTimelineEntry{
 				Seq: a.ID, Tool: a.Tool, Name: name, Summary: a.Summary, Args: args,
-				IsREA: isREATool(name), CreatedAt: a.CreatedAt.Format("15:04:05"),
+				IsREA: wrapped || isREATool(name), CreatedAt: a.CreatedAt.Format("15:04:05"),
 			})
 		case "tool_result":
 			idx, seen := byUseID[a.ToolUseID]

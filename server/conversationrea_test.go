@@ -44,7 +44,7 @@ func TestREAToolResultShapes(t *testing.T) {
 // 转一手，真实工具名在入参的 tool_name 里。这条包装是第一次真跑才暴露的——只按
 // 'mcp__rea__%' 过滤会一条都拿不到，面板永远是空的。
 func TestResolveToolName(t *testing.T) {
-	name, args := resolveToolName("ExecuteExtraTool",
+	name, args, wrapped := resolveToolName("ExecuteExtraTool",
 		`{"params":{"path":"/samples/acme"},"tool_name":"mcp__rea__open_binary"}`)
 	if name != "open_binary" {
 		t.Errorf("应解出裸工具名，得到 %q", name)
@@ -52,19 +52,38 @@ func TestResolveToolName(t *testing.T) {
 	if !strings.Contains(args, "/samples/acme") {
 		t.Errorf("应保留真实入参（而不是包装器的），得到 %q", args)
 	}
+	// 包装标记是"这是 REA 工具"的可靠信号：技能门控的工具只能经它调用。
+	if !wrapped {
+		t.Error("经 ExecuteExtraTool 的调用应标成 wrapped")
+	}
 
-	// 直接调用（工具已全局可见时）走另一条路。
-	if name, _ := resolveToolName("mcp__rea__list_strings", `{"x":1}`); name != "list_strings" {
+	// 直接调用（工具已被全局放行时）走另一条路。
+	name, _, wrapped = resolveToolName("mcp__rea__list_strings", `{"x":1}`)
+	if name != "list_strings" {
 		t.Errorf("直调应原样取后缀名，得到 %q", name)
+	}
+	if !wrapped {
+		t.Error("带 mcp__rea__ 前缀的直调也应算 REA")
+	}
+
+	// 平台自己的工具不该因为"不在名单里"就被当成 REA —— 排除法会漏（实测漏了
+	// TaskOutput 与 insert_assets）。
+	for _, plat := range []string{"TaskOutput", "insert_assets", "Bash", "Skill"} {
+		if _, _, w := resolveToolName(plat, `{}`); w {
+			t.Errorf("%s 是平台工具，不该标成 REA", plat)
+		}
+		if isREATool(plat) {
+			t.Errorf("%s 是平台工具，isREATool 不该为真", plat)
+		}
 	}
 
 	// 包装器入参坏了也不能让整条时间线挂掉。
-	if name, _ := resolveToolName("ExecuteExtraTool", "not json"); name != "ExecuteExtraTool" {
-		t.Errorf("坏入参应退回原名，得到 %q", name)
+	if name, _, w := resolveToolName("ExecuteExtraTool", "not json"); name != "ExecuteExtraTool" || w {
+		t.Errorf("坏入参应退回原名且不标 REA，得到 %q wrapped=%v", name, w)
 	}
 
 	// 没有 params 时给一个空对象，别把 "null" 当 JSON 传下去。
-	if _, args := resolveToolName("ExecuteExtraTool", `{"tool_name":"mcp__rea__close_binary"}`); args != "{}" {
+	if _, args, _ := resolveToolName("ExecuteExtraTool", `{"tool_name":"mcp__rea__close_binary"}`); args != "{}" {
 		t.Errorf("缺 params 应给 {}，得到 %q", args)
 	}
 }
