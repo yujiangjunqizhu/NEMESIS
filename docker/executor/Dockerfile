@@ -20,8 +20,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # 分析工具 + ssh + REA 运行时
 # （rizin 不在 bookworm 仓库里，Debian 13 才收录；从官方 release 装 x86_64 静态包）
+# clang + libfuzzer：fuzzing 闭环的编译与执行引擎（AFL++ 由 apt 提供）
 RUN apt-get update && apt-get install -y --no-install-recommends \
       gdb \
+      clang llvm libclang-rt-14-dev \
+      afl++ \
       python3 python3-pip python3-venv \
       nodejs npm \
       socat lsof procps file xxd curl xz-utils \

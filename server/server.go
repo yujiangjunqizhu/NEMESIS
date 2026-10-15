@@ -891,6 +891,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}/listing", s.reverseArtifactListing)
 	// 函数级批量审计：敏感 API 调用点索引（数据来自 REA 的 search + xrefs）。
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}/audit", s.reverseAuditIndex)
+	// 有界 fuzzing + 崩溃归因：在 Linux 执行器容器里跑，会执行生成代码，所以同样
+	// 需要审批（见下）。
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
 	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
