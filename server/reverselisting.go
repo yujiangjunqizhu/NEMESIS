@@ -315,7 +315,7 @@ func (s *Server) reverseArtifactListing(w http.ResponseWriter, r *http.Request) 
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
-		got, _ := runREAOp(ctx, a.ID, label, "inspect-with-objdump", a.Path, op)
+		got, _ := s.runREAOp(ctx, a.ID, label, "inspect-with-objdump", a.Path, op)
 		if err := pg.SaveArtifactProbe(got); err != nil {
 			writeErr(w, 500, err.Error())
 			return

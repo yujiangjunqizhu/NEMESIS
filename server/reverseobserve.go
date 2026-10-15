@@ -172,7 +172,7 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
-	got, _ := runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
+	got, _ := s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
 	writeJSON(w, 200, probeReply(got))
 }
 
@@ -216,7 +216,7 @@ func (s *Server) reverseDemangleArtifact(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	got, _ := runREAOp(ctx, a.ID, "demangle-swift", "demangle-swift", a.Path, syms...)
+	got, _ := s.runREAOp(ctx, a.ID, "demangle-swift", "demangle-swift", a.Path, syms...)
 	writeJSON(w, 200, probeReply(got))
 }
 

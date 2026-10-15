@@ -122,7 +122,7 @@ func (s *Server) sectionTable(ctx context.Context, a *db.Artifact) ([]objSection
 		return secs, ""
 	}
 	// Nothing cached: run it now so a fresh artifact can still be compared.
-	pr, env := runREAOp(ctx, a.ID, "inspect-with-objdump section_headers", "inspect-with-objdump", a.Path, "section_headers")
+	pr, env := s.runREAOp(ctx, a.ID, "inspect-with-objdump section_headers", "inspect-with-objdump", a.Path, "section_headers")
 	_ = s.m.pg.SaveArtifactProbe(pr)
 	if pr.Status != "ok" {
 		return nil, firstNonEmpty(pr.Message, pr.Remediation, "objdump 不可用")

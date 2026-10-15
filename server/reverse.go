@@ -125,6 +125,59 @@ type reaEnvelope struct {
 	} `json:"remediation"`
 }
 
+// reaProcessEnv is the environment the REA CLI runs under: the process environment
+// plus whatever the `rea` MCP server row declares.
+//
+// The MCP path already honours that row (connectMCP reads m.Env), so the workbench's
+// CLI path must too — otherwise an analysis engine configured on the rea server
+// (GHIDRA_INSTALL_DIR / JAVA_HOME / …) works for the agent but silently doesn't for
+// the workbench, and the two paths disagree about what the toolchain is.
+//
+// Later entries win, so the server's own values override the process ones. Built as
+// an ordered list with dedup because duplicate keys in a Unix env block have
+// implementation-defined lookup behaviour.
+func (s *Server) reaProcessEnv() []string {
+	vars := map[string]string{}
+	order := []string{}
+	put := func(k, v string) {
+		if _, seen := vars[k]; !seen {
+			order = append(order, k)
+		}
+		vars[k] = v
+	}
+	for _, kv := range os.Environ() {
+		if i := strings.IndexByte(kv, '='); i > 0 {
+			put(kv[:i], kv[i+1:])
+		}
+	}
+	if s != nil && s.m != nil && s.m.pg != nil {
+		if servers, err := s.m.pg.ListMCP(); err == nil {
+			for _, m := range servers {
+				if m.Name != "rea" {
+					continue
+				}
+				var kv map[string]string
+				if json.Unmarshal(m.Env, &kv) != nil {
+					break
+				}
+				for k, v := range kv {
+					// 空白值不该变成"清空了这个变量"——用户没填就是没填。
+					if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+						continue
+					}
+					put(k, v)
+				}
+				break
+			}
+		}
+	}
+	out := make([]string, 0, len(order))
+	for _, k := range order {
+		out = append(out, k+"="+vars[k])
+	}
+	return out
+}
+
 // runREAOp runs one REA CLI operation against a local file and maps the envelope
 // onto a probe row. A structured refusal (engine missing, format not applicable)
 // is recorded as `unavailable` with its remediation — that is REA answering the
@@ -133,7 +186,7 @@ type reaEnvelope struct {
 //
 // label is what lands in the probe row; extra holds positional CLI arguments that
 // come after the path (some operations take one, e.g. objdump's operation).
-func runREAOp(ctx context.Context, artifactID int64, label, op, path string, extra ...string) (*db.ArtifactProbe, reaEnvelope) {
+func (s *Server) runREAOp(ctx context.Context, artifactID int64, label, op, path string, extra ...string) (*db.ArtifactProbe, reaEnvelope) {
 	p := &db.ArtifactProbe{ArtifactID: artifactID, Operation: label}
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -141,6 +194,7 @@ func runREAOp(ctx context.Context, artifactID int64, label, op, path string, ext
 	argv := append([]string{reaScriptPath(), op, path}, extra...)
 	argv = append(argv, "--json")
 	cmd := exec.CommandContext(ctx, "node", argv...)
+	cmd.Env = s.reaProcessEnv()
 	out, err := cmd.Output()
 	if len(out) == 0 {
 		p.Status = "error"
@@ -299,7 +353,7 @@ func detectFormatByMagic(path string) string {
 // runArtifactProbes runs the identity probe first (it is the only source of the
 // format), records it, then runs the format-appropriate set.
 func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
-	ident, env := runREAOp(ctx, a.ID, "list-architectures", "list-architectures", a.Path)
+	ident, env := s.runREAOp(ctx, a.ID, "list-architectures", "list-architectures", a.Path)
 	if err := s.m.pg.SaveArtifactProbe(ident); err != nil {
 		return err
 	}
@@ -329,7 +383,7 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 		return err
 	}
 	for _, pr := range plan {
-		got, _ := runREAOp(ctx, a.ID, pr.label, pr.op, a.Path, pr.extra...)
+		got, _ := s.runREAOp(ctx, a.ID, pr.label, pr.op, a.Path, pr.extra...)
 		if err := s.m.pg.SaveArtifactProbe(got); err != nil {
 			return err
 		}
