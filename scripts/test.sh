@@ -16,6 +16,9 @@
 #   NEMESIS_PG_CONTAINER                宿主机没有 psql 时，改用这个容器里的 psql
 #                                       （开发环境 PG 通常跑在 Docker 里；默认 nemesis-pg）
 #   NEMESIS_TEST_KEEP_DB=1              跑完保留测试库，便于事后翻数据
+#
+# 固定带 -count=1：Go 会缓存测试结果，而缓存键里**不含数据库内容**——同一个 DSN 上一轮
+# 的 ok 会被直接复用，哪怕这轮库里已经不一样了。要的是"现在这次真的跑了"。
 
 set -euo pipefail
 
@@ -91,7 +94,7 @@ for pkg in "${targets[@]}"; do
 
   echo "── $pkg  (db: $db)"
   out="$(NEMESIS_PG_DSN="postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$db?sslmode=disable" \
-         go test "$dir/" 2>&1)" || failed=1
+         go test -count=1 "$dir/" 2>&1)" || failed=1
   printf '%s\n' "$out"
 
   # "跳过的包在 Go 里报 ok" —— 凭据不对时 db.Open 失败，测试走 t.Skipf("postgres
