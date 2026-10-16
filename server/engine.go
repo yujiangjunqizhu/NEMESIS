@@ -11,12 +11,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/agent"
-	"github.com/yujiangjunqizhu/nemesis/db"
-	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/yujiangjunqizhu/nemesis/agent"
+	"github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/intercept"
 )
 
 // isFKViolation reports whether err is a Postgres foreign-key violation (SQLSTATE
@@ -249,7 +249,39 @@ func (e *Engine) StopTask(taskID string) {
 	e.deleting.Store(taskID, true)
 	e.deleteMu.Unlock()
 
-	e.cancelExec(taskID, agent.AbortTaskDeleted)
+	e.stopTask(taskID, agent.AbortTaskDeleted)
+
+	e.deleteMu.Lock()
+	e.deleting.Delete(taskID)
+	e.deleteMu.Unlock()
+}
+
+// StopAll 停掉所有正在跑的任务，并**等它们真正退出**。
+//
+// 为什么必须有：引擎的任务 goroutine 派生自启动时给的 ctx。应用退出时那个 ctx 会被
+// 取消（main 里的 shutdownContext），但测试传的是 context.Background()、永不取消——
+// worker 于是活过测试，继续往数据目录写，测试结束时 t.TempDir() 的清理就撞上"目录非空"，
+// 表现为一批测试全量跑失败、单独跑却通过。
+//
+// **Wait 是关键**：只 cancel 不 Wait 仍然是竞态，清理照样会撞上正在写的 worker。
+func (e *Engine) StopAll() {
+	e.runtimeMu.Lock()
+	ids := make([]string, 0, len(e.runtimes))
+	for id := range e.runtimes {
+		ids = append(ids, id)
+	}
+	e.runtimeMu.Unlock()
+	for _, id := range ids {
+		// 关停不是"任务被删"，所以原因用 AbortShutdown——否则活动流里会写出一堆
+		// "任务已删除"，排查时误导人。
+		e.stopTask(id, agent.AbortShutdown)
+	}
+}
+
+// stopTask 是 StopTask / StopAll 共用的收尾：取消该任务的执行上下文、等它的 goroutine
+// 全部返回、清掉所有按任务累积的内存状态。删除标记不在这里管，由 StopTask 自己维护。
+func (e *Engine) stopTask(taskID string, cause error) {
+	e.cancelExec(taskID, cause)
 	e.runtimeMu.Lock()
 	rt := e.runtimes[taskID]
 	if rt != nil {
@@ -262,7 +294,7 @@ func (e *Engine) StopTask(taskID string) {
 
 	e.execMu.Lock()
 	if cancel := e.execCancel[taskID]; cancel != nil {
-		cancel(agent.AbortTaskDeleted)
+		cancel(cause)
 	}
 	delete(e.execCancel, taskID)
 	delete(e.execCtx, taskID)
@@ -285,9 +317,6 @@ func (e *Engine) StopTask(taskID string) {
 	e.stamped.Delete(taskID)
 	e.inflight.Delete(taskID)
 	e.coordStarted.Delete(taskID)
-	e.deleteMu.Lock()
-	e.deleting.Delete(taskID)
-	e.deleteMu.Unlock()
 }
 
 // cancelExec cancels a task's current per-task exec context (any in-flight
@@ -387,10 +416,16 @@ func (e *Engine) ActiveLLMCalls(taskID string) int64 {
 func (e *Engine) touch(taskID string) { e.lastAct.Store(taskID, time.Now().Unix()) }
 
 func NewEngine(m *Manager) *Engine {
-	return &Engine{m: m, debounce: 800 * time.Millisecond, bc: NewBroadcaster(),
+	e := &Engine{m: m, debounce: 800 * time.Millisecond, bc: NewBroadcaster(),
 		execCancel: map[string]context.CancelCauseFunc{}, execCtx: map[string]context.Context{},
 		work: map[int64]*workExecution{}, steerBox: map[int64][]string{},
 		runtimes: map[string]*taskRuntime{}}
+	// 反向登记：Manager.Close 要靠它停引擎。否则关库时 worker 还在跑。
+	// m 为 nil 是合法的——有些测试只关心纯逻辑，直接 NewEngine(nil)。
+	if m != nil {
+		m.engine.Store(e)
+	}
+	return e
 }
 
 // registerWork records the cancel for the work currently running intentID.

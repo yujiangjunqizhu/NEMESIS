@@ -12,15 +12,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	pgdb "github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/enrich"
 	"github.com/yujiangjunqizhu/nemesis/guard"
 	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/yujiangjunqizhu/nemesis/traffic"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 // Task is one engagement: a description + goal + its own exploration store,
@@ -222,6 +223,10 @@ type Manager struct {
 	traffic     *traffic.Traffic       // process-wide recording proxy (may be nil)
 	enrich      *enrich.Engine         // engine-side asset auto-completion (DNS/HTTP)
 	interceptor *intercept.Interceptor // user-configured tool-call interception rules
+	// engine 由 server.New 在 NewManager 之后挂上（engine 反过来持有 m）。
+	// 用 atomic.Pointer 是为了让 Close 能在**不取 m.mu 的前提下**读到它——
+	// Close 会等 worker 退出，而那些 worker 可能在等 m.mu，持锁等待就是死锁。
+	engine atomic.Pointer[Engine]
 
 	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
 	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
@@ -801,6 +806,15 @@ func (m *Manager) SetGlobalProxy(raw string) error {
 }
 
 func (m *Manager) Close() error {
+	// 顺序很重要：先停引擎并等它退干净，再关库。
+	//
+	// 原先只关代理和连接池，正在跑的 worker 会继续用着已关闭的连接（刷一屏
+	// "database is closed"）并继续往数据目录写——测试里表现为 t.TempDir() 清理
+	// 报"目录非空"。停引擎必须在取 m.mu **之前**：StopAll 会等待 worker，
+	// 而 worker 可能在等 m.mu。
+	if e := m.engine.Load(); e != nil {
+		e.StopAll()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.traffic != nil {

@@ -342,6 +342,15 @@ func TestCompanyScopeAttribution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpsertCompany: %v", err)
 	}
+	// 必须清掉这次建的公司：本用例固定用 198.51.100.0/24 这个网段，残留的公司会在
+	// 下一次运行时**先**匹配上同一个网段，于是新的 IP 归到旧公司——实测库里堆到 5 个
+	// ScopeCo 之后本用例开始失败，报 "company_id = 27, want 164"。
+	// 公司名带 uniq 只是避免重名，救不了"网段撞车"。
+	t.Cleanup(func() {
+		if _, err := d.Exec(`DELETE FROM companies WHERE id=$1`, cid); err != nil {
+			t.Errorf("清理测试公司失败: %v", err)
+		}
+	})
 
 	// a pre-existing asset (inserted BEFORE any scope) — must be back-filled.
 	preID, err := as.UpsertSubdomain(UpsertSubdomainReq{Domain: sub})
