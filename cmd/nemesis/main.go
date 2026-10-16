@@ -113,10 +113,20 @@ func run() int {
 	}
 	log.Printf("[config] skill 目录: %s", skillDir)
 	srv := server.New(ctx, mgr, skillDir, *dataDir, config.BaseDir())
+	// WriteTimeout is deliberately left unset: /api/logs/stream, /api/update/stream,
+	// the activity tail and the side-question streams are SSE responses that stay
+	// open far longer than any write deadline worth setting, and an expired write
+	// deadline would cut them off mid-stream. ReadTimeout is safe for them — it
+	// bounds reading the request, not writing the response (verified against a
+	// long-lived stream) — and is set generously because a workspace upload may be
+	// up to 512 MiB, so a tight value would break a slow-but-legitimate transfer.
 	httpSrv := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
 	}
 
 	go func() {

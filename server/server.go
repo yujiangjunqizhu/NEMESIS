@@ -1020,19 +1020,16 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	out["exploration"] = st
 
 	// per-task running state + heartbeat (distinct from "LLM configured").
-	intents, _ := t.Store.ListByKind(db.KindIntent, 100000)
-	inFlight := 0
-	for _, in := range intents {
-		if in.State == "running" {
-			inFlight++
-		}
-	}
-	goals, _ := t.Store.ListByKind(db.KindGoal, 10000)
-	goalsMet := 0
-	for _, g := range goals {
-		if g.State == "met" {
-			goalsMet++
-		}
+	// Tallied in SQL: materializing the nodes to count two states meant pulling up
+	// to 100k intents (payloads and all) on every poll of this endpoint, which the
+	// dashboard and the task detail page each hit every 5s.
+	intentStates, _ := t.Store.CountByState(db.KindIntent)
+	inFlight := intentStates["running"]
+	goalStates, _ := t.Store.CountByState(db.KindGoal)
+	goalsMet := goalStates["met"]
+	goalsTotal := 0
+	for _, n := range goalStates {
+		goalsTotal += n
 	}
 	last := s.engine.LastActivity(t.ID)
 	paused := s.engine.IsPaused(t.ID)
@@ -1063,7 +1060,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		"llm_in_flight": activeCalls,
 		"last_activity": last,
 		"stalled":       stalled,
-		"goals_total":   len(goals),
+		"goals_total":   goalsTotal,
 		"goals_met":     goalsMet,
 	}
 	writeJSON(w, 200, out)
@@ -1214,19 +1211,22 @@ func (s *Server) controlIntent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
+// restoreRerunIntent undoes one reopen when a later step of the same request failed:
+// a non-empty reason puts the intent back to blocked carrying that reason, otherwise
+// it returns to the state it had before the rerun.
+func restoreRerunIntent(t *Task, id int64, state, reason string) error {
+	if t == nil {
+		return fmt.Errorf("missing task for intent rollback")
+	}
+	if state == "blocked" && reason != "" {
+		return t.Store.SetIntentBlockedReason(id, reason)
+	}
+	return t.Store.SetIntentState(id, state)
+}
+
 // rerunIntent 重跑一条没跑成功的意图(blocked/exhausted/stopped):把它置回 open,worker
 // 会重新认领、从头再跑(已写回图谱的 fact/finding/asset 保留);若任务已终态/暂停则顺带复活。
 // 用于「出错的 work 点击继续运行」——网络/LLM 抖动导致 blocked 后可一键重试。
-func restoreRerunIntent(t *Task, before *db.Node) error {
-	if t == nil || before == nil {
-		return fmt.Errorf("missing intent rollback snapshot")
-	}
-	if before.State == "blocked" && before.BlockedReason != "" {
-		return t.Store.SetIntentBlockedReason(before.ID, before.BlockedReason)
-	}
-	return t.Store.SetIntentState(before.ID, before.State)
-}
-
 func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 	t, ok := s.m.Task(r.PathValue("id"))
 	if !ok {
@@ -1259,7 +1259,9 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 	}
 	queued, err := s.admitTask(t, "resume")
 	if err != nil {
-		if rollbackErr := restoreRerunIntent(t, before); rollbackErr != nil {
+		if before == nil {
+			err = fmt.Errorf("%w; no snapshot for intent %d", err, iid)
+		} else if rollbackErr := restoreRerunIntent(t, before.ID, before.State, before.BlockedReason); rollbackErr != nil {
 			err = fmt.Errorf("%w; restore intent %d after admission failure: %v", err, iid, rollbackErr)
 		}
 		writeErr(w, 500, err.Error())
@@ -1282,30 +1284,19 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.engine.decInflight(t.ID)
-	intents, err := t.Store.ListByKind(db.KindIntent, 1000000)
+	reopened, err := t.Store.ReopenBlockedIntents()
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	before := make([]*db.Node, 0)
-	for _, intent := range intents {
-		if intent.State == "blocked" {
-			copy := *intent
-			before = append(before, &copy)
-		}
-	}
-	n, err := t.Store.ReopenBlockedIntents()
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
+	n := len(reopened)
 	queued := false
 	if n > 0 {
 		queued, err = s.admitTask(t, "resume")
 		if err != nil {
 			rollbackErrors := make([]string, 0)
-			for _, intent := range before {
-				if rollbackErr := restoreRerunIntent(t, intent); rollbackErr != nil {
+			for _, intent := range reopened {
+				if rollbackErr := restoreRerunIntent(t, intent.ID, "blocked", intent.BlockedReason); rollbackErr != nil {
 					rollbackErrors = append(rollbackErrors, fmt.Sprintf("intent %d: %v", intent.ID, rollbackErr))
 				}
 			}

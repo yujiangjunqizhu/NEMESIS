@@ -128,6 +128,7 @@ type Interceptor struct {
 	cached          []compiledRule  // sorted by priority DESC; nil means not loaded yet
 	enabledTools    map[string]bool // nil means not loaded yet
 	enabledPrefixes []string        // entries ending in '*', without the star
+	judgeCfg        *JudgeConfig    // nil means not loaded yet
 	pending         *pendingManager
 	reviewer        Reviewer // nil = LLM fallback judge not wired
 }
@@ -196,14 +197,15 @@ func New(d *db.DB) *Interceptor {
 	return &Interceptor{db: d, pending: newPendingManager()}
 }
 
-// Invalidate clears the in-memory rule cache and the enabled-tools cache.
-// The next call to Match or IsToolEnabled will reload from the database.
-// Call this after any CRUD operation on rules or tool config.
+// Invalidate clears the in-memory rule cache, the enabled-tools cache and the
+// judge config. The next call to Match, IsToolEnabled or Judge will reload from
+// the database. Call this after any CRUD operation on rules or tool config.
 func (i *Interceptor) Invalidate() {
 	i.mu.Lock()
 	i.cached = nil
 	i.enabledTools = nil
 	i.enabledPrefixes = nil
+	i.judgeCfg = nil
 	i.mu.Unlock()
 }
 
@@ -390,10 +392,32 @@ type JudgeConfig struct {
 	AskTimeoutAction  string `json:"ask_timeout_action"` // allow|deny
 }
 
-// judgeConfig reads the judge configuration from settings, applying defaults for
-// missing/invalid keys. Read fresh on each fallback judgement — the LLM call that
-// follows dwarfs a few KV reads, and freshness avoids a cache-invalidation path.
+// judgeConfig returns the judge configuration Judge runs on, cached until the
+// next Invalidate. Judge is reached by every tool call that no rule matched, and
+// when the judge is DISABLED — the default, and the common deployment — nothing
+// follows the config read to amortise it: reading fresh made every such tool call
+// pay seven settings queries to learn the judge was off, with no LLM call behind
+// it. SetJudgeConfig invalidates, so a config change lands on the next tool call.
 func (i *Interceptor) judgeConfig() JudgeConfig {
+	i.mu.RLock()
+	cached := i.judgeCfg
+	i.mu.RUnlock()
+	if cached != nil {
+		return *cached
+	}
+	// Read outside the lock — the value is idempotent, so callers racing here just
+	// both read it and the last store wins.
+	fresh := i.readJudgeConfig()
+	i.mu.Lock()
+	i.judgeCfg = &fresh
+	i.mu.Unlock()
+	return fresh
+}
+
+// readJudgeConfig reads the judge configuration from settings, applying defaults
+// for missing/invalid keys. Always hits the database; see judgeConfig for the
+// cached accessor used on the tool-call path.
+func (i *Interceptor) readJudgeConfig() JudgeConfig {
 	c := JudgeConfig{
 		Enabled:           i.db.GetBool(settingJudgeEnabled, false),
 		ProfileID:         int64(i.getSettingInt(settingJudgeProfileID, 0)),
@@ -445,10 +469,13 @@ func (i *Interceptor) getSettingChoice(key, def string, allowed ...string) strin
 
 // GetJudgeConfig returns the resolved judge configuration for the API/UI. Prompt
 // is the effective prompt (built-in template when unset), so the UI can prefill.
-func (i *Interceptor) GetJudgeConfig() JudgeConfig { return i.judgeConfig() }
+// Reads the database rather than the cached copy: this is a settings-page GET,
+// and the page should show the stored truth even if another instance wrote it.
+func (i *Interceptor) GetJudgeConfig() JudgeConfig { return i.readJudgeConfig() }
 
-// SetJudgeConfig persists the judge configuration. An empty Prompt clears the
-// override (the built-in template is used again).
+// SetJudgeConfig persists the judge configuration, then invalidates the cache so
+// the next tool call picks up the new values. An empty Prompt clears the override
+// (the built-in template is used again).
 func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 	if err := i.db.SetBool(settingJudgeEnabled, c.Enabled); err != nil {
 		return err
@@ -477,6 +504,7 @@ func (i *Interceptor) SetJudgeConfig(c JudgeConfig) error {
 	if err := i.db.SetSetting(settingJudgeAskTimeoutAction, c.AskTimeoutAction); err != nil {
 		return err
 	}
+	i.Invalidate()
 	return nil
 }
 

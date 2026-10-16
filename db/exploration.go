@@ -335,17 +335,53 @@ WHERE id=$1 AND exploration_id=$2 AND kind='intent'
 	return n > 0, nil
 }
 
-// ReopenBlockedIntents flips EVERY 'blocked' intent in this exploration back to 'open'
-// (batch rerun after e.g. an LLM/network outage that blocked many at once). Returns the
-// number reopened. Workers resume from their transcripts; kept graph writes remain.
-func (s *ExplorationStore) ReopenBlockedIntents() (int64, error) {
-	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='open', completed_at=NULL, blocked_reason=NULL
-WHERE exploration_id=$1 AND kind='intent' AND state='blocked'`, s.expID)
+// ReopenedIntent is one intent a batch rerun flipped back to 'open': its id and the
+// blocked reason it carried. That is exactly what a caller needs to put it back.
+type ReopenedIntent struct {
+	ID            int64
+	BlockedReason string
+}
+
+// ReopenBlockedIntents flips EVERY 'blocked' intent in this exploration back to
+// 'open' (batch rerun after e.g. an LLM/network outage that blocked many at once)
+// and returns the intents it reopened. Workers resume from their transcripts; kept
+// graph writes remain.
+//
+// The returned slice is the caller's undo log. The UPDATE ... FROM (self-select) shape
+// is what makes it trustworthy, on two counts:
+//
+//   - RETURNING alone would be wrong. It evaluates against the UPDATED row, and this
+//     statement is what clears blocked_reason, so `RETURNING blocked_reason` yields
+//     NULL for every row — an undo log that silently loses the reason it exists to
+//     restore. The FROM subquery reads the pre-update snapshot, so its column is the
+//     value from before.
+//   - It is also the set the UPDATE actually touched, so a worker blocking another
+//     intent at the same moment can neither be reopened-without-being-recorded nor
+//     recorded-without-being-reopened.
+//
+// Callers used to reconstruct this list by reading every intent back (through a
+// 1,000,000-row cap) and filtering for state='blocked' — which read far more than the
+// two fields it needed, and left a window between that read and this update.
+func (s *ExplorationStore) ReopenBlockedIntents() ([]ReopenedIntent, error) {
+	rows, err := s.db.Query(`UPDATE exploration_nodes n
+SET state='open', completed_at=NULL, blocked_reason=NULL
+FROM (SELECT id, blocked_reason FROM exploration_nodes
+      WHERE exploration_id=$1 AND kind='intent' AND state='blocked') s
+WHERE n.id = s.id
+RETURNING n.id, COALESCE(s.blocked_reason,'')`, s.expID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	defer rows.Close()
+	out := make([]ReopenedIntent, 0)
+	for rows.Next() {
+		var it ReopenedIntent
+		if err := rows.Scan(&it.ID, &it.BlockedReason); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
 }
 
 func (s *ExplorationStore) SetIntentState(id int64, state string) error {
@@ -816,6 +852,30 @@ func (s *ExplorationStore) CountOpenIntents() (int, error) {
 	err := s.db.QueryRow(`SELECT COUNT(*) FROM exploration_nodes
 WHERE exploration_id=$1 AND kind='intent' AND state='open'`, s.expID).Scan(&n)
 	return n, err
+}
+
+// CountByState returns this exploration's node count per state for one kind.
+// Callers that only need a tally (e.g. /api/stats counting running intents and
+// met goals, which it polls every few seconds) use this instead of ListByKind:
+// the grouping happens in the database, so no node rows — payloads included —
+// cross the wire. Mirrors Stats(), which groups by kind instead of state.
+func (s *ExplorationStore) CountByState(kind string) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT state, COUNT(*) FROM exploration_nodes
+WHERE exploration_id=$1 AND kind=$2 GROUP BY state`, s.expID, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var state string
+		var n int
+		if err := rows.Scan(&state, &n); err != nil {
+			return nil, err
+		}
+		out[state] = n
+	}
+	return out, rows.Err()
 }
 
 // GetNode returns one node of this exploration by id (nil, nil if not found).
