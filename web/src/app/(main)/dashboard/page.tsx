@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 
 import {
@@ -14,12 +15,13 @@ import {
   TargetIcon,
   ZapIcon,
 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+// 只取类型：ChartConfig 是纯类型，import type 在编译期被擦除，不会把 ui/chart（它
+// 引 recharts）拉进这个模块。下面的图表本体走动态 import。
+import type { ChartConfig } from "@/components/ui/chart";
 import { Progress } from "@/components/ui/progress";
 import { api } from "@/lib/api";
 import type {
@@ -48,6 +50,14 @@ const dailyTrendConfig = {
   output: { label: "输出", color: "hsl(263 70% 60%)" },
   cacheRead: { label: "缓存读", color: "hsl(160 60% 45%)" },
 } satisfies ChartConfig;
+
+// 唯一的图表组件，单独成文件后走动态加载：recharts（约 360 KB 原始 / 105 KB gzip）与
+// 它依赖的 ui/chart 都不再算进 dashboard 首屏。ssr:false 让它们等 hydration 之后再取；
+// 占位块与图表同为 200px 高，避免图出来时把下面的卡片顶下去。
+const DailyTokenChart = dynamic(() => import("./_components/token-trend-chart"), {
+  ssr: false,
+  loading: () => <div className="h-[200px] w-full rounded-lg border bg-muted/10" />,
+});
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -799,46 +809,7 @@ export default function DashboardPage() {
                 暂无数据
               </div>
             ) : (
-              <ChartContainer config={dailyTrendConfig} className="h-[200px] w-full">
-                <BarChart data={dailyTokenData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }} maxBarSize={40}>
-                  <CartesianGrid vertical={false} />
-                  <XAxis
-                    dataKey="date"
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 10 }}
-                    tickMargin={6}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    tickFormatter={(v) => fmtTokens(Number(v))}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={{ fontSize: 10 }}
-                    width={44}
-                  />
-                  <ChartTooltip
-                    cursor={false}
-                    content={
-                      <ChartTooltipContent
-                        indicator="line"
-                        formatter={(value, name) => (
-                          <div className="flex w-full items-center justify-between gap-4">
-                            <span>
-                              {(dailyTrendConfig as Record<string, { label: string }>)[String(name)]?.label ??
-                                String(name)}
-                            </span>
-                            <span className="font-mono font-semibold tabular-nums">{fmtTokens(Number(value))}</span>
-                          </div>
-                        )}
-                      />
-                    }
-                  />
-                  <Bar dataKey="input" stackId="1" fill="var(--color-input)" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="output" stackId="1" fill="var(--color-output)" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="cacheRead" stackId="1" fill="var(--color-cacheRead)" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ChartContainer>
+              <DailyTokenChart data={dailyTokenData} config={dailyTrendConfig} formatValue={fmtTokens} />
             )}
           </div>
         </div>

@@ -4,6 +4,7 @@
 // are passed through and formatted at the call site.
 
 import type { ChatMention } from "@/lib/chat-mentions";
+import { createGetDeduper } from "@/lib/get-dedupe";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
 import type {
@@ -16,14 +17,14 @@ import type {
   Artifact,
   ArtifactCompare,
   ArtifactDetail,
+  ArtifactFindingInput,
   Asset,
   AssetInterceptRule,
-  BrowseResult,
-  DemangleReply,
   AssetInterceptRuleInput,
   Audit,
   BatchCategoryItem,
   BatchControlItem,
+  BrowseResult,
   ChatAttachment,
   CommandRecord,
   Company,
@@ -37,6 +38,7 @@ import type {
   DailyTokenBucket,
   DeleteTaskOptions,
   DeleteTaskResult,
+  DemangleReply,
   Edge,
   EvidenceBodyPreview,
   ExplorationNodePage,
@@ -60,34 +62,35 @@ import type {
   InterceptRule,
   JudgeConfig,
   JudgeUsage,
-  LLMPoolStatus,
-  LLMProfile,
   ListingInsn,
   ListingPage,
   ListingSection,
   ListingSymbol,
   ListingView,
-  ArtifactFindingInput,
-  MemoryReadReply,
-  ObserveReply,
-  ObserveRequest,
+  LLMPoolStatus,
+  LLMProfile,
   LLMRecordDetail,
   LLMRecordItem,
   LLMRetryOverride,
   LLMRetryPolicy,
   LLMTask,
-  MCPServer,
   MCPCallResult,
   MCPDoctorResult,
+  MCPServer,
   MCPTool,
+  MemoryReadReply,
   MissingSkill,
   ModelTokenStat,
   NotificationChannel,
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  ObserveReply,
+  ObserveRequest,
   PromptVar,
   PromptVersion,
+  ReverseRoot,
+  SampleFile,
   SessionTokenUsage,
   Settings,
   Severity,
@@ -95,8 +98,6 @@ import type {
   SkillItem,
   SSProject,
   SSTask,
-  ReverseRoot,
-  SampleFile,
   Stats,
   Task,
   TaskArchive,
@@ -130,9 +131,38 @@ function getToken(): string | null {
   return localStorage.getItem("nemesis_token");
 }
 
+// ── GET 去重 ─────────────────────────────────────────────────────────────────
+//
+// 这个前端没有数据层：组件各自在挂载时调用 api.*()，彼此不知道对方也要同一份数据。
+// dashboard 一次挂载会发十几条请求，settings / llmProfiles / mcpServers 各有 3 个独立
+// 调用点、tools 有 6 个，同一路由下多个组件在同一 tick 里挂载时就会重复发。
+//
+// 这里只做「同一个 GET 只发一次」加上一个很短的复用窗口，规则与坑都写在 lib/get-dedupe.ts。
+// 窗口取得比应用最短的轮询间隔（sessions-tab 的 2s）还小，所以轮询语义不变；想要跨
+// 页面/跨 Tab 的长复用是另一个取舍，需要单独定。
+const GET_DEDUPE_WINDOW_MS = 1000;
+const getDeduper = createGetDeduper({ windowMs: GET_DEDUPE_WINDOW_MS });
+
+function getCacheKey(path: string, token: string | null): string {
+  // token 进 key：重新登录后不会读到上一枚 token 的结果。
+  return `${token ?? ""}|${path}`;
+}
+
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   if (MOCK) return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
   const token = getToken();
+  const method = (init?.method ?? "GET").toUpperCase();
+
+  if (method !== "GET" && method !== "HEAD") {
+    // 先作废再发：写即使返回失败也可能已经生效（例如超时），留着旧值更危险。
+    getDeduper.invalidate();
+    return doFetch<T>(path, init, token);
+  }
+
+  return getDeduper.run(getCacheKey(path, token), () => doFetch<T>(path, init, token));
+}
+
+async function doFetch<T>(path: string, init: RequestInit | undefined, token: string | null): Promise<T> {
   const r = await fetch(`/api${path}`, {
     ...init,
     headers: {
@@ -865,8 +895,7 @@ export const api = {
   // 渠道是多实例资源（同一类型可配多个机器人、各有过滤规则），因此独立成组，
   // 不塞进扁平的 settings 键值里。
   notifyMeta: () => get<NotificationMeta>(`/notify/meta`),
-  notifyChannels: () =>
-    get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
+  notifyChannels: () => get<{ channels: NotificationChannel[] }>(`/notify/channels`).then((r) => arr(r.channels)),
   notifyCreateChannel: (payload: {
     name: string;
     kind: string;
@@ -1195,8 +1224,7 @@ export const api = {
     return get<ListingPage<T>>(`/reverse/artifacts/${id}/listing?${p.toString()}`);
   },
   // 运行观察会真的把样本当子进程跑起来（LLDB），比普通接口慢得多，别套短超时。
-  reverseObserve: (id: number, body: ObserveRequest) =>
-    post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
+  reverseObserve: (id: number, body: ObserveRequest) => post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
   reverseDemangle: (id: number, symbols: string[]) =>
     post<DemangleReply>(`/reverse/artifacts/${id}/demangle`, { symbols }),
   // 静态内存读取：分析引擎已初始化的内存镜像（含 loader 重定位），不是进程运行时内存。
