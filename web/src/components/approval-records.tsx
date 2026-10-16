@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { startPolling } from "@/lib/polling";
 import type {
   InterceptApprovalFilter,
   InterceptApprovalRow,
@@ -718,7 +719,9 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         // filter. Older requests must remain actionable even when newer decisions
         // fill the page or a filter would hide them.
         const [history, pending] = await Promise.allSettled([
-          taskId ? api.interceptTaskPage(taskId, page, pageSize, filter) : api.interceptHistoryPage(page, pageSize, filter),
+          taskId
+            ? api.interceptTaskPage(taskId, page, pageSize, filter)
+            : api.interceptHistoryPage(page, pageSize, filter),
           api.interceptPending(),
         ]);
         if (id !== request.current) return;
@@ -752,10 +755,10 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
 
   React.useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 5000);
+    const stopPolling = startPolling(() => void load(), 5000);
     return () => {
       request.current++;
-      clearInterval(timer);
+      stopPolling();
     };
   }, [load]);
 
@@ -836,7 +839,12 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         )}
       >
         <div className="flex min-w-0 items-start gap-3">
-          <ZapIcon className={cn("mt-0.5 size-4 shrink-0", fullAuth ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")} />
+          <ZapIcon
+            className={cn(
+              "mt-0.5 size-4 shrink-0",
+              fullAuth ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+            )}
+          />
           <div className="min-w-0">
             <p className="font-medium text-sm">完全授权</p>
             <p className="text-muted-foreground mt-0.5 text-xs">

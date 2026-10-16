@@ -1,10 +1,14 @@
+import { createGetDeduper } from "./get-dedupe.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createGetDeduper } from "./get-dedupe.ts";
-
 // 可控时钟：跨过复用窗口不必真的等。
-const clock = (t = 0) => ({ t, now() { return this.t; } });
+const clock = (t = 0) => ({
+  t,
+  now() {
+    return this.t;
+  },
+});
 
 test("同一个 GET 在同一瞬间只发一次，两个调用方拿到同一份结果", async () => {
   const c = clock();
