@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -155,7 +156,14 @@ func (s *Server) runFuzzSession(ctx context.Context, a *db.Artifact, req *fuzzRe
 	if len(src) > 1<<20 {
 		src = src[:1<<20]
 	}
-	compile := "cd /tmp && cat > fz_target.c <<'NEMESIS_FZ_EOF'\n" + src + "\nNEMESIS_FZ_EOF\n" +
+	// 源码经 base64 送入，不用 heredoc 拼接。
+	//
+	// 原来是 `cat > fz_target.c <<'哨兵'` + 源码 + 哨兵：源码里只要出现一行恰好等于
+	// 那个哨兵串，heredoc 就提前闭合，其后的内容会被当 shell 命令执行。而源码是智能体
+	// 依据（可能恶意的）样本生成的，属于不可信输入进了 sink。base64 只含
+	// [A-Za-z0-9+/=]，拼进命令行没有转义问题，从根上消掉这个注入面。
+	compile := "cd /tmp && printf %s '" + base64.StdEncoding.EncodeToString([]byte(src)) +
+		"' | base64 -d > fz_target.c && " +
 		"clang -g -O1 -fsanitize=fuzzer,address -fno-omit-frame-pointer fz_target.c -o fz_target 2>&1"
 	cout, err := s.executorRun(ctx, compile)
 	// clang 编译失败会以非零退出码回来，但那是**正常的失败路径**——输出里有具体

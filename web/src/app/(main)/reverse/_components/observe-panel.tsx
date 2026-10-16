@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+
+import { AlertTriangleIcon, CheckIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
-import { AlertTriangleIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -17,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -83,7 +84,79 @@ export function EventRow({ e }: { e: ObserveEvent }) {
   );
 }
 
-export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMachO: boolean }) {
+// 常用观察点。
+//
+// 断点不应该要求用户先知道函数名——那是把"我要知道这个程序干了什么"翻译成 libc 符号表
+// 的活儿，小白做不了。这里按"你想知道什么"分组，每条写清停下来能看到什么，点一下就加。
+// 函数名都是 LLDB 在已加载镜像里能解析到的（实测 open 解析出 8 处，跨 libdyld /
+// libsystem_kernel / libc++），不需要用户理解它们属于哪个库。
+const PRESETS: { group: string; hint: string; items: { fn: string; label: string }[] }[] = [
+  {
+    group: "文件",
+    hint: "它动了哪些文件——配置、密钥、缓存通常在这里露出来",
+    items: [
+      { fn: "open", label: "打开了哪些文件" },
+      { fn: "fopen", label: "C 库打开的文件" },
+      { fn: "unlink", label: "删了哪些文件" },
+    ],
+  },
+  {
+    group: "动态加载",
+    hint: "运行时才加载的库常被用来藏功能，静态看不出",
+    items: [
+      { fn: "dlopen", label: "加载了哪些库" },
+      { fn: "dlsym", label: "解析了哪些函数" },
+    ],
+  },
+  {
+    group: "内存",
+    hint: "大块映射常和解密、shellcode 有关",
+    items: [
+      { fn: "malloc", label: "内存分配时机与大小" },
+      { fn: "mmap", label: "大块内存映射" },
+    ],
+  },
+  {
+    group: "进程",
+    hint: "看它有没有拉起别的程序",
+    items: [
+      { fn: "posix_spawn", label: "拉起了哪个子进程" },
+      { fn: "execve", label: "替换成别的程序执行" },
+    ],
+  },
+  {
+    group: "外联",
+    hint: "它主动连出去的地址——分析时最该先确认的一件事",
+    items: [
+      { fn: "connect", label: "连了哪个地址" },
+      { fn: "getaddrinfo", label: "解析了哪个域名" },
+    ],
+  },
+  {
+    group: "反调试",
+    hint: "它有没有在检测自己是不是被调试",
+    items: [{ fn: "ptrace", label: "调试器检测" }],
+  },
+  {
+    group: "环境",
+    hint: "它读了哪些环境变量（注入类问题常常从这里进）",
+    items: [{ fn: "getenv", label: "读了哪些环境变量" }],
+  },
+];
+
+export function ObservePanel({
+  artifactId,
+  isMachO,
+  conversationId,
+  onRecorded,
+}: {
+  artifactId: number;
+  isMachO: boolean;
+  // 传会话 id 时，后端会把这次观察记回该会话，于是它会出现在「运行」页签的列表里
+  // 并在刷新后保留下来。不传就只在这个组件里显示，一刷新就没了。
+  conversationId?: number | null;
+  onRecorded?: () => void;
+}) {
   const [bps, setBps] = React.useState<ObserveBreakpoint[]>([]);
   const [kind, setKind] = React.useState<"function" | "objc-method">("function");
   const [name, setName] = React.useState("");
@@ -115,9 +188,12 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
         max_events: events,
         argument_registers: argRegs,
         backtrace_frames: frames,
+        ...(conversationId ? { conversation_id: conversationId } : {}),
       });
       setReply(r);
       if (r.status !== "ok") toast.error("观察未成功：" + (r.message || r.status));
+      // 记回会话了就让上面的面板重新取数，这次的命中立刻出现在「运行」列表里。
+      if (conversationId) onRecorded?.();
     } catch (e) {
       toast.error("观察失败：" + (e as Error).message);
     } finally {
@@ -125,7 +201,21 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
     }
   }
 
+  function addFn(fn: string) {
+    if (bps.some((b) => b.kind === "function" && b.name === fn)) {
+      toast.error("这个断点已经加过了");
+      return;
+    }
+    setBps([...bps, { kind: "function", name: fn }]);
+  }
+
   const result = reply?.status === "ok" ? reply.payload : null;
+  // REA 在 status:"ok" 时也可能省略这两个数组（例如断点解析失败、进程没跑到）。
+  // live-panel 对同一份 payload 是用 `res.events ?? []` 兜的，这里当初漏了——两边对
+  // 同一个形状的处理必须一致，否则换个入口进来就白屏。
+  const hitEvents = result?.events ?? [];
+  const resolvedBps = result?.breakpoints ?? [];
+  const capturedText = result?.captured_output?.text ?? "";
 
   return (
     <div className="flex flex-col gap-4">
@@ -139,48 +229,93 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">断点</CardTitle>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">想看什么</CardTitle>
+          <CardDescription className="text-xs">
+            点一个就加好了。断点 = 让样本执行到这里先停下来，把当时的参数寄存器和调用栈记下来； 不需要先懂函数名。
+          </CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-3">
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as "function" | "objc-method")}
-              className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
-            >
-              <option value="function">函数名</option>
-              <option value="objc-method">ObjC 选择器</option>
-            </select>
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addBreakpoint();
-                }
-              }}
-              placeholder={kind === "function" ? "例如 open、main、-[NSString length]" : "例如 length、dataTaskWithRequest:completionHandler:"}
-              className="min-w-56 flex-1 font-mono text-xs"
-            />
-            <Button variant="outline" onClick={addBreakpoint}>
-              <PlusIcon /> 添加
-            </Button>
-          </div>
+        <CardContent className="grid gap-4">
+          {PRESETS.map((g) => (
+            <div key={g.group} className="grid gap-1.5">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-sm font-medium">{g.group}</span>
+                <span className="text-muted-foreground text-xs">{g.hint}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {g.items.map((it) => {
+                  const on = bps.some((b) => b.kind === "function" && b.name === it.fn);
+                  return (
+                    <button
+                      key={it.fn}
+                      type="button"
+                      onClick={() =>
+                        on ? setBps(bps.filter((b) => !(b.kind === "function" && b.name === it.fn))) : addFn(it.fn)
+                      }
+                      className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors ${
+                        on ? "border-primary bg-primary/10 text-primary" : "hover:border-primary hover:bg-accent"
+                      }`}
+                      title={`LLDB 断点函数名：${it.fn}`}
+                    >
+                      {on ? <CheckIcon className="size-3" /> : <PlusIcon className="size-3" />}
+                      {it.label}
+                      <code className="text-muted-foreground font-mono text-[10px]">{it.fn}</code>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {/* 进阶入口：需要精确到某个自定义函数时才用。默认收起——它会诱导小白去猜函数名，
+              而那正是这一步最劝退的地方。 */}
+          <details>
+            <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
+              自己指定其它函数名或 Objective-C 方法（进阶）
+            </summary>
+            <div className="grid gap-3 pt-3">
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as "function" | "objc-method")}
+                  className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
+                >
+                  <option value="function">函数名</option>
+                  <option value="objc-method">ObjC 方法</option>
+                </select>
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addBreakpoint();
+                    }
+                  }}
+                  placeholder={
+                    kind === "function"
+                      ? "Mach-O 符号名，如 _getenv（下划线是必需的）"
+                      : "如 length、dataTaskWithRequest:completionHandler:"
+                  }
+                  className="min-w-56 flex-1 font-mono text-xs"
+                />
+                <Button variant="outline" onClick={addBreakpoint}>
+                  <PlusIcon /> 添加
+                </Button>
+              </div>
+            </div>
+          </details>
 
           {bps.length === 0 ? (
-            <p className="text-muted-foreground text-sm">
-              还没有断点。至少加一个才能在函数入口停下来看寄存器和调用栈。
-            </p>
+            <p className="text-muted-foreground text-sm">还没有选观察点。上面点一个就行。</p>
           ) : (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-muted-foreground text-xs">已选：</span>
               {bps.map((b, i) => (
                 <span
                   key={`${b.kind}-${b.name ?? b.selector}-${i}`}
                   className="bg-muted flex items-center gap-1 rounded px-2 py-1 font-mono text-xs"
                 >
-                  <span className="text-muted-foreground">{b.kind === "function" ? "fn" : "objc"}</span>
                   {b.name ?? b.selector}
                   <button
                     type="button"
@@ -194,16 +329,24 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
               ))}
             </div>
           )}
+        </CardContent>
+      </Card>
 
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">运行参数</CardTitle>
+          <CardDescription className="text-xs">一般不用动。默认值是实践中够用的。</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {(
               [
-                ["观察时长（秒）", duration, setDuration, 1, 600],
-                ["最多事件数", events, setEvents, 1, 100000],
-                ["参数寄存器个数", argRegs, setArgRegs, 0, 8],
-                ["调用栈帧数", frames, setFrames, 0, 64],
+                ["观察时长（秒）", duration, setDuration, 1, 600, "样本跑多久"],
+                ["最多事件数", events, setEvents, 1, 100000, "最多记几次命中"],
+                ["参数寄存器个数", argRegs, setArgRegs, 0, 8, "函数前几个参数"],
+                ["调用栈帧数", frames, setFrames, 0, 64, "往上追几层"],
               ] as const
-            ).map(([label, value, set, min, max]) => (
+            ).map(([label, value, set, min, max, hint]) => (
               <div key={label} className="grid gap-1.5">
                 <Label className="text-xs">{label}</Label>
                 <Input
@@ -214,6 +357,7 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
                   onChange={(e) => set(Number(e.target.value))}
                   className="h-8 text-xs"
                 />
+                <span className="text-muted-foreground text-[10px]">{hint}</span>
               </div>
             ))}
           </div>
@@ -241,9 +385,7 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
           </AlertDialog>
 
           {!isMachO && (
-            <p className="text-muted-foreground text-xs">
-              当前产物不是 Mach-O，运行观察只支持 macOS 可执行文件。
-            </p>
+            <p className="text-muted-foreground text-xs">当前产物不是 Mach-O，运行观察只支持 macOS 可执行文件。</p>
           )}
         </CardContent>
       </Card>
@@ -269,20 +411,26 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
               </div>
               <div className="flex gap-3">
                 <span className="text-muted-foreground w-24 shrink-0">进程结果</span>
-                <span>{result.process?.outcome || "—"} · pid {result.process?.pid}</span>
+                <span>
+                  {result.process?.outcome || "—"} · pid {result.process?.pid}
+                </span>
               </div>
               <div className="flex gap-3">
                 <span className="text-muted-foreground w-24 shrink-0">断点解析</span>
                 <span className="flex flex-wrap gap-1.5">
-                  {result.breakpoints.map((b) => (
-                    <Badge key={b.index} variant={b.location_count > 0 ? "outline" : "destructive"} className="text-[10px]">
+                  {resolvedBps.map((b) => (
+                    <Badge
+                      key={b.index}
+                      variant={b.location_count > 0 ? "outline" : "destructive"}
+                      className="text-[10px]"
+                    >
                       {b.request.name ?? b.request.selector} → {b.location_count} 处
                     </Badge>
                   ))}
                 </span>
               </div>
               {/* 断点解析到 0 处是常见的坑（符号不在这个镜像里），单独说清楚。 */}
-              {result.breakpoints.some((b) => b.location_count === 0) && (
+              {resolvedBps.some((b) => b.location_count === 0) && (
                 <p className="text-muted-foreground text-xs">
                   解析到 0 处的断点从未命中——通常是因为符号不在被加载的镜像里，而不是样本没执行到那里。
                 </p>
@@ -292,27 +440,27 @@ export function ObservePanel({ artifactId, isMachO }: { artifactId: number; isMa
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">命中（{result.events.length}）</CardTitle>
+              <CardTitle className="text-base">命中（{hitEvents.length}）</CardTitle>
             </CardHeader>
             <CardContent>
-              {result.events.length === 0 ? (
+              {hitEvents.length === 0 ? (
                 <p className="text-muted-foreground text-sm">观察窗口内没有断点命中。</p>
               ) : (
-                result.events.map((e) => <EventRow key={e.sequence} e={e} />)
+                hitEvents.map((e) => <EventRow key={e.sequence} e={e} />)
               )}
             </CardContent>
           </Card>
 
-          {result.captured_output && result.captured_output.text.trim() !== "" && (
+          {capturedText.trim() !== "" && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">
-                  样本输出{result.captured_output.truncated ? "（已截断）" : ""}
+                  样本输出{result?.captured_output?.truncated ? "（已截断）" : ""}
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 font-mono text-xs">
-                  {result.captured_output.text}
+                  {capturedText}
                 </pre>
               </CardContent>
             </Card>

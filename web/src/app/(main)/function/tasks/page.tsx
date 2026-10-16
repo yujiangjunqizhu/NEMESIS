@@ -913,8 +913,14 @@ export default function TasksPage() {
             </div>
 
             {tasks.length === 0 ? (
-              <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm lg:mx-6">
-                暂无任务，点击右上角「新建任务」开始。
+              <div className="text-muted-foreground mx-4 flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-16 text-sm lg:mx-6">
+                <p>暂无任务，点击右上角「新建任务」开始。</p>
+                {/* 空页最容易让人以为"我的活丢了"。逆向工作不走任务这条线（任务是对目标跑
+                    渗透流程），它在「对话」里，所以这里必须点一句，否则看起来就是坏了。 */}
+                <p className="text-xs">
+                  如果你在做的是<b>逆向分析</b>——那些工作记在「对话」里（每条绑着一个产物），
+                  不在这里。任务用于对目标跑渗透流程。
+                </p>
               </div>
             ) : filtered.length === 0 ? (
               <div className="text-muted-foreground mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-sm lg:mx-6">

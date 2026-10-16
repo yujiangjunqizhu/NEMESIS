@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -58,6 +59,9 @@ type observeRequest struct {
 	MaxEvents         *int   `json:"max_events"`
 	ArgumentRegisters *int   `json:"argument_registers"`
 	BacktraceFrames   *int   `json:"backtrace_frames"`
+	// ConversationID 只用于把这次观察记回会话，好让它出现在面板的「运行」页签里。
+	// 它不是 REA 的参数：observeCLIInput 会另建一个结构体逐字段挑给 CLI，这个字段到不了 REA。
+	ConversationID int64 `json:"conversation_id,omitempty"`
 }
 
 func clampInt(v, lo, hi int) int {
@@ -173,7 +177,63 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	got, _ := s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
+	// 手动观察记回会话：否则面板「运行」页签只列得出智能体自己发起的那几次，用户手动
+	// 跑出来的寄存器一刷新就没了——看着就像"没东西"。
+	if req.ConversationID > 0 {
+		s.recordObserveRun(pg, req.ConversationID, a.ID, string(input), got)
+	}
 	writeJSON(w, 200, probeReply(got))
+}
+
+// recordObserveRun appends one manual observation to the conversation as a
+// tool_use/tool_result pair, which is exactly what pgConversationREA pairs up to
+// build the panel's 运行 list. Written as the REA tool name it really is, so the
+// timeline shows it as a REA call rather than a mystery entry.
+//
+// 失败也要记：面板对失败记录会渲染出原因（断点解析不到 / 样本没跑到 / 引擎不可用），
+// 那是有用的结论；丢掉它等于让用户以为这次观察根本没发生。
+func (s *Server) recordObserveRun(pg *db.DB, convID, artifactID int64, args string, got *db.ArtifactProbe) {
+	c, err := pg.GetConversation(convID)
+	if err != nil || c == nil {
+		return
+	}
+	// 只在会话确实绑着这个产物时记，避免把观察挂到无关的对话上。
+	if c.ArtifactID == nil || *c.ArtifactID != artifactID {
+		return
+	}
+
+	useID := fmt.Sprintf("manual-observe-%d-%d", artifactID, time.Now().UnixNano())
+	summary := "手动运行观察"
+	if got != nil && got.Status != "ok" {
+		summary += "（失败：" + firstNonEmpty(got.Message, got.Code, "未知原因") + "）"
+	}
+	if _, err := pg.AppendConvActivity(convID, db.Activity{
+		Kind: "tool_use", Tool: "mcp__rea__observe_native_calls", ToolUseID: useID,
+		Summary: summary, Detail: args,
+	}); err != nil {
+		return
+	}
+
+	// tool_result 的 Detail 要是 reaToolResult 认得的信封：成功给 normalized_result，
+	// 失败给 code/message。自造别的形状会让面板解析不出东西、退回一片空白。
+	detail := ""
+	isError := true
+	switch {
+	case got == nil:
+		detail = `{"code":"error","message":"观察没有返回结果"}`
+	case got.Status == "ok" && len(got.Payload) > 0:
+		detail = `{"normalized_result":` + string(got.Payload) + `}`
+		isError = false
+	default:
+		b, _ := json.Marshal(map[string]string{
+			"code":    firstNonEmpty(got.Code, got.Status),
+			"message": firstNonEmpty(got.Message, "观察未取得结果"),
+		})
+		detail = string(b)
+	}
+	_, _ = pg.AppendConvActivity(convID, db.Activity{
+		Kind: "tool_result", ToolUseID: useID, IsError: isError, Detail: detail,
+	})
 }
 
 // reverseDemangleArtifact resolves Swift-mangled symbol names to readable ones.

@@ -75,7 +75,10 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
+      {/* flex flex-col + overflow-y-auto：外层是固定高度（h-svh），这里拿到剩余高度。
+          成为 flex 容器后，页面根的 flex-1/min-h-0 才有意义——逆向页靠它把高度传下去，
+          让三栏各自滚动，而不是整页滚。其他页面的内容照样能滚（超出即出滚动条）。 */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
         {children}
       </div>
     </>

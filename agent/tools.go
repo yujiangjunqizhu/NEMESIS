@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yujiangjunqizhu/nemesis/db"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/yujiangjunqizhu/nemesis/db"
 )
 
 // compactIntents distills intents to {id, summary, state, asset_ids, parents,
@@ -52,11 +52,16 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 // One ToolSet is created per planner/worker run; per-run signals live here.
 type ToolSet struct {
 	findingRecorder FindingRecorder
-	as              *db.AssetStore   // asset store (optional; nil = asset tools not available)
-	cs              *db.CompanyStore // company store (optional)
-	ts              *db.ExplorationStore
-	worker          string
-	taskID          int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	// standaloneFindings 是「没有探索图时」的漏洞落库通道。逆向工作台在对话里跑，
+	// 那里没有 exploration，原先 report_finding 直接报错拒绝——实测智能体报出来的
+	// 两条高危一条都进不了 findings 表，只落到 markdown。接上它之后，无探索图时
+	// 直接写独立 findings 表（task_id/node_id 存 NULL，表结构本就允许）。
+	standaloneFindings standaloneFindings
+	as                 *db.AssetStore   // asset store (optional; nil = asset tools not available)
+	cs                 *db.CompanyStore // company store (optional)
+	ts                 *db.ExplorationStore
+	worker             string
+	taskID             int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the
@@ -167,6 +172,16 @@ func NewToolSet(ts *db.ExplorationStore, worker string) *ToolSet {
 // SetTaskID sets the PG task id on this ToolSet so that report_finding can
 // dual-write to the standalone findings table (which survives task deletion).
 func (t *ToolSet) SetTaskID(id int64) { t.taskID = id }
+
+// standaloneFindings 是 db.DB 天然满足的窄接口（签名与 AddFinding 一致）。
+// 定义成接口而不是直接依赖 *db.DB：ToolSet 的构造点里有大量 nil-store 空壳，
+// 这里的可空性是契约的一部分。
+type standaloneFindings interface {
+	AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64) (int64, error)
+}
+
+// SetStandaloneFindings 注入"无探索图"时的漏洞落库通道。
+func (t *ToolSet) SetStandaloneFindings(w standaloneFindings) { t.standaloneFindings = w }
 
 // SetCoverageEnabled records whether this task has the asset-coverage feature on
 // (default enabled). Passing false makes graphOverviewData omit the coverage block
@@ -1236,7 +1251,28 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			return actool.Errorf(err.Error()), nil
 		}
 		if t.ts == nil {
-			return actool.Errorf("report_finding 需要任务上下文；平台对话请通过 add_task_hint 向对应任务交接漏洞，并在提示中携带已有的 traffic_refs，由任务 Agent 登记。已登记漏洞可用 bind_finding_traffic 补绑。"), nil
+			// 没有探索图（逆向工作台的对话路径）。有落库通道就直接写独立 findings 表，
+			// 而不是拒绝——否则智能体自己报的漏洞全部丢失，用户还得手工重录一遍。
+			if t.standaloneFindings == nil {
+				return actool.Errorf("report_finding 需要任务上下文；当前运行既不在任务里、也没有可用的漏洞存储。"), nil
+			}
+			fid, err := t.standaloneFindings.AddFinding(0, 0, a.VulnClass, a.Name, a.Severity, a.Summary, a.Evidence, t.worker, pidList(a.AssetIDs))
+			if err != nil {
+				return actool.Errorf("登记漏洞失败：" + err.Error()), nil
+			}
+			t.writes.Findings++
+			if t.notifyFinding != nil {
+				t.notifyFinding(0, a.Summary)
+			} else if t.notify != nil {
+				t.notify()
+			}
+			raw, _ := json.Marshal(map[string]any{
+				"finding_id": fid, "vulnclass": a.VulnClass, "name": a.Name,
+				"severity": a.Severity, "summary": a.Summary,
+				"evidence_status": "not_bound",
+				"evidence_note":   "已登记到「发现」列表。本次运行没有任务上下文，因此没有探索图节点；如需绑定 HTTP 流量证据，请在漏洞页面人工关联。",
+			})
+			return actool.Text(fmt.Sprintf("finding recorded: %d\n%s", fid, raw)), nil
 		}
 		// Auto-binding off: ignore the evidence params instead of rejecting the call.
 		// stripTrafficParameters already removes them from the advertised schema, but

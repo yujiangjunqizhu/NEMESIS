@@ -1407,6 +1407,9 @@ export interface ObserveRequest {
   max_events?: number;
   argument_registers?: number;
   backtrace_frames?: number;
+  // 平台自己的字段，不发给 REA：带上它就把这次观察记回会话，从而出现在面板的
+  // 「运行」列表里并保留下来。
+  conversation_id?: number;
 }
 
 // 运行观察与 Swift 还原共用同一个信封形状（三态 status + 原文 payload），
@@ -1431,6 +1434,29 @@ export interface DemangledSymbol {
 
 export interface DemangleReply extends ReaReplyBase {
   payload?: { symbols?: DemangledSymbol[] } | null;
+}
+
+// 人工把逆向结论写成「发现」。task_id/node_id 后端存 NULL——产物来源写在 evidence
+// 的开头（不是外键），所以列表里按产物筛不了，这是刻意的取舍。
+export interface ArtifactFindingInput {
+  name: string;
+  vulnclass?: string;
+  severity: "critical" | "high" | "medium" | "low";
+  summary: string;
+  evidence?: string;
+  status?: "pending" | "confirmed";
+}
+
+// 静态内存读取。bytes_hex 是分析引擎已初始化内存的原始字节——不是进程运行时内存。
+// complete=false 表示读到未映射/未初始化的字节就停了，这本身是有用的结论（段边界）。
+export interface MemoryReadReply {
+  address: string;
+  length: number;
+  bytes_hex?: string;
+  complete?: boolean;
+  provider?: string;
+  error?: string;
+  error_hint?: string;
 }
 
 export interface ListingPage<T> {
@@ -1699,6 +1725,11 @@ export interface CommandRecord {
   output: string;
   is_error: boolean;
   created_at: string;
+  // "task" = ARTEX 探索任务；"chat" = 逆向工作台的对话。两张表的 id 各自自增会撞号，
+  // 所以列表的 key 必须用 source+id，光用 id 会出现重复 key。
+  source: "task" | "chat";
+  // 仅 source="chat" 有值：对话没有 exploration_id，"任务"列用会话标题代替。
+  conv_title?: string;
 }
 
 // 单个工具的调用统计（/commands/stats）；errors 为其中失败的次数。

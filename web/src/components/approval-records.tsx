@@ -12,6 +12,7 @@ import {
   RefreshCwIcon,
   ShieldAlertIcon,
   XIcon,
+  ZapIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,6 +25,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import type {
@@ -665,6 +667,41 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
   const filterID = React.useId();
   const filtered = Boolean(filter.status || filter.decision_source);
 
+  // 完全授权：全局开关，关掉后下一次 ask 立刻恢复弹人审。开着时下面的表格仍会记录
+  // 每一次自动放行的调用（理由写作「完全授权：自动放行」），所以它不是「关掉审计」，
+  // 而是「预先替所有 ask 回答允许」。
+  const [fullAuth, setFullAuth] = React.useState(false);
+  const [savingFullAuth, setSavingFullAuth] = React.useState(false);
+  React.useEffect(() => {
+    let cancelled = false;
+    api
+      .interceptGetFullAuthorize()
+      .then((on) => {
+        if (!cancelled) setFullAuth(on);
+      })
+      .catch(() => {
+        /* 读不到就按关闭显示：宁可显示成没开，也不要谎报已完全授权 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const toggleFullAuth = async (next: boolean) => {
+    setSavingFullAuth(true);
+    const prev = fullAuth;
+    setFullAuth(next); // 先动开关给即时反馈，失败再回滚
+    try {
+      await api.interceptSetFullAuthorize(next);
+      toast.success(next ? "已开启完全授权：后续工具调用不再逐个审批" : "已关闭完全授权：恢复逐个审批");
+    } catch (e) {
+      setFullAuth(prev);
+      toast.error("设置失败：" + (e as Error).message);
+    } finally {
+      setSavingFullAuth(false);
+    }
+  };
+
   // A task can stay mounted while the user switches between task details.
   // Reset the cursor so the new scope always starts at its newest records.
   // biome-ignore lint/correctness/useExhaustiveDependencies: taskId intentionally resets pagination when scope changes.
@@ -790,6 +827,37 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         </Button>
       </div>
       <p className="text-muted-foreground text-sm">展开记录查看工具请求和审批裁决，以及当时的上下文与执行结果。</p>
+      {/* 完全授权开关。放在筛选器之前：它是一个会影响"接下来会发生什么"的开关，
+          不是筛选条件；关着的时候用中性样式，开着的时候整条换成警告色。 */}
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3",
+          fullAuth && "border-amber-500/50 bg-amber-500/5",
+        )}
+      >
+        <div className="flex min-w-0 items-start gap-3">
+          <ZapIcon className={cn("mt-0.5 size-4 shrink-0", fullAuth ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")} />
+          <div className="min-w-0">
+            <p className="font-medium text-sm">完全授权</p>
+            <p className="text-muted-foreground mt-0.5 text-xs">
+              {fullAuth
+                ? "已开启：本该弹给你审的工具调用会直接放行。每一次仍会留一条记录，理由是「完全授权：自动放行」，可以在下面查到。"
+                : "关着时，命中「询问」规则的工具调用会停在这里等你允许或拒绝。打开后不再逐个打断，适合长时间自主挖矿。"}
+            </p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={cn("text-xs", fullAuth ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
+            {fullAuth ? "已开启" : "已关闭"}
+          </span>
+          <Switch
+            checked={fullAuth}
+            disabled={savingFullAuth}
+            onCheckedChange={(v) => void toggleFullAuth(v)}
+            aria-label="完全授权"
+          />
+        </div>
+      </div>
       <FieldGroup className="flex-row flex-wrap items-end gap-3" aria-label="审批记录筛选">
         <Field className="w-full sm:w-40">
           <FieldLabel htmlFor={`${filterID}-status`}>审批状态</FieldLabel>

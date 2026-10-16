@@ -118,7 +118,8 @@ func (d *DB) ListArtifacts() ([]*Artifact, error) {
 		return nil, fmt.Errorf("list artifacts: %w", err)
 	}
 	defer rows.Close()
-	var out []*Artifact
+	// 空表返回空切片而非 nil：nil 会被编码成 JSON null，调用方少判一次空就是一次白屏。
+	out := []*Artifact{}
 	for rows.Next() {
 		a, err := scanArtifact(rows)
 		if err != nil {
@@ -170,7 +171,9 @@ ORDER BY operation, id DESC`, artifactID)
 		return nil, fmt.Errorf("list artifact probes: %w", err)
 	}
 	defer rows.Close()
-	var out []*ArtifactProbe
+	// 空表也要返回空切片而不是 nil：nil 切片会被编码成 JSON 的 null，前端拿到
+	// null 再 .find() 就整页崩（实测：产物的探测全失败时页面上一点就白屏）。
+	out := []*ArtifactProbe{}
 	for rows.Next() {
 		var p ArtifactProbe
 		var code, ev, prov, msg, rem sql.NullString

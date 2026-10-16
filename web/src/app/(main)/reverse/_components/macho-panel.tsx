@@ -49,7 +49,9 @@ export function payloadOf(detail: ArtifactDetail, operation: string): Record<str
 
 // payloadOfPrefix 取以某前缀开头的操作（objdump 的多个视图靠后缀区分）。
 export function payloadOfPrefix(detail: ArtifactDetail, prefix: string): Record<string, unknown> | null {
-  const p = detail.probes.find((x) => x.operation.startsWith(prefix) && x.status === "ok");
+  // 这里必须容忍 probes 缺失：后端在探测全失败时会给出 null，直接 .find 会让整个
+  // 逆向页崩掉（实测踩过），而"这个文件没探测出东西"本身是正常状态，不该白屏。
+  const p = (detail.probes ?? []).find((x) => x.operation.startsWith(prefix) && x.status === "ok");
   return p && p.payload && typeof p.payload === "object" ? (p.payload as Record<string, unknown>) : null;
 }
 

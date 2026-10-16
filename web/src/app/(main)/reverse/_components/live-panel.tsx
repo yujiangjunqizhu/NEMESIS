@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangleIcon, CircleSlashIcon, ClockIcon, CpuIcon, LayersIcon, MemoryStickIcon } from "lucide-react";
+
+import { BugIcon, CircleSlashIcon, CpuIcon, LayersIcon, MemoryStickIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,9 +10,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { ArtifactDetail, ConvREAPanel, ListingView } from "@/lib/types";
 
-import { EventRow, ObservePanel } from "./observe-panel";
+import { DebuggerPanel } from "./debugger-panel";
 import { ListingPanel } from "./listing-panel";
 import { MachoStructure, ReaFanout } from "./macho-panel";
+import { MemoryPanel } from "./memory-panel";
+import { EventRow, ObservePanel } from "./observe-panel";
 
 // 面板展示的是**智能体实际做了什么**（来自这条会话的 conversation_activities），
 // 不是另跑一套探测。所以「运行事件」和「工具时间线」随对话增长，「结构/符号/反汇编」
@@ -61,7 +64,9 @@ function RunEvents({ panel }: { panel: ConvREAPanel }) {
                   <span className="text-muted-foreground font-mono">{res.debugger.version}</span>
                 )}
                 {res.process?.outcome && (
-                  <span className="text-muted-foreground">进程 {res.process.outcome} · pid {res.process.pid}</span>
+                  <span className="text-muted-foreground">
+                    进程 {res.process.outcome} · pid {res.process.pid}
+                  </span>
                 )}
               </div>
               {unresolved.length > 0 && (
@@ -103,17 +108,14 @@ function ToolTimeline({ panel }: { panel: ConvREAPanel }) {
       </p>
       <div className="flex flex-col divide-y rounded-md border">
         {panel.timeline.map((e, i) => (
-          <div
-            key={`${e.seq}-${i}`}
-            className={`flex flex-col gap-1 px-3 py-2 ${e.is_rea ? "" : "opacity-70"}`}
-          >
+          <div key={`${e.seq}-${i}`} className={`flex flex-col gap-1 px-3 py-2 ${e.is_rea ? "" : "opacity-70"}`}>
             <div className="flex flex-wrap items-center gap-2">
-              <span className={e.is_error ? "text-destructive shrink-0" : "shrink-0 text-emerald-600 dark:text-emerald-400"}>
+              <span
+                className={e.is_error ? "text-destructive shrink-0" : "shrink-0 text-emerald-600 dark:text-emerald-400"}
+              >
                 {e.is_error ? "✗" : "✓"}
               </span>
-              <code className={`font-mono text-xs ${e.is_rea ? "text-primary" : "text-foreground/70"}`}>
-                {e.name}
-              </code>
+              <code className={`font-mono text-xs ${e.is_rea ? "text-primary" : "text-foreground/70"}`}>{e.name}</code>
               {!e.is_rea && (
                 <Badge variant="outline" className="shrink-0 text-[10px]">
                   非 REA
@@ -145,6 +147,11 @@ export function LivePanel({
 }) {
   const [panel, setPanel] = React.useState<ConvREAPanel | null>(null);
   const [tab, setTab] = React.useState("events");
+  // 手动跑的观察由后端记回会话，落库后要重新取一次才看得见。父级的 tick 只在对话
+  // 有新步骤时自增，管不到手动操作，所以这里再开一个自己的计数器。
+  const [manualTick, setManualTick] = React.useState(0);
+  // 用户一旦自己点过页签，就不再替他切——否则每次轮询刷新都把页面跳回去。
+  const userChoseTab = React.useRef(false);
 
   React.useEffect(() => {
     if (conversationId == null) {
@@ -155,7 +162,12 @@ export function LivePanel({
     api
       .conversationREA(conversationId)
       .then((r) => {
-        if (!cancelled) setPanel(r);
+        if (cancelled) return;
+        setPanel(r);
+        // 有运行记录就默认看「运行」（那是用户最想看的寄存器）；没有就默认「结构」——
+        // 第一次选中产物时，"这文件到底是什么"才是该先看的东西，落在空的运行页上
+        // 只会让人以为面板坏了。
+        if (!userChoseTab.current) setTab(r.observe.length ? "events" : "structure");
       })
       .catch(() => {
         /* 会话刚建、还没有活动时不报错 */
@@ -163,7 +175,7 @@ export function LivePanel({
     return () => {
       cancelled = true;
     };
-  }, [conversationId, tick]);
+  }, [conversationId, tick, manualTick]);
 
   if (conversationId == null) {
     return (
@@ -177,51 +189,93 @@ export function LivePanel({
   const toolCount = panel?.timeline.length ?? 0;
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="min-h-0 gap-3">
-      <TabsList className="grid w-full grid-cols-4">
-        <TabsTrigger value="events" title="运行事件">
+    // h-full 让页签内容在卡片里撑开；否则 TabsContent 高度塌成 0，页签看着全是空白。
+    <Tabs
+      value={tab}
+      onValueChange={(v) => {
+        userChoseTab.current = true;
+        setTab(v);
+      }}
+      className="flex h-full min-h-0 flex-col gap-3"
+    >
+      <TabsList className="grid w-full shrink-0 grid-cols-4">
+        <TabsTrigger value="events" title="运行事件：寄存器与调用栈">
           <CpuIcon className="size-3.5" />
+          <span className="ml-1 hidden xl:inline">运行</span>
           {observeCount > 0 && <span className="ml-1 text-xs">{observeCount}</span>}
         </TabsTrigger>
-        <TabsTrigger value="structure" title="结构与反汇编">
+        <TabsTrigger value="structure" title="结构：段表/节表/符号/反汇编">
           <LayersIcon className="size-3.5" />
+          <span className="ml-1 hidden xl:inline">结构</span>
         </TabsTrigger>
-        <TabsTrigger value="timeline" title="工具时间线">
-          <ClockIcon className="size-3.5" />
-          {toolCount > 0 && <span className="ml-1 text-xs">{toolCount}</span>}
-        </TabsTrigger>
-        <TabsTrigger value="memory" title="内存">
+        <TabsTrigger value="memory" title="内存：按地址读原始字节（引擎内存镜像）">
           <MemoryStickIcon className="size-3.5" />
+          <span className="ml-1 hidden xl:inline">内存</span>
+        </TabsTrigger>
+        {/* 调试页签把上面三个面并排：反汇编、寄存器、转储一眼同屏，省掉来回切。
+            文字沿用 hidden xl:inline——四个页签平摊宽度，窄屏只留图标才不挤崩。 */}
+        <TabsTrigger value="debug" title="调试：反汇编 / 寄存器 / 转储同屏">
+          <BugIcon className="size-3.5" />
+          <span className="ml-1 hidden xl:inline">调试</span>
         </TabsTrigger>
       </TabsList>
 
-      <TabsContent value="events" className="min-h-0 overflow-auto">
+      <TabsContent value="events" className="min-h-0 flex-1 overflow-auto">
         <div className="flex flex-col gap-4">
+          {/* 面板第一行给小白的一句话：这页是什么、什么时候有内容。 */}
+          <p className="text-muted-foreground text-xs">
+            智能体跑过的「运行观察」在这里：每次命中的参数寄存器与调用栈。它没跑过就展开下面
+            「自己跑一次观察」，点几个观察点即可，不需要知道函数名。
+          </p>
           {panel && <RunEvents panel={panel} />}
           {/* 手动入口：智能体没跑、或想自己选断点时用。它会真的执行样本，所以组件
               内部有确认弹窗。 */}
           {detail && (
             <details>
               <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                手动运行观察（自己指定断点）
+                自己跑一次观察：选观察点 → 看参数寄存器与调用栈
               </summary>
               <div className="pt-2">
-                <ObservePanel artifactId={detail.id} isMachO={(detail.format ?? "").startsWith("mach-o")} />
+                <ObservePanel
+                  artifactId={detail.id}
+                  isMachO={(detail.format ?? "").startsWith("mach-o")}
+                  conversationId={conversationId}
+                  onRecorded={() => setManualTick((t) => t + 1)}
+                />
+              </div>
+            </details>
+          )}
+          {/* 工具时间线原先是第四个页签。它是"智能体有没有在干活"的监督信息，不是分析
+              结果——对刚上手的人来说四个页签里有一个看不懂，整排就都不想点了。折进这里，
+              要查的时候一展开就有。 */}
+          {panel && toolCount > 0 && (
+            <details>
+              <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+                这条会话调了哪些工具（{toolCount}）
+              </summary>
+              <div className="pt-2">
+                <ToolTimeline panel={panel} />
               </div>
             </details>
           )}
         </div>
       </TabsContent>
 
-      <TabsContent value="structure" className="min-h-0 overflow-auto">
+      <TabsContent value="structure" className="min-h-0 flex-1 overflow-auto">
+        <p className="text-muted-foreground mb-3 text-xs">
+          这个文件的段表（加载视图）、节表（链接视图）、符号与反汇编——逆向的地基信息。
+        </p>
         {detail == null ? (
           <Empty text="还没有选中产物，看不到结构。" />
         ) : (
           <div className="flex flex-col gap-4">
             {/* 段表是加载视图，objdump 的节表是链接视图，两者互补。 */}
             <MachoStructure detail={detail} />
+            {/* 节表和反汇编默认展开：两者是"看不到就等于没有"的东西——实测用户点开
+                「结构」页签只看到节表，就以为反汇编不存在，而它其实有 141 行。
+                符号量大且通常按需查，保持折叠。 */}
             {(["sections", "symbols", "disassemble"] as ListingView[]).map((v) => (
-              <details key={v} open={v === "sections"}>
+              <details key={v} open={v !== "symbols"}>
                 <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
                   {v === "sections" ? "节表（objdump）" : v === "symbols" ? "符号" : "反汇编"}
                 </summary>
@@ -235,33 +289,16 @@ export function LivePanel({
         )}
       </TabsContent>
 
-      <TabsContent value="timeline" className="min-h-0 overflow-auto">
-        {panel && <ToolTimeline panel={panel} />}
+      <TabsContent value="memory" className="min-h-0 flex-1 overflow-auto">
+        {/* 内存原本写的是"需要分析引擎，当前没有配置"——这是错的：Ghidra 12.1.4 配置完好
+            （rea doctor 报 available: true），read_bytes 实测能读出字节。现在直接给读表。 */}
+        {detail == null ? <Empty text="还没有选中产物，读不了内存。" /> : <MemoryPanel artifactId={detail.id} format={detail.format} />}
       </TabsContent>
 
-      <TabsContent value="memory" className="min-h-0 overflow-auto">
-        {/* 十六进制内存要走 read_bytes / search_bytes，那两个绑的是「分析引擎」
-            （Hopper/Ghidra/IDA）。本机没装，所以如实说不可用并给出下一步，
-            而不是伪造一个空表格。 */}
-        <div className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex items-start gap-2 rounded-md border border-dashed px-3 py-2.5 text-sm">
-            <CircleSlashIcon className="mt-0.5 size-4 shrink-0" />
-            <div>
-              <p>十六进制内存视图需要「分析引擎」，当前没有配置。</p>
-              <p className="mt-1 text-xs">
-                REA 的 read_bytes / search_bytes 绑在 Hopper / Ghidra / IDA 上，装好其中一个后这两个工具才可用；
-                运行时内存（断点处读栈与堆）还要求 Linux 的 /proc 回读，macOS 上拿不到。
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
-            <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>
-              现在能拿到的是<strong>寄存器与调用栈</strong>（「运行事件」页签）——那是 LLDB
-              在断点处读出来的，不需要分析引擎。
-            </span>
-          </div>
-        </div>
+      {/* 调试视图内容自己带滚动（各窗格独立滚），所以这里 overflow-hidden 而不是
+          auto——若让整页滚，反汇编往下翻时寄存器与转储会被滚出视野，同屏就没意义了。 */}
+      <TabsContent value="debug" className="min-h-0 flex-1 overflow-hidden">
+        <DebuggerPanel detail={detail} panel={panel} />
       </TabsContent>
     </Tabs>
   );

@@ -316,6 +316,31 @@ func (i *Interceptor) SetEnabledTools(tools []string) error {
 	return nil
 }
 
+// settingFullAuthorize 是「完全授权」开关的 settings 键。
+//
+// 打开后，本该弹给人审的 ask 一律直接放行——但**记录照写**：会自动建一条审计行，
+// decision_reason 标注「完全授权：自动放行」。全放行不等于无痕，事后仍能看出哪些
+// 调用是自动过的。这是它敢做成全局开关的前提。
+const settingFullAuthorize = "intercept_full_authorize"
+
+// FullAuthorize reports whether every ask is auto-approved.
+//
+// 每次直读 settings 而不缓存：这是安全开关，用户刚在界面上关掉就应该立刻生效，
+// 不能等下一次 Invalidate。一次 SQLite/PG 点查的代价相对一次工具调用可以忽略。
+func (i *Interceptor) FullAuthorize() bool {
+	val, ok, err := i.db.GetSetting(settingFullAuthorize)
+	return err == nil && ok && val == "true"
+}
+
+// SetFullAuthorize persists the switch.
+func (i *Interceptor) SetFullAuthorize(on bool) error {
+	v := "false"
+	if on {
+		v = "true"
+	}
+	return i.db.SetSetting(settingFullAuthorize, v)
+}
+
 // Decision is the outcome of a successful rule match.
 type Decision struct {
 	ModelInput       json.RawMessage
@@ -608,6 +633,46 @@ func (i *Interceptor) Log(ctx context.Context, convID int64, dec Decision, toolN
 	}
 }
 
+// autoApprove settles an ask without a human when 「完全授权」is on. It writes the
+// same audit row a manual approval would, with a reason that names the switch, so
+// the approvals history still answers "who let this run" — the answer is just
+// "the operator, in advance" rather than a per-call click.
+//
+// 走插入再落定的两步（而非像 Log 那样直接写已决记录）：audit 里的 run_id /
+// tool_use_id 是 CompleteIntercept 回填执行结果的依据，只有 pending 表这条路径
+// 会给它 bindResult。少了这步，「完全授权」跑过的调用在历史里会永远停在
+// awaiting_result。
+func (i *Interceptor) autoApprove(ctx context.Context, convID int64, taskID, agentName string, taskEmit func(db.Activity), ruleID int64, dec Decision, toolName string, input []byte) bool {
+	audit := auditFor(ctx, dec, input, "pending")
+	pendingID, err := i.db.CreateInterceptPending(ruleID, convID, taskID, agentName, toolName, input, dec.Message, audit)
+	if err != nil {
+		// 建记录失败就不能假装放行：审计断了的放行比拒绝更糟。
+		return false
+	}
+	i.bindResult(ctx, pendingID, audit)
+	if _, err := i.db.ResolveIntercept(pendingID, "allowed", "allow", "完全授权：自动放行"); err != nil {
+		return false
+	}
+
+	detail, _ := json.Marshal(map[string]any{
+		"pending_id": pendingID,
+		"tool":       toolName,
+		"input":      json.RawMessage(input),
+		"auto":       true,
+	})
+	activity := db.Activity{
+		Kind:    "intercept_request",
+		Summary: fmt.Sprintf("工具 %s 已自动放行（完全授权 #%d）", toolName, pendingID),
+		Detail:  string(detail),
+	}
+	if convID != 0 {
+		_, _ = i.db.AppendConvActivity(convID, activity)
+	} else if taskEmit != nil {
+		taskEmit(activity)
+	}
+	return true
+}
+
 // HandleAsk creates a pending approval record and blocks until the user decides
 // (via /api/intercept/pending/{id}/decide) or the per-rule timeout elapses.
 // Returns true if the user approved.
@@ -620,6 +685,10 @@ func (i *Interceptor) HandleAsk(ctx context.Context, convID int64, dec Decision,
 	ruleID := dec.RuleID
 	taskID, agentName := taskInfoFromCtx(ctx)
 	taskEmit := taskEmitFromCtx(ctx)
+
+	if i.FullAuthorize() {
+		return i.autoApprove(ctx, convID, taskID, agentName, taskEmit, ruleID, dec, toolName, input)
+	}
 
 	audit := auditFor(ctx, dec, input, "pending")
 	pendingID, err := i.db.CreateInterceptPending(ruleID, convID, taskID, agentName, toolName, input, dec.Message, audit)

@@ -268,6 +268,14 @@ export default function SystemSettingsPage() {
       <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
         <UpdateCard />
 
+        {/* 流量捕获 / Agent 自动绑定 / 全局代理这三张是 ARTEX 渗透流程用的：抓目标站点的
+            HTTP 流量、把 Agent 的出网请求导向代理。逆向工作台分析本地样本用不到它们，
+            默认折起来——原来九张卡平铺，最常用的「工作并发」「发送键位」被压到屏幕外面。 */}
+        <details className="mb-4 break-inside-avoid md:mb-6">
+          <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+            流量与代理（抓 HTTP 流量、给 Agent 配出网代理）— 分析本地样本用不到，默认收起
+          </summary>
+          <div className="pt-3">
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -363,6 +371,8 @@ export default function SystemSettingsPage() {
             </p>
           </CardContent>
         </Card>
+          </div>
+        </details>
 
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>

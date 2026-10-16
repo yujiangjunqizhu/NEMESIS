@@ -98,7 +98,7 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 
-	callCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 
 	ts, err := sess.cl.Tools(callCtx)
@@ -184,9 +184,11 @@ func (s *Server) WarmREASession(artifactPath string) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		// 大产物（132MB 的 Framework、213MB 的 asar）Ghidra 首次分析要几分钟，
+		// 所以给足预算：外层 20 分钟、内层 deadline 15 分钟。
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
-		deadline := time.Now().Add(4 * time.Minute)
+		deadline := time.Now().Add(15 * time.Minute)
 		for {
 			_, err := s.reaSessionCall(ctx, artifactPath, "search_procedures", map[string]any{
 				"pattern": ".", "mode": "regex",

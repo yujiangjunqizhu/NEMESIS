@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Autumn-27/norma/llm"
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/llmrec"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 type taskAgentBundle struct {
@@ -252,7 +252,7 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		for attempt := 0; ; attempt++ {
 			msg, sr, usage, callErr = selection.provider.Complete(ctx, req)
 			if callErr != nil && ctx.Err() == nil &&
-				attempt < retries && isRetryableStreamError(callErr) {
+				attempt < retries && agent.IsRetryableStreamError(callErr) {
 				backoff := backoffOf(attempt)
 				log.Printf("[task-llm] task %s 非流式调用失败,%v 后同 provider 重试 (%d/%d): %v",
 					taskID, backoff, attempt+1, retries, callErr)
@@ -308,7 +308,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						streamErr = err
 						break
 					}
-					if !committed && !streamEventCommitsOutput(event) {
+					if !committed && !agent.StreamEventCommitsOutput(event) {
 						pending = append(pending, event)
 						continue
 					}
@@ -326,7 +326,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 					}
 				}
 				if streamErr != nil && !committed && ctx.Err() == nil &&
-					attempt < retries && isRetryableStreamError(streamErr) {
+					attempt < retries && agent.IsRetryableStreamError(streamErr) {
 					backoff := backoffOf(attempt)
 					log.Printf("[task-llm] task %s 提交前流失败,%v 后同 provider 重试 (%d/%d): %v",
 						taskID, backoff, attempt+1, retries, streamErr)
@@ -383,72 +383,29 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 	}
 }
 
-func streamEventCommitsOutput(event llm.StreamEvent) bool {
-	switch event.Type {
-	case llm.SETextDelta, llm.SEThinkingDelta, llm.SEToolInputJSON:
-		return event.Text != ""
-	case llm.SEToolUseStart, llm.SEMessageDelta, llm.SEMessageStop:
-		return true
-	default:
-		return false
-	}
-}
-
 // 提交前安全窗口内、对同一 provider 的【默认】重试次数。SDK 的 doStream 只重试建连
 // 阶段(拿到 200 之前);流一旦开始,中途断流 / overloaded / 流内 429 等瞬时故障会直接
 // 冒泡成 model_error,零重试。只要一个 token 都还没交给调用方(!committed),重放
 // 完全相同的请求就不会重复模型输出或工具副作用,因此这里补一层同 provider 退避重试,
 // 把这类抖动挡在意图整体重跑之前。可被 LLM 配置的重试覆盖/全局重试策略改写。
-const sameProviderStreamRetries = 2
+var sameProviderStreamRetries = agent.DefaultStreamRetries
 
 // sameProviderRetryBackoff 是第 attempt 次重试前的【默认】退避(0.5s、1s…,上限 4s),
 // 与 SDK 的指数梯度同风格但封顶更小,避免拖住 worker 的收尾/取消响应。
 // 以变量形式暴露,便于测试将退避置零。
-var sameProviderRetryBackoff = func(attempt int) time.Duration {
-	return min(500*time.Millisecond*(1<<attempt), 4*time.Second)
-}
+var sameProviderRetryBackoff = agent.DefaultStreamBackoff
 
 // sameProviderRetryPolicy 解析这次调用用哪套同 provider 重试参数:配置里设了次数就
 // 用配置的(负数 = 关掉这层重试),设了间隔就把指数退避换成固定间隔,两者都没设时
 // 与改可配之前逐字节一致。
 func sameProviderRetryPolicy(r agent.RetryConfig) (retries int, backoff func(int) time.Duration) {
-	retries, backoff = sameProviderStreamRetries, sameProviderRetryBackoff
-	if r.StreamAttempts != 0 {
-		retries = max(r.StreamAttempts, 0)
-	}
-	if r.StreamInterval > 0 {
-		d := r.StreamInterval
-		backoff = func(int) time.Duration { return d }
+	// 判定逻辑只有 agent 一份（对话路径共用）。但退避要走 sameProviderRetryBackoff
+	// 这个变量：测试会把它置零以免真等 0.5s+1s，直接引用常量会让测试变慢。
+	retries, backoff = agent.StreamRetryPolicy(r)
+	if r.StreamInterval <= 0 {
+		backoff = func(a int) time.Duration { return sameProviderRetryBackoff(a) }
 	}
 	return retries, backoff
-}
-
-// isRetryableStreamError 判断「提交前的流失败」是否值得在同一 provider 上重放。
-// 瞬时的传输中断 / 供应商过载 / 限流会自行恢复,可安全重试;而以下三类不重试:
-//   - 额度耗尽:交给 profile 故障转移处理,别在这里白烧重试
-//   - 上下文过长:相同请求重放也没用,交给 harness 的 reactive 压缩兜底
-//   - 4xx 确定性拒绝(400/401/403/404/422):到哪个 provider 都一样会失败
-func isRetryableStreamError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if isQuotaExhaustedError(err) {
-		return false
-	}
-	s := strings.ToLower(err.Error())
-	if strings.Contains(s, "too long") || strings.Contains(s, "context length") ||
-		strings.Contains(s, "context_length") || strings.Contains(s, "maximum context") ||
-		strings.Contains(s, "status 413") {
-		return false
-	}
-	for _, code := range []string{"status 400", "status 401", "status 403", "status 404", "status 422"} {
-		if strings.Contains(s, code) {
-			return false
-		}
-	}
-	// 其余(传输 reset/EOF/timeout、408/429/5xx、流内 error 事件如 anthropic
-	// overloaded_error 等)一律视为瞬时,允许重试。
-	return true
 }
 
 // CompactionWindow mirrors current()'s precedence so the context window always

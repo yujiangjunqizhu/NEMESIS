@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { toast } from "sonner";
+
 import {
   CheckCircle2Icon,
   ChevronLeftIcon,
@@ -13,6 +13,7 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   AlertDialog,
@@ -29,13 +30,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { useIsLg } from "@/hooks/use-lg";
 import { api } from "@/lib/api";
 import type { Artifact, ArtifactCompare, ArtifactDetail, ArtifactProbe, Conversation } from "@/lib/types";
 
 import { ChatLane } from "./_components/chat-lane";
 import { DirBrowserDialog, fmtSize } from "./_components/dir-browser";
+import { FindingDialog } from "./_components/finding-dialog";
 import { LivePanel } from "./_components/live-panel";
 import { payloadOfPrefix } from "./_components/macho-panel";
+import { ThreeColumns } from "./_components/three-columns";
 
 // 三态刻意分开呈现：unavailable 是"REA 明确说这个能力现在不适用/引擎没装"，
 // 那是一句有用的答复；error 才是"真的跑挂了"。混成一个红色叉会把前者也误导。
@@ -89,10 +93,7 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
           <CardTitle className="text-base">身份</CardTitle>
         </CardHeader>
         <CardContent>
-          <KV
-            k="名称"
-            v={<span className="font-medium">{detail.name}</span>}
-          />
+          <KV k="名称" v={<span className="font-medium">{detail.name}</span>} />
           <KV
             k="格式 / 架构"
             v={
@@ -134,7 +135,13 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
           <CardContent>
             <KV
               k="已签名"
-              v={sig.signed ? <span className="text-emerald-600 dark:text-emerald-400">是</span> : <span className="text-muted-foreground">否</span>}
+              v={
+                sig.signed ? (
+                  <span className="text-emerald-600 dark:text-emerald-400">是</span>
+                ) : (
+                  <span className="text-muted-foreground">否</span>
+                )
+              }
             />
             {typeof sig.format === "string" && <KV k="格式" v={String(sig.format)} />}
             {typeof sig.identifier === "string" && <KV k="标识" v={String(sig.identifier)} />}
@@ -151,47 +158,122 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
             <CardTitle className="text-base">Go 构建信息</CardTitle>
           </CardHeader>
           <CardContent>
-            {typeof mainMod.path === "string" && <KV k="主模块" v={<code className="font-mono text-xs">{String(mainMod.path)}</code>} />}
+            {typeof mainMod.path === "string" && (
+              <KV k="主模块" v={<code className="font-mono text-xs">{String(mainMod.path)}</code>} />
+            )}
             {typeof mainMod.version === "string" && mainMod.version !== "" && (
               <KV k="版本" v={<code className="font-mono text-xs">{String(mainMod.version)}</code>} />
             )}
-            {typeof main?.path === "string" && <KV k="构建目标" v={<code className="font-mono text-xs">{String(main.path)}</code>} />}
+            {typeof main?.path === "string" && (
+              <KV k="构建目标" v={<code className="font-mono text-xs">{String(main.path)}</code>} />
+            )}
           </CardContent>
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">探测明细（{detail.probes.length}）</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y">
-          {detail.probes.map((p) => (
-            <div key={p.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="font-mono text-sm">{p.operation}</code>
-                <ProbeStatus status={p.status} />
-                {p.provider && (
-                  <span className="text-muted-foreground ml-auto truncate text-xs">{p.provider}</span>
-                )}
-              </div>
-              {p.message && <p className="text-muted-foreground text-xs">{p.message}</p>}
-              {p.remediation && <p className="text-muted-foreground text-xs">建议：{p.remediation}</p>}
-              {p.payload != null && (
-                <details className="group">
-                  <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-                    展开原始结果
-                  </summary>
-                  <pre className="bg-muted mt-1.5 max-h-80 overflow-auto rounded-md p-3 text-xs">
-                    {JSON.stringify(p.payload, null, 2)}
-                  </pre>
-                </details>
-              )}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      {/* 探测明细原先是一张常开的卡片，列着 10 条内部操作名（inspect-macho、
+          list-architectures…）——对刚上手的人就是一堆看不懂的词。它不是给人读的结论，
+          是"某个功能为什么用不了"的排查入口，所以折起来，标题也改成人话。 */}
+      <details>
+        <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+          平台对这个文件跑了哪些检查（{detail.probes.length}）
+        </summary>
+        <div className="pt-2">
+          <Card>
+            <CardContent className="flex flex-col divide-y pt-4">
+              <p className="text-muted-foreground pb-3 text-xs">
+                登记时平台会自动跑一遍指纹与结构分析。某一步显示「不可用」时，这里就是原因所在
+                （例如它解析不了某种格式，于是回退到看文件头魔数）。
+              </p>
+              {detail.probes.map((p) => (
+                <div key={p.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="font-mono text-sm">{p.operation}</code>
+                    <ProbeStatus status={p.status} />
+                    {p.provider && <span className="text-muted-foreground ml-auto truncate text-xs">{p.provider}</span>}
+                  </div>
+                  {p.message && <p className="text-muted-foreground text-xs">{p.message}</p>}
+                  {p.remediation && <p className="text-muted-foreground text-xs">建议：{p.remediation}</p>}
+                  {p.payload != null && (
+                    <details className="group">
+                      <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
+                        展开原始结果
+                      </summary>
+                      <pre className="bg-muted mt-1.5 max-h-80 overflow-auto rounded-md p-3 text-xs">
+                        {JSON.stringify(p.payload, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </div>
+      </details>
     </div>
   );
+}
+
+// 一键任务：按产物格式给现成问法。
+//
+// 逆向最劝退的一步不是工具难用，是面对空输入框想不出该问什么。而 Mach-O / PE /
+// 包容器该从哪下手本来就不一样，所以这里按格式给，而不是给一组通用废话。
+// 提示词写给智能体看，所以可以说"用什么方法"，不必像给小白那样绕。
+function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: string }[] {
+  if (!a) return [];
+  const f = (a.format ?? "").toLowerCase();
+  const first = {
+    label: "它是什么，从哪开始看",
+    prompt: `先用几句话讲清「${a.name}」是什么、它的角色是什么。然后给出你认为最值得先看的三个点，每个都附证据（地址、文件偏移或具体文件名），不要泛泛而谈。`,
+  };
+  const dangerous = {
+    label: "危险 API 调用点索引",
+    prompt:
+      "列出这个产物的敏感 API 调用点：进程创建、动态库加载、内存属性修改、反调试/反分析、网络外联、凭据与加密。按调用点数从多到少排，每个 API 给出全部调用点地址，并指出最值得先审的那个函数。",
+  };
+
+  if (f.startsWith("mach-o")) {
+    return [
+      first,
+      dangerous,
+      {
+        label: "反调试 / 完整性自校验",
+        prompt:
+          "查这个样本有没有反调试与完整性自校验（ptrace/PT_DENY_ATTACH、csops、代码签名校验、自哈希比对），指出具体位置和它们保护的是什么，以及是否可绕过。",
+      },
+      {
+        label: "断网跑一次，看它启动时读了什么",
+        prompt:
+          "在 macOS sandbox-exec 自带策略下断网启动这个样本，用 LLDB 在 open 和入口函数下断点，记录参数寄存器与调用栈，报告它启动阶段读了哪些文件、加载了哪些镜像。只在本机跑，不要让它联网。",
+      },
+    ];
+  }
+  if (f === "pe") {
+    return [
+      first,
+      dangerous,
+      {
+        label: "编译器 / 加壳 / 资源",
+        prompt: "识别这个 PE 的编译器与链接器版本、有没有加壳或混淆、资源段里有什么，各给证据。",
+      },
+      {
+        label: "导入表里最可疑的符号",
+        prompt:
+          "从导入表里挑出真正值得注意的符号（进程注入、凭据窃取、反调试、动态解析），给出它们的调用点地址，并说明为什么可疑。",
+      },
+    ];
+  }
+  return [
+    first,
+    {
+      label: "解包并列出结构",
+      prompt: `把「${a.name}」解包，列出顶层目录结构与文件类型分布，指出哪些文件最值得深挖，并说明理由。`,
+    },
+    {
+      label: "扫字符串找线索",
+      prompt: "扫描里面的字符串，找出 URL、文件路径、密钥或令牌、协议关键字，按可疑程度排序并给出来源偏移。",
+    },
+  ];
 }
 
 export default function ReversePage() {
@@ -201,12 +283,33 @@ export default function ReversePage() {
   const [busy, setBusy] = React.useState(false);
   const [reprobeing, setReprobeing] = React.useState(false);
 
-  // 对话式逆向：一个产物对应一条会话（懒创建，首次发言时才落库）。
+  // 对话式逆向：一个产物可以有多条会话（不同智能体各一条），用 tab 切换。
   const [conversations, setConversations] = React.useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = React.useState<number | null>(null);
   // 面板靠它得知「对话有新步骤了」，每次自增就重新取数。
   const [tick, setTick] = React.useState(0);
   const [panelOpen, setPanelOpen] = React.useState(true);
+  // 窄屏没有横向三栏的余地，退回上下堆叠；分栏的拖动也就无从谈起。
+  const isLg = useIsLg();
+
+  // 当前产物绑定的会话（按创建顺序），中栏用 tab 展示。
+  const boundConvs = React.useMemo(
+    () => conversations.filter((c) => c.artifact_id === detail?.id).sort((a, b) => a.id - b.id),
+    [conversations, detail?.id],
+  );
+
+  // 新建一条会话：选智能体。会话懒创建——这里只切到"待创建"态，首次发言才落库。
+  const [pendingAgent, setPendingAgent] = React.useState<string | null>(null);
+  const [agentPickerOpen, setAgentPickerOpen] = React.useState(false);
+  const [chatAgents, setChatAgents] = React.useState<{ key: string; name: string }[]>([]);
+  React.useEffect(() => {
+    api
+      .agents()
+      .then((list) =>
+        setChatAgents(list.filter((a) => a.role === "assistant").map((a) => ({ key: a.key, name: a.name }))),
+      )
+      .catch(() => {});
+  }, []);
 
   // 版本对比
   const [cmpLeft, setCmpLeft] = React.useState("");
@@ -220,9 +323,11 @@ export default function ReversePage() {
       try {
         const d = await api.reverseArtifact(id);
         setDetail(d);
-        // 找这个产物已有的会话（同一产物只留一条线程）；没有就留空，等首次发言再建。
-        const bound = conversations.find((c) => c.artifact_id === id && c.agent_key === "reverse");
-        setActiveConvId(bound ? bound.id : null);
+        // 切到这个产物最后用过的那条会话；没有就留空（首次发言时再建）。
+        // 一个产物可以有多条会话（不同智能体各一条），tab 条会全列出来。
+        const mine = conversations.filter((c) => c.artifact_id === id).sort((a, b) => b.id - a.id);
+        setActiveConvId(mine[0] ? mine[0].id : null);
+        setPendingAgent(null);
       } catch (e) {
         toast.error("读取产物失败：" + (e as Error).message);
       }
@@ -258,12 +363,12 @@ export default function ReversePage() {
   // 首次发言后会话才存在，补进列表并选中它。
   function onConversationReady(id: number) {
     setActiveConvId(id);
+    setPendingAgent(null); // 新会话已落库，不再是"待创建"态
     void api
       .conversations()
       .then(setConversations)
       .catch(() => {});
   }
-
 
   async function register(path: string, name: string, note: string) {
     setBusy(true);
@@ -334,18 +439,45 @@ export default function ReversePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-start gap-3">
+      {/* shrink-0：外层已经是固定高度，标题行不该被三栏挤压缩短。 */}
+      <div className="flex shrink-0 flex-wrap items-start gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold">逆向分析</h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            选一个交付产物，用自然语言说你想知道什么——智能体自己调 REA 工具去查，右侧实时显示它拿到了什么。
-          </p>
+          {/* 三步引导。选中产物后就收成一句话——一直挂着的说明会变成噪音，
+              而这个页面原来的问题正是"不知道从哪下手"。 */}
+          {detail ? (
+            <p className="text-muted-foreground mt-1 text-sm">
+              正在看「{detail.name}」。对话区有一键任务，右侧面板跟着智能体的调用实时更新。
+            </p>
+          ) : (
+            <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+              {artifacts.length === 0 ? (
+                <>
+                  <span className="text-foreground font-medium">① 先登记一个产物</span>
+                  <span className="opacity-50">→</span>
+                  <span>② 提问</span>
+                  <span className="opacity-50">→</span>
+                  <span>③ 右侧看结果</span>
+                  <span className="text-xs opacity-80">（点右上角「登记产物」选一个文件）</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-foreground font-medium">① 在左栏点一个产物</span>
+                  <span className="opacity-50">→</span>
+                  <span>② 用「一键任务」或自己提问</span>
+                  <span className="opacity-50">→</span>
+                  <span>③ 右侧面板看它查到了什么</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button variant="outline" onClick={() => setPanelOpen((o) => !o)} title="实时面板">
             {panelOpen ? <ChevronRightIcon /> : <ChevronLeftIcon />}
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
+          <FindingDialog detail={detail} />
           <Button onClick={() => setBrowserOpen(true)} disabled={busy}>
             <FolderOpenIcon className={busy ? "animate-pulse" : ""} />
             {busy ? "分析中…" : "登记产物"}
@@ -353,305 +485,383 @@ export default function ReversePage() {
         </div>
       </div>
 
-      <div
-        className={`grid min-h-0 flex-1 gap-3 ${
-          panelOpen ? "lg:grid-cols-[17rem_minmax(0,1fr)_26rem]" : "lg:grid-cols-[17rem_minmax(0,1fr)]"
-        }`}
-      >
-        {/* ── 左：产物列表 + 概览 + 版本对比 ── */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">已登记（{artifacts.length}）</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-2">
-              {artifacts.length === 0 ? (
-                <p className="text-muted-foreground text-sm">
-                  还没有产物。点右上角「登记产物」选一个文件，根目录可以在选择器里改。
-                </p>
-              ) : (
-                artifacts.map((a) => (
-                  <div
-                    key={a.id}
-                    className={`hover:bg-accent flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 ${
-                      detail?.id === a.id ? "border-primary" : ""
-                    }`}
-                    onClick={() => void select(a.id)}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{a.name}</div>
-                      {/* 格式放在第二行：竖排窄栏里徽章和删除键挤同一行会把按钮顶出卡片边界。 */}
-                      <div className="text-muted-foreground flex min-w-0 items-center gap-1.5 pt-0.5 text-xs">
-                        <span className="truncate font-mono">
-                          {a.sha256.slice(0, 12)}… · {fmtSize(a.size_bytes)}
-                        </span>
-                        {a.format && (
-                          <Badge variant="outline" className="shrink-0 text-[10px]">
-                            {a.architecture ? `${a.format}/${a.architecture}` : a.format}
-                          </Badge>
-                        )}
+      <ThreeColumns
+        isLg={isLg}
+        rightOpen={panelOpen}
+        onRightOpenChange={setPanelOpen}
+        left={
+          <>
+            {/* ── 左：产物列表 + 概览 + 版本对比 ── */}
+            <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">已登记的产物（{artifacts.length}）</CardTitle>
+                </CardHeader>
+                <CardContent className="grid gap-2">
+                  {artifacts.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                      还没有产物。点右上角「登记产物」选一个文件（根目录可以在选择器里改）。 登记 =
+                      把这个文件记进工作台并跑一遍指纹与结构分析，之后就能对它提问。
+                    </p>
+                  ) : (
+                    artifacts.map((a) => (
+                      <div
+                        key={a.id}
+                        className={`hover:bg-accent flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 ${
+                          detail?.id === a.id ? "border-primary" : ""
+                        }`}
+                        onClick={() => void select(a.id)}
+                      >
+                        <div className="min-w-0 flex-1">
+                          {/* 窄栏里长文件名必然要截断（Common.Build-2026… 这种），截断后
+                          悬停给全名，否则用户没法确认自己点的是哪个。 */}
+                          <div className="truncate text-sm font-medium" title={a.name}>
+                            {a.name}
+                          </div>
+                          {/* 第二行只留"多大 / 什么格式"——哈希对选产物没有帮助，完整值在「概览」里，
+                        放进窄栏只会把这一行撑爆、逼得格式徽章被裁掉。 */}
+                          <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 pt-0.5 text-xs">
+                            <span className="shrink-0">{fmtSize(a.size_bytes)}</span>
+                            {a.format && (
+                              <Badge variant="outline" className="max-w-full truncate text-[10px]">
+                                {a.architecture ? `${a.format}/${a.architecture}` : a.format}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="shrink-0"
+                              aria-label="移除"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Trash2Icon className="text-destructive" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>移除「{a.name}」？</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>取消</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => void remove(a)}>移除</AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
                       </div>
-                    </div>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="shrink-0"
-                          aria-label="移除"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Trash2Icon className="text-destructive" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>移除「{a.name}」？</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>取消</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => void remove(a)}>移除</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              {detail && (
+                <details open>
+                  <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">概览</summary>
+                  <div className="pt-2">
+                    <Overview detail={detail} />
                   </div>
-                ))
+                </details>
               )}
-            </CardContent>
-          </Card>
 
-          {detail && (
-            <details open>
-              <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                概览
-              </summary>
-              <div className="pt-2">
-                <Overview detail={detail} />
-              </div>
-            </details>
-          )}
-
-          <details>
-            <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-              版本对比（{artifacts.length}）
-            </summary>
-            <div className="grid gap-2 pt-2">
-              <p className="text-muted-foreground text-xs leading-relaxed">
-                比对两个产物的分节表——「同一软件两个版本之间哪变了」是逆向挖洞最常见的入口。
-              </p>
-              <div className="grid gap-1.5">
-                <Label htmlFor="cmp-left">左（旧）</Label>
-                <select
-                  id="cmp-left"
-                  value={cmpLeft}
-                  onChange={(e) => setCmpLeft(e.target.value)}
-                  className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
-                >
-                  <option value="">选择产物…</option>
-                  {artifacts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="cmp-right">右（新）</Label>
-                <select
-                  id="cmp-right"
-                  value={cmpRight}
-                  onChange={(e) => setCmpRight(e.target.value)}
-                  className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
-                >
-                  <option value="">选择产物…</option>
-                  {artifacts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button onClick={runCompare} disabled={cmpBusy || artifacts.length < 2} size="sm">
-                <GitCompareIcon className={cmpBusy ? "animate-pulse" : ""} />
-                {cmpBusy ? "对比中…" : "对比"}
-              </Button>
-              {artifacts.length < 2 && (
-                <p className="text-muted-foreground text-xs">至少需要两个已登记的产物。</p>
-              )}
-            </div>
-          </details>
-        </div>
-
-        {/* ── 中：对话（对比结果占用同一位置）── */}
-        <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
-          <CardHeader className="shrink-0 border-b py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="min-w-0 truncate text-sm">
-                {cmp ? "版本对比结果" : detail ? `与「${detail.name}」对话` : "对话式逆向"}
-              </CardTitle>
-              {detail && !cmp && (
-                <>
-                  {detail.format && (
-                    <Badge variant="outline" className="shrink-0 text-[10px]">
-                      {detail.architecture ? `${detail.format} / ${detail.architecture}` : detail.format}
-                    </Badge>
-                  )}
-                  <span className="text-muted-foreground shrink-0 text-xs">{fmtSize(detail.size_bytes)}</span>
-                  {activeConvId != null && (
-                    <span className="text-muted-foreground shrink-0 text-xs">会话 #{activeConvId}</span>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="ml-auto shrink-0"
-                    disabled={reprobeing}
-                    onClick={reprobe}
-                  >
-                    <RefreshCwIcon className={reprobeing ? "animate-spin" : ""} /> 重新探测
+              <details>
+                <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+                  版本对比：同一软件两个版本之间哪变了
+                </summary>
+                <div className="grid gap-2 pt-2">
+                  <p className="text-muted-foreground text-xs leading-relaxed">
+                    比对两个产物的分节表——「同一软件两个版本之间哪变了」是逆向挖洞最常见的入口。
+                  </p>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="cmp-left">左（旧）</Label>
+                    <select
+                      id="cmp-left"
+                      value={cmpLeft}
+                      onChange={(e) => setCmpLeft(e.target.value)}
+                      className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
+                    >
+                      <option value="">选择产物…</option>
+                      {artifacts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="cmp-right">右（新）</Label>
+                    <select
+                      id="cmp-right"
+                      value={cmpRight}
+                      onChange={(e) => setCmpRight(e.target.value)}
+                      className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
+                    >
+                      <option value="">选择产物…</option>
+                      {artifacts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <Button onClick={runCompare} disabled={cmpBusy || artifacts.length < 2} size="sm">
+                    <GitCompareIcon className={cmpBusy ? "animate-pulse" : ""} />
+                    {cmpBusy ? "对比中…" : "对比"}
                   </Button>
-                </>
-              )}
-              {cmp && (
-                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setCmp(null)}>
-                  返回对话
-                </Button>
-              )}
+                  {artifacts.length < 2 && <p className="text-muted-foreground text-xs">至少需要两个已登记的产物。</p>}
+                </div>
+              </details>
             </div>
-          </CardHeader>
-
-          {cmp ? (
-            <CardContent className="min-h-0 flex-1 overflow-auto py-3">
-              <div className="flex flex-col gap-4">
-                <div className="grid gap-1.5 text-sm">
-                  <div className="flex gap-2">
-                    <span className="text-muted-foreground w-20 shrink-0">摘要</span>
-                    <span>
-                      {cmp.same_digest
-                        ? "两份内容完全相同（同一摘要）"
-                        : `大小 ${cmp.size_delta >= 0 ? "增加" : "减少"} ${fmtSize(Math.abs(cmp.size_delta))}`}
-                    </span>
-                  </div>
-                  {[cmp.left, cmp.right].map((a, i) => (
-                    <div key={a.id} className="flex gap-2">
-                      <span className="text-muted-foreground w-20 shrink-0">
-                        {i === 0 ? "左（旧）" : "右（新）"}
-                      </span>
-                      <span className="min-w-0">
-                        {a.format ?? "未知格式"}
-                        {a.architecture ? ` / ${a.architecture}` : ""} · {fmtSize(a.size_bytes)} ·{" "}
-                        <code className="font-mono text-xs">{a.sha256.slice(0, 12)}…</code>
-                      </span>
-                    </div>
-                  ))}
-                  {cmp.format_mismatch && (
-                    <p className="text-destructive text-xs">
-                      两侧格式或架构不同——这不是「同一软件的两个版本」，下面的逐项差异仅供参考。
-                    </p>
+          </>
+        }
+        middle={
+          <>
+            {/* ── 中：对话（对比结果占用同一位置）── */}
+            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
+              <CardHeader className="shrink-0 border-b py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <CardTitle className="min-w-0 truncate text-sm">
+                    {cmp ? "版本对比结果" : detail ? `与「${detail.name}」对话` : "对话式逆向"}
+                  </CardTitle>
+                  {detail && !cmp && (
+                    <>
+                      {detail.format && (
+                        <Badge variant="outline" className="shrink-0 text-[10px]">
+                          {detail.architecture ? `${detail.format} / ${detail.architecture}` : detail.format}
+                        </Badge>
+                      )}
+                      <span className="text-muted-foreground shrink-0 text-xs">{fmtSize(detail.size_bytes)}</span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto shrink-0"
+                        disabled={reprobeing}
+                        onClick={reprobe}
+                      >
+                        <RefreshCwIcon className={reprobeing ? "animate-spin" : ""} /> 重新探测
+                      </Button>
+                    </>
                   )}
-                  {(cmp.left_error || cmp.right_error) && (
-                    <p className="text-muted-foreground text-xs">
-                      无法取得分节表：{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
-                    </p>
+                  {cmp && (
+                    <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setCmp(null)}>
+                      返回对话
+                    </Button>
                   )}
                 </div>
 
-                {cmp.sections && (
-                  <>
-                    <div>
-                      <p className="mb-1 text-sm font-medium">
-                        变化的节（{cmp.sections.changed.length}）· 未变 {cmp.sections.unchanged_count}
-                      </p>
-                      {cmp.sections.changed.length === 0 ? (
-                        <p className="text-muted-foreground text-sm">没有大小或地址变化的节。</p>
-                      ) : (
-                        <div className="flex flex-col divide-y rounded-md border px-3">
-                          {cmp.sections.changed.map((c, i) => (
-                            <div key={`${c.name}-${i}`} className="flex items-center gap-2 py-2 text-sm">
-                              <code className="font-mono">{c.name}</code>
-                              <span className="text-muted-foreground ml-auto text-xs">
-                                {fmtSize(c.left_size ?? 0)} → {fmtSize(c.right_size ?? 0)}
-                                {c.size_delta === 0 ? (
-                                  <span> （大小未变，地址变化）</span>
-                                ) : (
-                                  <span
-                                    className={
-                                      c.size_delta > 0
-                                        ? "text-emerald-600 dark:text-emerald-400"
-                                        : "text-destructive"
-                                    }
-                                  >
-                                    {" "}
-                                    ({c.size_delta > 0 ? "+" : "−"}
-                                    {fmtSize(Math.abs(c.size_delta))})
-                                  </span>
-                                )}
-                              </span>
-                            </div>
+                {/* 会话 tab：一个产物可以有多条会话（不同智能体各一条）。
+                长会话只载最近几页，更早的在对话区里点「加载更早」。 */}
+                {detail && !cmp && (
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {boundConvs.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveConvId(c.id);
+                          setPendingAgent(null);
+                        }}
+                        className={`flex max-w-[12rem] items-center gap-1 rounded-md border px-2 py-1 text-xs ${
+                          activeConvId === c.id && !pendingAgent
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-accent"
+                        }`}
+                        title={`${c.title || `会话 #${c.id}`}（${c.agent_key}）`}
+                      >
+                        {/* 显示会话标题而不是 "agent_key #id"：后者是给调试用的，小白看不懂
+                        「reverse #6」是什么。智能体名放进 title，悬停才看到。 */}
+                        <span className="truncate">{c.title || `会话 #${c.id}`}</span>
+                        {c.running && (
+                          <span
+                            className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                            title="正在运行"
+                          />
+                        )}
+                      </button>
+                    ))}
+                    {pendingAgent && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveConvId(null)}
+                        className="border-primary bg-primary/10 text-primary rounded-md border px-2 py-1 text-xs"
+                      >
+                        新会话（{pendingAgent}）· 未发送
+                      </button>
+                    )}
+                    <div className="relative">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => setAgentPickerOpen((o) => !o)}
+                        title="新建一条会话（选智能体）"
+                      >
+                        + 新会话
+                      </Button>
+                      {agentPickerOpen && (
+                        <div className="bg-popover absolute top-full left-0 z-20 mt-1 grid w-44 gap-0.5 rounded-md border p-1 shadow-md">
+                          {chatAgents.map((a) => (
+                            <button
+                              key={a.key}
+                              type="button"
+                              className="hover:bg-accent rounded px-2 py-1 text-left text-xs"
+                              onClick={() => {
+                                setPendingAgent(a.key);
+                                setActiveConvId(null);
+                                setAgentPickerOpen(false);
+                              }}
+                            >
+                              {a.name}
+                              <span className="text-muted-foreground ml-1 font-mono text-[10px]">{a.key}</span>
+                            </button>
                           ))}
                         </div>
                       )}
                     </div>
-
-                    <div>
-                      <p className="mb-1 text-sm font-medium">
-                        新增（{cmp.sections.added.length}）· 移除（{cmp.sections.removed.length}）
-                      </p>
-                      <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
-                        {cmp.sections.added.map((c, i) => (
-                          <div key={`a-${c.name}-${i}`} className="flex items-center gap-2">
-                            <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">
-                              新增
-                            </span>
-                            <code className="font-mono">{c.name}</code>
-                            <span className="text-muted-foreground ml-auto text-xs">
-                              {fmtSize(c.right_size ?? 0)}
-                            </span>
-                          </div>
-                        ))}
-                        {cmp.sections.removed.map((c, i) => (
-                          <div key={`r-${c.name}-${i}`} className="flex items-center gap-2">
-                            <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
-                            <code className="font-mono">{c.name}</code>
-                            <span className="text-muted-foreground ml-auto text-xs">
-                              {fmtSize(c.left_size ?? 0)}
-                            </span>
-                          </div>
-                        ))}
-                        {cmp.sections.added.length === 0 && cmp.sections.removed.length === 0 && (
-                          <p className="text-muted-foreground text-sm">没有新增或移除的节。</p>
-                        )}
-                      </div>
-                    </div>
-                  </>
+                  </div>
                 )}
-              </div>
-            </CardContent>
-          ) : (
-            <ChatLane
-              conversationId={activeConvId}
-              artifactId={detail?.id ?? null}
-              artifactName={detail?.name}
-              onConversationReady={onConversationReady}
-              onProgress={() => setTick((t) => t + 1)}
-            />
-          )}
-        </Card>
+              </CardHeader>
 
-        {/* ── 右：实时面板 ── */}
-        {panelOpen && (
-          <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
-            <CardHeader className="shrink-0 border-b py-2.5">
-              <CardTitle className="text-sm">实时面板</CardTitle>
-            </CardHeader>
-            <CardContent className="min-h-0 flex-1 overflow-auto py-3">
-              <LivePanel conversationId={activeConvId} detail={detail} tick={tick} />
-            </CardContent>
-          </Card>
-        )}
-      </div>
+              {cmp ? (
+                <CardContent className="min-h-0 flex-1 overflow-auto py-3">
+                  <div className="flex flex-col gap-4">
+                    <div className="grid gap-1.5 text-sm">
+                      <div className="flex gap-2">
+                        <span className="text-muted-foreground w-20 shrink-0">摘要</span>
+                        <span>
+                          {cmp.same_digest
+                            ? "两份内容完全相同（同一摘要）"
+                            : `大小 ${cmp.size_delta >= 0 ? "增加" : "减少"} ${fmtSize(Math.abs(cmp.size_delta))}`}
+                        </span>
+                      </div>
+                      {[cmp.left, cmp.right].map((a, i) => (
+                        <div key={a.id} className="flex gap-2">
+                          <span className="text-muted-foreground w-20 shrink-0">
+                            {i === 0 ? "左（旧）" : "右（新）"}
+                          </span>
+                          <span className="min-w-0">
+                            {a.format ?? "未知格式"}
+                            {a.architecture ? ` / ${a.architecture}` : ""} · {fmtSize(a.size_bytes)} ·{" "}
+                            <code className="font-mono text-xs">{a.sha256.slice(0, 12)}…</code>
+                          </span>
+                        </div>
+                      ))}
+                      {cmp.format_mismatch && (
+                        <p className="text-destructive text-xs">
+                          两侧格式或架构不同——这不是「同一软件的两个版本」，下面的逐项差异仅供参考。
+                        </p>
+                      )}
+                      {(cmp.left_error || cmp.right_error) && (
+                        <p className="text-muted-foreground text-xs">
+                          无法取得分节表：{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
+                        </p>
+                      )}
+                    </div>
+
+                    {cmp.sections && (
+                      <>
+                        <div>
+                          <p className="mb-1 text-sm font-medium">
+                            变化的节（{cmp.sections.changed.length}）· 未变 {cmp.sections.unchanged_count}
+                          </p>
+                          {cmp.sections.changed.length === 0 ? (
+                            <p className="text-muted-foreground text-sm">没有大小或地址变化的节。</p>
+                          ) : (
+                            <div className="flex flex-col divide-y rounded-md border px-3">
+                              {cmp.sections.changed.map((c, i) => (
+                                <div key={`${c.name}-${i}`} className="flex items-center gap-2 py-2 text-sm">
+                                  <code className="font-mono">{c.name}</code>
+                                  <span className="text-muted-foreground ml-auto text-xs">
+                                    {fmtSize(c.left_size ?? 0)} → {fmtSize(c.right_size ?? 0)}
+                                    {c.size_delta === 0 ? (
+                                      <span> （大小未变，地址变化）</span>
+                                    ) : (
+                                      <span
+                                        className={
+                                          c.size_delta > 0
+                                            ? "text-emerald-600 dark:text-emerald-400"
+                                            : "text-destructive"
+                                        }
+                                      >
+                                        {" "}
+                                        ({c.size_delta > 0 ? "+" : "−"}
+                                        {fmtSize(Math.abs(c.size_delta))})
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div>
+                          <p className="mb-1 text-sm font-medium">
+                            新增（{cmp.sections.added.length}）· 移除（{cmp.sections.removed.length}）
+                          </p>
+                          <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
+                            {cmp.sections.added.map((c, i) => (
+                              <div key={`a-${c.name}-${i}`} className="flex items-center gap-2">
+                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">
+                                  新增
+                                </span>
+                                <code className="font-mono">{c.name}</code>
+                                <span className="text-muted-foreground ml-auto text-xs">
+                                  {fmtSize(c.right_size ?? 0)}
+                                </span>
+                              </div>
+                            ))}
+                            {cmp.sections.removed.map((c, i) => (
+                              <div key={`r-${c.name}-${i}`} className="flex items-center gap-2">
+                                <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
+                                <code className="font-mono">{c.name}</code>
+                                <span className="text-muted-foreground ml-auto text-xs">
+                                  {fmtSize(c.left_size ?? 0)}
+                                </span>
+                              </div>
+                            ))}
+                            {cmp.sections.added.length === 0 && cmp.sections.removed.length === 0 && (
+                              <p className="text-muted-foreground text-sm">没有新增或移除的节。</p>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </CardContent>
+              ) : (
+                <ChatLane
+                  conversationId={activeConvId}
+                  artifactId={detail?.id ?? null}
+                  artifactName={detail?.name}
+                  agentKey={pendingAgent ?? undefined}
+                  suggestions={suggestionsFor(detail)}
+                  onConversationReady={onConversationReady}
+                  onProgress={() => setTick((t) => t + 1)}
+                />
+              )}
+            </Card>
+          </>
+        }
+        right={
+          <>
+            {/* ── 右：实时面板 ── */}
+            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
+              <CardHeader className="shrink-0 border-b py-2.5">
+                <CardTitle className="text-sm">实时面板</CardTitle>
+              </CardHeader>
+              <CardContent className="min-h-0 flex-1 overflow-auto py-3">
+                <LivePanel conversationId={activeConvId} detail={detail} tick={tick} />
+              </CardContent>
+            </Card>
+          </>
+        }
+      />
 
       <DirBrowserDialog
         open={browserOpen}

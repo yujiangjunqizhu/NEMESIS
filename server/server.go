@@ -19,6 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Autumn-27/norma/llm"
+	actool "github.com/Autumn-27/norma/tool"
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/intercept"
@@ -26,9 +29,6 @@ import (
 	"github.com/yujiangjunqizhu/nemesis/llmrec"
 	"github.com/yujiangjunqizhu/nemesis/report"
 	"github.com/yujiangjunqizhu/nemesis/traffic"
-	"github.com/Autumn-27/norma/llm"
-	actool "github.com/Autumn-27/norma/tool"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 // BuildVersion is the backend application version, injected from cmd/nemesis at
@@ -226,7 +226,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			return a.TaskTimeoutWrapupMaxTurns, true
 		}
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools) // 可见 skills/MCP + 流量/编排 host 工具装配进 agent 工具集
-		domainReg := buildDomainReg(m.Assets())
+		domainReg := buildDomainReg(m.Assets(), m.PG())
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
@@ -480,6 +480,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	s.chatAgent = agent.NewChatAgent(prov, cfg.Model, s.m.dir, tx, win) // chat page runner
 	s.chatAgent.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	s.chatAgent.SetWebSearch(s.m.WebSearchOpts())
+	s.chatAgent.SetRetry(cfg.Retry) // 对话路径原先没有提交前流重试，穿配置过来
 	s.chatAgent.SetGuard(s.chatGuard())
 	s.chatAgent.SetNonStreaming(nonStreamingResolver(cfg))
 	s.chatAgent.SetMaxTokens(maxTokensResolver(cfg))
@@ -621,6 +622,7 @@ func (s *Server) chatAgentForProfile(id int64) *agent.ChatAgent {
 	ca := agent.NewChatAgent(s.poolForBinding(id, prov, cfg), cfg.Model, s.m.dir, tx, cfg.CompactionWindow())
 	ca.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	ca.SetWebSearch(s.m.WebSearchOpts())
+	ca.SetRetry(cfg.Retry)
 	ca.SetGuard(s.chatGuard())
 	ca.SetNonStreaming(nonStreamingResolver(cfg))
 	ca.SetMaxTokens(maxTokensResolver(cfg))
@@ -895,6 +897,8 @@ func (s *Server) Handler() http.Handler {
 	// 需要审批（见下）。
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/memory", s.reverseReadMemory)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/finding", s.reverseReportFinding)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
 	mux.HandleFunc("DELETE /api/reverse/artifacts/{id}", s.reverseDeleteArtifact)
 	mux.HandleFunc("GET /api/reverse/compare", s.reverseCompareArtifacts)
@@ -961,6 +965,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/judge", s.interceptGetJudgeConfig)
 	mux.HandleFunc("PUT /api/intercept/judge", s.interceptSetJudgeConfig)
 	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // 兜底审批累计 token 用量
+	mux.HandleFunc("GET /api/intercept/full-authorize", s.interceptGetFullAuthorize)
+	mux.HandleFunc("PUT /api/intercept/full-authorize", s.interceptSetFullAuthorize)
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the

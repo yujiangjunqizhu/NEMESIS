@@ -1002,7 +1002,7 @@ func (t *Traffic) Hosts() ([]HostCount, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []HostCount
+	out := []HostCount{}
 	for rows.Next() {
 		var h HostCount
 		var last int64

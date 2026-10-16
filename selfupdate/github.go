@@ -6,13 +6,22 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
 
 // Repo 是发布源。写死而不是做成配置项：更新源可配等于给任何能改配置的人一条
 // 远程代码执行通道，对一个渗透测试平台来说这个口子开不得。
-const Repo = "Autumn-27/nemesis"
+//
+// 值必须是本项目自己的仓库：上游 ARTEX 仓库已不可访问，指向别处的仓库会让
+// "检查更新"永远 404（实测踩过：这里曾写着 Autumn-27/nemesis）。
+const Repo = "yujiangjunqizhu/NEMESIS"
+
+// githubToken 是可选的认证令牌。未认证的 GitHub API 每 IP 每小时 60 次，共用出口
+// IP 时极易限流；令牌把额度提到 5000/小时。它是**部署期环境变量**而非运行时配置，
+// 与上面"更新源不可配"的安全论证不冲突：能设环境变量的人本来就能换二进制。
+func githubToken() string { return strings.TrimSpace(os.Getenv("GITHUB_TOKEN")) }
 
 // latestURL 是 GitHub 的"最新正式版"接口。它会自动跳过 prerelease 和 draft。
 const latestURL = "https://api.github.com/repos/" + Repo + "/releases/latest"
@@ -95,6 +104,9 @@ func FetchLatest(ctx context.Context, c *http.Client) (*Release, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "nemesis-selfupdate")
+	if t := githubToken(); t != "" {
+		req.Header.Set("Authorization", "Bearer "+t)
+	}
 
 	resp, err := c.Do(req)
 	if err != nil {

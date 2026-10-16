@@ -49,6 +49,12 @@ function truncate(s: string, maxLen: number): string {
 const PAGE_SIZES = [25, 50, 100];
 const CMD_MAX_LEN = 80;
 
+// 列表行的唯一键。task 与 chat 两张来源表的 id 各自自增，同一个数字会同时出现在两边，
+// 光用 id 比较会让"选中"匹配到两条不同的记录。
+function cmdKey(c: CommandRecord | null | undefined) {
+  return c ? `${c.source}-${c.id}` : "";
+}
+
 export default function CommandsPage() {
   const [page, setPage] = React.useState(0);
   const [size, setSize] = React.useState(50);
@@ -206,7 +212,7 @@ export default function CommandsPage() {
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
                   <TableHead className="w-[130px]">时间</TableHead>
-                  <TableHead className="w-[60px]">任务</TableHead>
+                  <TableHead className="w-[180px]">来源</TableHead>
                   <TableHead className="w-[90px]">Worker</TableHead>
                   <TableHead className="w-[110px]">工具</TableHead>
                   <TableHead>输入</TableHead>
@@ -229,14 +235,23 @@ export default function CommandsPage() {
                 ) : (
                   commands.map((cmd) => (
                     <TableRow
-                      key={cmd.id}
-                      className={cn("cursor-pointer", selected?.id === cmd.id && "bg-accent hover:bg-accent")}
+                      // 两张来源表的 id 各自自增、会撞号，必须带上 source 才是唯一键。
+                      key={`${cmd.source}-${cmd.id}`}
+                      className={cn("cursor-pointer", cmdKey(selected) === cmdKey(cmd) && "bg-accent hover:bg-accent")}
                       onClick={() => setSelected(cmd)}
                     >
                       <TableCell className="text-xs text-muted-foreground tabular-nums">
                         {fmtTime(cmd.created_at)}
                       </TableCell>
-                      <TableCell className="text-xs font-mono text-muted-foreground">#{cmd.exploration_id}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {cmd.source === "chat" ? (
+                          <span className="truncate" title={`对话：${cmd.conv_title || "未命名"}`}>
+                            对话 · {cmd.conv_title || "未命名"}
+                          </span>
+                        ) : (
+                          <span className="font-mono">任务 #{cmd.exploration_id}</span>
+                        )}
+                      </TableCell>
                       <TableCell>
                         <Badge variant="outline" className="text-xs font-mono">
                           {cmd.worker || "-"}
@@ -340,8 +355,8 @@ export default function CommandsPage() {
                 <SheetTitle className="pr-8">工具执行详情</SheetTitle>
                 <SheetDescription>{fmtTime(selected.created_at)}</SheetDescription>
                 <div className="flex flex-wrap items-center gap-2 pt-2">
-                  <Badge variant="outline" className="text-xs font-mono">
-                    #{selected.exploration_id}
+                  <Badge variant="outline" className="text-xs">
+                    {selected.source === "chat" ? `对话 · ${selected.conv_title || "未命名"}` : `任务 #${selected.exploration_id}`}
                   </Badge>
                   <Badge variant="outline" className="text-xs font-mono">
                     {selected.worker || "-"}

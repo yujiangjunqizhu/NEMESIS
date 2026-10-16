@@ -6,14 +6,14 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/db"
-	"github.com/yujiangjunqizhu/nemesis/guard"
-	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/guard"
+	"github.com/yujiangjunqizhu/nemesis/intercept"
 )
 
 // ChatAgent is the generic, task-independent conversational runner behind the chat
@@ -31,6 +31,7 @@ type ChatAgent struct {
 	proxyAddr      string
 	proxyCACert    string
 	webSearch      WebSearchOpts
+	retry          RetryConfig  // 提交前流重试参数（零值 = 内置默认）
 	guard          *guard.Guard // optional; nil disables intercept hooks for chat
 	nonStreamingFn func() bool  // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn   func() bool  // resolver: use experimental noa compaction? (nil = off)
@@ -73,6 +74,14 @@ func (c *ChatAgent) SetWebSearch(o WebSearchOpts) { c.webSearch = o }
 // SetGuard attaches a guard (with user-configured intercept rules) to this chat
 // agent. Must be called before Chat; safe to call multiple times.
 func (c *ChatAgent) SetGuard(g *guard.Guard) { c.guard = g }
+
+// SetRetry 设置对话这条路径的「提交前流重试」参数。零值 = 用内置默认。
+//
+// 这条路径原先**完全没有**这层重试：SDK 只在建连阶段重试，流一旦开始中途断流就直接
+// 冒泡成错误。实测代价很大——一次 `Messages stream ended before message_stop:
+// unexpected EOF` 打死了一轮跑了 82 步的对话，产出全丢。任务路径早就有这层，对话没有，
+// 所以现在补上，且两条路径共用 agent 侧同一份判定。
+func (c *ChatAgent) SetRetry(r RetryConfig) { c.retry = r }
 
 // chatWorkDirSpec returns a working-directory notice appended to every chat
 // agent's system prompt. Mirrors artifactSpec but without pentest-specific
@@ -125,7 +134,8 @@ func (c *ChatAgent) Chat(ctx context.Context, agentKey, sessionID, message strin
 
 	system, boundary := deferredSystem(chatSystem(agentKey, c.workDir, sessionWorkDir), def)
 	opts := agentcore.Options{
-		Provider:        c.prov,
+		// 包一层提交前重试：断流/过载/流内 429 在还没交付任何输出时可直接重放。
+		Provider:        ForRetryConfig(c.prov, c.retry, "chat "+sessionID),
 		SystemPrompt:    system,
 		DynamicBoundary: boundary,
 		Tools:           tools,

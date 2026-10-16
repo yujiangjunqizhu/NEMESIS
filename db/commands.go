@@ -6,8 +6,12 @@ import (
 	"time"
 )
 
-// CommandRecord is a paired tool_use + tool_result from the activity table
-// (any tool, not just Bash). Command holds the raw tool input (JSON).
+// CommandRecord is a paired tool_use + tool_result. Command holds the raw tool
+// input (JSON).
+//
+// 两个来源合并：ARTEX 探索任务写 activity，逆向工作台的对话写 conversation_activities。
+// 用户在"工具执行"里想回答的是"这台机器上到底跑了什么"，所以两张表都要出——只查
+// activity 的话，对话里几百次 Bash 一条都看不到（实测踩过）。
 type CommandRecord struct {
 	ID        int64     `json:"id"`
 	ExpID     int64     `json:"exploration_id"`
@@ -17,28 +21,62 @@ type CommandRecord struct {
 	Output    string    `json:"output"`
 	IsError   bool      `json:"is_error"`
 	CreatedAt time.Time `json:"created_at"`
+	// Source 区分来源（"task" / "chat"）。两张表的 id 各自自增、会撞号，前端必须
+	// 拿 source+id 当键，光用 id 会让列表里出现重复的 React key。
+	Source string `json:"source"`
+	// ConvTitle 只在 source="chat" 时有值：对话没有 exploration_id，"任务"那一列
+	// 用会话标题代替，否则整列都是 #0 没法看。
+	ConvTitle string `json:"conv_title,omitempty"`
 }
 
-// commandFilter builds the WHERE clause shared by the tool-execution list and
-// its per-tool tally, so the summary always describes exactly the rows the table
-// pages through. Returns the clause, its args, and the next placeholder index.
-func commandFilter(expID *int64, q string) (string, []any, int) {
-	where := `WHERE u.kind = 'tool_use'`
-	args := []any{}
-	argN := 1
+// commandFilters builds the WHERE clauses for both sources, sharing one arg list so
+// placeholder numbering stays consistent across the UNION.
+//
+// 按下 exploration 过滤时对话整支被排除（`AND FALSE`）：对话没有 exploration_id，
+// 硬塞一个值进去会让筛选结果变得没法解释——"筛任务 3"却出现对话里的调用，比空着更糟。
+func commandFilters(expID *int64, q string) (taskWhere, chatWhere string, args []any, argN int) {
+	taskWhere = `WHERE u.kind = 'tool_use'`
+	chatWhere = `WHERE u.kind = 'tool_use'`
+	args = []any{}
+	argN = 1
 
 	if expID != nil {
-		where += fmt.Sprintf(` AND u.exploration_id = $%d`, argN)
+		taskWhere += fmt.Sprintf(` AND u.exploration_id = $%d`, argN)
 		args = append(args, *expID)
 		argN++
+		chatWhere += ` AND FALSE`
 	}
 	if q != "" {
-		where += fmt.Sprintf(` AND (u.tool ILIKE $%d OR u.detail ILIKE $%d)`, argN, argN)
+		taskWhere += fmt.Sprintf(` AND (u.tool ILIKE $%d OR u.detail ILIKE $%d)`, argN, argN)
+		chatWhere += fmt.Sprintf(` AND (u.tool ILIKE $%d OR u.detail ILIKE $%d)`, argN, argN)
 		args = append(args, "%"+q+"%")
 		argN++
 	}
-	return where, args, argN
+	return taskWhere, chatWhere, args, argN
 }
+
+// commandUnion renders the two sources as one row set with identical columns.
+//
+// 每列都必须显式取别名：它被当成派生表用，没别名的列在 PG 里会叫 "coalesce"，
+// 外层 t.tool / t.exp_id 直接报 column does not exist。
+const commandUnion = `
+SELECT u.id AS id, COALESCE(u.exploration_id,0) AS exp_id, COALESCE(u.worker,'') AS worker,
+       COALESCE(u.tool,'') AS tool, COALESCE(u.detail,'') AS command,
+       COALESCE(r.detail,'') AS output, COALESCE(r.is_error,false) AS is_error,
+       u.created_at AS created_at, 'task' AS source, '' AS conv_title
+FROM activity u
+LEFT JOIN activity r ON r.tool_use_id = u.tool_use_id AND r.kind = 'tool_result'
+%s
+UNION ALL
+SELECT u.id AS id, 0 AS exp_id, COALESCE(u.worker,'') AS worker,
+       COALESCE(u.tool,'') AS tool, COALESCE(u.detail,'') AS command,
+       COALESCE(r.detail,'') AS output, COALESCE(r.is_error,false) AS is_error,
+       u.created_at AS created_at, 'chat' AS source, COALESCE(c.title,'') AS conv_title
+FROM conversation_activities u
+LEFT JOIN conversation_activities r
+       ON r.tool_use_id = u.tool_use_id AND r.kind = 'tool_result' AND r.conversation_id = u.conversation_id
+LEFT JOIN conversations c ON c.id = u.conversation_id
+%s`
 
 // ToolStat is one tool's execution tally for the usage summary.
 type ToolStat struct {
@@ -51,14 +89,12 @@ type ToolStat struct {
 // ListCommands takes. Unpaginated on purpose: the tally describes the whole
 // filtered set, not the page currently on screen.
 func (d *DB) ToolStats(expID *int64, q string) ([]ToolStat, error) {
-	where, args, _ := commandFilter(expID, q)
+	taskWhere, chatWhere, args, _ := commandFilters(expID, q)
 
 	rows, err := d.Query(`
-SELECT COALESCE(NULLIF(u.tool,''),'-') AS tool, COUNT(*) AS total,
-       COUNT(*) FILTER (WHERE COALESCE(r.is_error,false)) AS errors
-FROM activity u
-LEFT JOIN activity r ON r.tool_use_id = u.tool_use_id AND r.kind = 'tool_result'
-`+where+`
+SELECT COALESCE(NULLIF(tool,''),'-') AS tool, COUNT(*) AS total,
+       COUNT(*) FILTER (WHERE is_error) AS errors
+FROM (`+fmt.Sprintf(commandUnion, taskWhere, chatWhere)+`) x
 GROUP BY 1
 ORDER BY total DESC, tool ASC`, args...)
 	if err != nil {
@@ -77,9 +113,10 @@ ORDER BY total DESC, tool ASC`, args...)
 	return out, rows.Err()
 }
 
-// ListCommands returns tool executions (tool_use + paired tool_result) across all
-// explorations, with optional filtering and pagination. Covers every tool, not
-// just Bash; q matches the tool name or its input.
+// ListCommands returns tool executions (tool_use + paired tool_result) from BOTH
+// sources — ARTEX exploration tasks and reverse-workbench conversations — with
+// optional filtering and pagination. Covers every tool, not just Bash; q matches
+// the tool name or its input.
 func (d *DB) ListCommands(expID *int64, q string, page, size int) ([]CommandRecord, int, error) {
 	if size <= 0 {
 		size = 50
@@ -89,23 +126,23 @@ func (d *DB) ListCommands(expID *int64, q string, page, size int) ([]CommandReco
 	}
 	offset := page * size
 
-	where, args, argN := commandFilter(expID, q)
+	taskWhere, chatWhere, args, argN := commandFilters(expID, q)
 
-	// count
-	var total int
-	countQ := `SELECT COUNT(*) FROM activity u ` + where
-	if err := d.QueryRow(countQ, args...).Scan(&total); err != nil {
+	// count 分两支各数一次再相加：UNION 之后再 COUNT 会被 tool_result 的 LEFT JOIN
+	// 放大（一条 tool_use 配到多条 result 就重复计数），而"这次筛选一共几条"必须准。
+	var taskN, chatN int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM activity u `+taskWhere, args...).Scan(&taskN); err != nil {
 		return nil, 0, err
 	}
+	if err := d.QueryRow(`SELECT COUNT(*) FROM conversation_activities u `+chatWhere, args...).Scan(&chatN); err != nil {
+		return nil, 0, err
+	}
+	total := taskN + chatN
 
-	// data query: join tool_use with its tool_result
-	dataQ := `
-SELECT u.id, u.exploration_id, COALESCE(u.worker,''), COALESCE(u.tool,''), COALESCE(u.detail,''),
-       COALESCE(r.detail,''), COALESCE(r.is_error, false), u.created_at
-FROM activity u
-LEFT JOIN activity r ON r.tool_use_id = u.tool_use_id AND r.kind = 'tool_result'
-` + where + `
-ORDER BY u.id DESC
+	dataQ := `SELECT t.id, t.exp_id, t.worker, t.tool, t.command, t.output, t.is_error,
+       t.created_at, t.source, t.conv_title
+FROM (` + fmt.Sprintf(commandUnion, taskWhere, chatWhere) + `) t
+ORDER BY t.created_at DESC, t.id DESC
 LIMIT $` + fmt.Sprintf("%d", argN) + ` OFFSET $` + fmt.Sprintf("%d", argN+1)
 
 	args = append(args, size, offset)
@@ -118,7 +155,8 @@ LIMIT $` + fmt.Sprintf("%d", argN) + ` OFFSET $` + fmt.Sprintf("%d", argN+1)
 	out := []CommandRecord{}
 	for rows.Next() {
 		var c CommandRecord
-		if err := rows.Scan(&c.ID, &c.ExpID, &c.Worker, &c.Tool, &c.Command, &c.Output, &c.IsError, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.ExpID, &c.Worker, &c.Tool, &c.Command, &c.Output,
+			&c.IsError, &c.CreatedAt, &c.Source, &c.ConvTitle); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, c)
@@ -303,7 +341,7 @@ WHERE COALESCE(task_id,'') <> '' GROUP BY task_id ORDER BY MAX(id) DESC`)
 		return nil, err
 	}
 	defer rows.Close()
-	var out []LLMTask
+	out := []LLMTask{}
 	for rows.Next() {
 		var t LLMTask
 		if err := rows.Scan(&t.TaskID, &t.Count); err != nil {

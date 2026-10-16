@@ -1,0 +1,218 @@
+"use client";
+
+import * as React from "react";
+
+import { Loader2Icon, MemoryStickIcon } from "lucide-react";
+import { toast } from "sonner";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import type { MemoryReadReply } from "@/lib/types";
+
+// 内存视图：按地址读原始字节，以标准 hex dump 呈现（偏移 / 十六进制 / ASCII）。
+//
+// 读的是**分析引擎已初始化的内存镜像**（含 loader 重定位后的值），不是进程运行时的
+// 栈和堆——后者要 Linux 的 /proc 回读，macOS 上拿不到。这个区别必须写在界面上：
+// 用户看到"内存"两个字很容易以为是在看断点处的栈。
+
+const ROW = 16;
+
+// 上次读的地址与长度记在本地。这不是可有可无的便利：同一个地址反复看（段头、入口点、
+// 字符串表）是这个页签的主要用法，每次刷新都手打一遍十六进制地址很折磨人。
+const LS_ADDR = "reverse.mem.address";
+const LS_LEN = "reverse.mem.length";
+
+function readLS(key: string, fallback: string) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    return window.localStorage.getItem(key) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLS(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式下写不了，忽略即可 */
+  }
+}
+
+// 导出给「调试」页签的转储窗格复用：它要的也是"偏移 / 十六进制 / ASCII"三列，
+// 只是把翻页粒度从"手填长度"换成固定 256 字节的窗口。与其在那份里再抄一遍解析
+// 与转义，不如让两处共用同一套——字节渲染的边界（奇数字节、非法字符）出过一次
+// 岔子就够多了。
+export function toRows(hex: string, base: string) {
+  const clean = hex.replace(/[^0-9a-fA-F]/g, "");
+  const bytes: string[] = [];
+  for (let i = 0; i + 1 < clean.length; i += 2) bytes.push(clean.slice(i, i + 2));
+  let start: bigint | null = null;
+  try {
+    start = BigInt(base);
+  } catch {
+    start = null;
+  }
+  const rows: { addr: string; bytes: string[] }[] = [];
+  for (let i = 0; i < bytes.length; i += ROW) {
+    const offset = i;
+    rows.push({
+      addr: start === null ? `+${offset.toString(16)}` : `0x${(start + BigInt(offset)).toString(16)}`,
+      bytes: bytes.slice(i, i + ROW),
+    });
+  }
+  return rows;
+}
+
+export function toAscii(bytes: string[]) {
+  return bytes
+    .map((b) => {
+      const c = parseInt(b, 16);
+      return c >= 0x20 && c <= 0x7e ? String.fromCharCode(c) : ".";
+    })
+    .join("");
+}
+
+// 各格式的默认加载基址。PE 与 Mach-O 的首选地址不同，给错会让用户第一次点下去就
+// 读到未映射（然后以为功能坏了）。
+function defaultAddress(format?: string | null) {
+  const f = (format ?? "").toLowerCase();
+  if (f.startsWith("mach-o")) return "0x100000000";
+  if (f === "pe") return "0x140000000";
+  return "0x0";
+}
+
+export function MemoryPanel({ artifactId, format }: { artifactId: number; format?: string | null }) {
+  // 按产物分别记：同一个工作台里通常同时开着 Mach-O 和 PE，共用一个键会互相覆盖。
+  const addrKey = `${LS_ADDR}.${artifactId}`;
+  const lenKey = `${LS_LEN}.${artifactId}`;
+  const [address, setAddress] = React.useState(() => readLS(addrKey, defaultAddress(format)));
+  const [length, setLength] = React.useState(() => readLS(lenKey, "256"));
+  const [busy, setBusy] = React.useState(false);
+  const [reply, setReply] = React.useState<MemoryReadReply | null>(null);
+
+  async function read() {
+    const addr = address.trim();
+    if (!addr) {
+      toast.error("填一个十六进制地址，例如 0x100000000");
+      return;
+    }
+    const n = Number(length);
+    setBusy(true);
+    setReply(null);
+    writeLS(addrKey, addr);
+    writeLS(lenKey, String(Number.isFinite(n) ? n : 256));
+    try {
+      setReply(await api.reverseReadMemory(artifactId, addr, Number.isFinite(n) ? n : 256));
+    } catch (e) {
+      toast.error("读取失败：" + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rows = reply?.bytes_hex ? toRows(reply.bytes_hex, reply.address) : [];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-muted-foreground text-xs leading-relaxed">
+        按地址看这个文件被加载后的原始字节（十六进制 + ASCII）。读的是分析引擎里的
+        <strong>已初始化内存镜像</strong>，含 loader 重定位后的值——不是进程跑起来之后的 栈与堆。运行时内存要 Linux 的{" "}
+        <code className="font-mono">/proc</code> 回读，macOS 上拿不到；断点处的寄存器与调用栈在「运行」页签。
+      </p>
+
+      <FieldGroup className="flex-row flex-wrap items-end gap-2">
+        <Field className="w-52">
+          <FieldLabel htmlFor="mem-addr">地址（十六进制）</FieldLabel>
+          <Input
+            id="mem-addr"
+            className="font-mono text-xs"
+            value={address}
+            placeholder="0x100000000"
+            onChange={(e) => setAddress(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void read();
+            }}
+          />
+        </Field>
+        <Field className="w-28">
+          <FieldLabel htmlFor="mem-len">字节数</FieldLabel>
+          <Input
+            id="mem-len"
+            type="number"
+            min={1}
+            max={4096}
+            value={length}
+            onChange={(e) => setLength(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void read();
+            }}
+          />
+        </Field>
+        <Button size="sm" disabled={busy} onClick={() => void read()}>
+          {busy ? <Loader2Icon className="animate-spin" /> : <MemoryStickIcon />}
+          {busy ? "读取中…" : "读取"}
+        </Button>
+      </FieldGroup>
+
+      {busy && (
+        <p className="text-muted-foreground text-xs">
+          首次读取要把目标导入分析引擎（大文件可能几分钟），之后的读取是秒级。
+        </p>
+      )}
+
+      {reply?.error && (
+        <Alert variant="destructive">
+          <AlertDescription>
+            <p>{reply.error}</p>
+            {reply.error_hint && <p className="mt-1 text-xs opacity-90">{reply.error_hint}</p>}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {reply && !reply.error && rows.length === 0 && (
+        <p className="text-muted-foreground text-sm">这个地址没有返回任何字节。</p>
+      )}
+
+      {rows.length > 0 && (
+        <Card>
+          <CardHeader className="py-2.5">
+            <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-mono text-xs">{reply?.address}</span>
+              <span className="text-muted-foreground text-xs">{reply?.length} 字节</span>
+              {/* 未读满是有意义的结论（段边界），要说出来而不是假装这就是全部。 */}
+              {reply?.complete === false && (
+                <span className="text-amber-600 dark:text-amber-400 text-xs">读到未映射/未初始化处提前结束</span>
+              )}
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="overflow-auto p-0">
+            <table className="w-full border-collapse font-mono text-xs">
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.addr} className="hover:bg-accent/50">
+                    <td className="text-muted-foreground px-3 py-0.5 align-top whitespace-nowrap">{r.addr}</td>
+                    <td className="px-2 py-0.5 align-top whitespace-nowrap">
+                      {r.bytes.map((b, i) => (
+                        <span key={`${r.addr}:${i}`} className="mr-2 inline-block">
+                          {b}
+                        </span>
+                      ))}
+                    </td>
+                    <td className="px-3 py-0.5 align-top whitespace-nowrap text-emerald-700 dark:text-emerald-400">
+                      {toAscii(r.bytes)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}

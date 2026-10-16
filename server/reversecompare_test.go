@@ -1,6 +1,9 @@
 package server
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 // objdump 的文本输出随格式而变（Mach-O 是 "Idx Name Size VMA Type"，ELF 是
 // "Idx Name Size VMA LMA File-off Algn"），而 REA 有意只保留原始输出、不解析。
@@ -92,5 +95,29 @@ func TestDiffSectionsIdentical(t *testing.T) {
 	}
 	if unchanged != 2 {
 		t.Errorf("未变应为 2，得到 %d", unchanged)
+	}
+}
+
+// 上面那个测试只断言了 len(...)==0，而 len(nil)==0——所以"无差异"这条路在 Go 层面
+// 一直是过的，真正害人的东西在**序列化之后的形态**：命名返回值的 nil 切片会被编成
+// JSON null，前端拿它 .length 直接 TypeError，整页白屏（实测踩过）。
+//
+// 这个测试盯的就是那一层：无差异时序列化出来必须是 []，不能是 null。
+func TestDiffSectionsNoChangeSerializesToEmptyArray(t *testing.T) {
+	secs := []objSection{{Name: "__text", Size: 1, VMA: 2}}
+	added, removed, changed, _ := diffSections(secs, secs)
+
+	raw, err := json.Marshal(map[string]any{"added": added, "removed": removed, "changed": changed})
+	if err != nil {
+		t.Fatalf("序列化失败：%v", err)
+	}
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatalf("反序列化失败：%v", err)
+	}
+	for _, k := range []string{"added", "removed", "changed"} {
+		if string(env[k]) == "null" {
+			t.Errorf("无差异时 %s 编成了 null——前端 .length 会崩，必须是 []", k)
+		}
 	}
 }

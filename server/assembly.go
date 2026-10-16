@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Autumn-27/norma/skill"
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/traffic"
-	"github.com/Autumn-27/norma/skill"
-	actool "github.com/Autumn-27/norma/tool"
 )
 
 // wireAgentAugment connects the PG agent_visibility table into the agent runtime:
@@ -340,14 +340,16 @@ func contains(ss []string, v string) bool {
 //
 // The nil ExplorationStore is deliberate — these instances are task-less by
 // construction — so every tool here must tolerate it. Asset/company tools do
-// (they only need the AssetStore); the exploration-graph tools refuse with a
-// clear message via ToolSet.needExploration. Binding one of them to a task-less
-// agent in the tools table is therefore a useless tool, not a crash.
-func buildDomainReg(as *db.AssetStore) map[string]actool.CoreTool {
+// (they only need the AssetStore). report_finding 例外：它拿到 pg 之后会在没有
+// 探索图时**直接写独立 findings 表**，而不是拒绝——逆向工作台是对话路径、天生没有
+// 探索图，拒绝就等于把智能体自己报的漏洞全丢掉（实测丢过两条高危）。
+// 其余探索图工具仍按原样拒绝，见 ToolSet.needExploration。
+func buildDomainReg(as *db.AssetStore, pg *db.DB) map[string]actool.CoreTool {
 	if as == nil {
 		return nil
 	}
 	serverTS := agent.NewToolSet(nil, "")
+	serverTS.SetStandaloneFindings(pg)
 	serverTS.SetAssetStore(as, as.Companies())
 	reg := make(map[string]actool.CoreTool)
 	for _, t := range serverTS.AllDomainTools() {

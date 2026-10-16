@@ -1,14 +1,15 @@
 "use client";
 
 import * as React from "react";
+
+import { ArrowUpIcon, Loader2Icon, SparklesIcon, Square } from "lucide-react";
 import { toast } from "sonner";
-import { ArrowUpIcon, Loader2Icon, Square } from "lucide-react";
 
 import { Transcript } from "@/components/transcript";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { api } from "@/lib/api";
 import { mergeActivities } from "@/lib/activity-merge";
+import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import type { Activity } from "@/lib/types";
 
@@ -17,12 +18,16 @@ import type { Activity } from "@/lib/types";
 // 轮询而不是 SSE，与聊天页一致（会话路径本来就是 ?since=cursor 拉取，没有 per-conversation
 // 的 SSE 广播）。间隔同为 1 秒。
 const POLL_MS = 1000;
-const HISTORY_PAGE = 200;
+// 首屏只取最近 60 步：长会话（几百步）一次糊进 Transcript 会把整个对话区撑成
+// "全在最下面"。更早的历史按需经 hasMore 加载。
+const HISTORY_PAGE = 60;
 
 export function ChatLane({
   conversationId,
   artifactId,
   artifactName,
+  agentKey,
+  suggestions,
   onConversationReady,
   onProgress,
 }: {
@@ -30,6 +35,11 @@ export function ChatLane({
   // 产物 id 用来在首次发言时建会话。会话懒创建：光是点着看看不该在库里留下空会话。
   artifactId: number | null;
   artifactName?: string;
+  // 首次发言建会话时用的智能体。默认 reverse（逆向漏洞挖掘）。
+  agentKey?: string;
+  // 一键任务：按当前产物的格式给几条现成问法。逆向的难点是"不知道该问什么"，
+  // 让用户点一下就能开工，比自己想词有用得多。
+  suggestions?: { label: string; prompt: string }[];
   onConversationReady: (id: number) => void;
   // 每次拉到新步骤就回调一次，让右侧面板跟着刷新。
   onProgress: () => void;
@@ -38,8 +48,12 @@ export function ChatLane({
   const [running, setRunning] = React.useState(false);
   const [input, setInput] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [hasMore, setHasMore] = React.useState(false);
+  const [loadingOlder, setLoadingOlder] = React.useState(false);
   const cursorRef = React.useRef(0);
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  // 用户是否还"贴着底部"。长会话每秒轮询一次，无条件贴底会让人根本没法往回翻。
+  const stickToBottom = React.useRef(true);
   const sendMode = useChatSendMode();
   // 首次发言要「先建会话、再发消息」，两件事之间用户可能又点了产物，所以用 ref
   // 记住这次发送属于哪个会话。
@@ -57,6 +71,7 @@ export function ChatLane({
     let cancelled = false;
     setLoading(true);
     cursorRef.current = 0;
+    stickToBottom.current = true; // 换会话就等于换上下文，重新跟随底部
     api
       .conversationHistory(conversationId, 0, HISTORY_PAGE)
       .then((r) => {
@@ -64,6 +79,7 @@ export function ChatLane({
         setMessages(r.items);
         cursorRef.current = r.cursor;
         setRunning(r.running);
+        setHasMore(r.hasMore);
         onProgress();
       })
       .catch(() => {
@@ -110,14 +126,40 @@ export function ChatLane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, running]);
 
-  // 新内容到了就贴底。
+  // 只有用户本来就在底部时才跟着贴底。原先是无条件 scrollTop = scrollHeight，
+// 长会话里每秒一次轮询都把你拽回最下面——想往回翻根本翻不了，这是"一直在下拉"的来源。
+  function onScroll() {
+    const el = scrollRef.current;
+    if (!el) return;
+    // 留 80px 容差：差一像素就判定"用户离开了底部"会让跟随变得极不稳定。
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  }
+
   React.useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [messages.length]);
 
-  async function send() {
-    const msg = input.trim();
+  // 「加载更早」：以当前已显示的最旧 seq 为游标向前翻一页。
+  async function loadOlder() {
+    const id = conversationId;
+    const oldest = messages.length ? Math.min(...messages.map((m) => m.seq)) : null;
+    if (id == null || !hasMore || loadingOlder || oldest == null) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api.conversationHistory(id, oldest, HISTORY_PAGE);
+      setMessages((prev) => mergeActivities(page.items, prev));
+      setHasMore(page.hasMore);
+    } catch {
+      /* 传输抖动，按钮还在，可以再点 */
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  // text 只给「一键任务」用：点按钮时直接把手上的问法发出去，不经过输入框。
+  async function send(text?: string) {
+    const msg = (text ?? input).trim();
     if (!msg) return;
     setInput("");
     try {
@@ -128,8 +170,8 @@ export function ChatLane({
           setInput(msg);
           return;
         }
-        // 懒创建：绑定产物、用 reverse 智能体（它的 REA 工具由技能门控解锁）。
-        const conv = await api.createConversation("reverse", msg.slice(0, 40), null, artifactId);
+        // 懒创建：绑定产物、用选定的智能体（默认 reverse——它的 REA 工具由技能门控解锁）。
+        const conv = await api.createConversation(agentKey || "reverse", msg.slice(0, 40), null, artifactId);
         id = conv.id;
         onConversationReady(id);
       }
@@ -161,30 +203,57 @@ export function ChatLane({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-4 py-3">
+      <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {loading && messages.length === 0 ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">
             <Loader2Icon className="size-4 animate-spin" /> 读取对话…
           </div>
         ) : messages.length === 0 ? (
-          <div className="text-muted-foreground flex flex-col gap-2 py-6 text-sm">
-            <p>针对「{artifactName || "这个产物"}」提问，智能体会自己挑 REA 工具去查。</p>
-            <p className="text-xs">例如：</p>
-            <ul className="list-inside list-disc text-xs">
-              <li>它是什么格式？入口点在哪？</li>
-              <li>导入导出了哪些符号？有没有可疑的字符串？</li>
-              <li>实际跑一下，在 open 入口下断点，看参数寄存器和调用栈。</li>
-            </ul>
+          <div className="flex flex-col gap-3 py-6 text-sm">
+            <p className="text-muted-foreground">
+              针对「{artifactName || "这个产物"}」提问，智能体会自己挑 REA 工具去查。
+            </p>
+            {/* 一键任务：把"该问什么"变成可点的按钮。逆向最劝退的一步就是面对空输入框，
+                所以这里给的问法按产物格式走——Mach-O 和 PE 该问的东西不一样。 */}
+            {suggestions?.length ? (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-muted-foreground text-xs">点一下直接开始，或者自己在下面输入：</p>
+                {suggestions.map((s) => (
+                  <button
+                    key={s.label}
+                    type="button"
+                    onClick={() => void send(s.prompt)}
+                    className="hover:border-primary hover:bg-accent flex items-center gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors"
+                  >
+                    <SparklesIcon className="text-muted-foreground size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1">{s.label}</span>
+                    <ArrowUpIcon className="text-muted-foreground size-3.5 shrink-0 rotate-45" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-xs">例如：它是什么格式？入口点在哪？导入了哪些可疑符号？</p>
+            )}
           </div>
         ) : (
-          <Transcript
-            activity={messages}
-            live={running}
-            chat
-            fetchDetail={(seq) =>
-              conversationId == null ? Promise.resolve("") : api.conversationMsgDetail(conversationId, seq)
-            }
-          />
+          <>
+            {/* 长会话只载最近几页；更早的历史按需加载，别把整个对话糊在页面里。 */}
+            {hasMore && (
+              <div className="pb-2 text-center">
+                <Button variant="ghost" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>
+                  {loadingOlder ? "加载中…" : "加载更早的对话"}
+                </Button>
+              </div>
+            )}
+            <Transcript
+              activity={messages}
+              live={running}
+              chat
+              fetchDetail={(seq) =>
+                conversationId == null ? Promise.resolve("") : api.conversationMsgDetail(conversationId, seq)
+              }
+            />
+          </>
         )}
       </div>
 
@@ -207,7 +276,7 @@ export function ChatLane({
               <Square className="size-3.5 fill-current" />
             </Button>
           ) : (
-            <Button size="icon" onClick={send} disabled={!input.trim()} title="发送" aria-label="发送消息">
+            <Button size="icon" onClick={() => void send()} disabled={!input.trim()} title="发送" aria-label="发送消息">
               <ArrowUpIcon />
             </Button>
           )}

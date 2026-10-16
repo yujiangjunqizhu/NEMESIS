@@ -137,7 +137,10 @@ function SidebarProvider({
           } as React.CSSProperties
         }
         className={cn(
-          "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+          // h-svh（固定）而不是 min-h-svh：后者只设下限，内容一超屏整页就长高，
+          // 于是滚动条落在窗口上、页内各面板永远撑不到"一屏内自己滚"。逆向工作台这种
+          // 三栏布局依赖外层有确定高度，才可能让每栏各滚各的。
+          "group/sidebar-wrapper flex h-svh w-full has-data-[variant=inset]:bg-sidebar",
           className
         )}
         {...props}

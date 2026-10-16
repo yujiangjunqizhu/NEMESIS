@@ -881,7 +881,7 @@ func (d *DB) MCPToolsDetailed(serverID int64) ([]MCPTool, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []MCPTool
+	out := []MCPTool{}
 	for rows.Next() {
 		var t MCPTool
 		var schema []byte
@@ -1034,7 +1034,7 @@ func (d *DB) AgentVisible(agentID int64, kind string) ([]int64, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []int64
+	out := []int64{}
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {

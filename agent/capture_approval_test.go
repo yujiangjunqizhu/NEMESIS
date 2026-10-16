@@ -33,6 +33,15 @@ func TestCaptureApprovalLifecycle(t *testing.T) {
 	}
 	priorConfig := ic.GetJudgeConfig()
 	t.Cleanup(func() { _ = ic.SetEnabledTools(priorTools); _ = ic.SetJudgeConfig(priorConfig) })
+	// 「完全授权」是用户可配的全局开关，打开时会把本该弹给人审的 ask 直接放行。
+	// 这个测试断言的正是"人工审批 / 超时策略"这条路径，开关开着时全部断言失效
+	// （实测：用户把开关打开后本测试开始失败，报"审批已处理或不存在"）。
+	// 所以必须显式关掉并在结束时还原，不能指望环境恰好是关的。
+	priorFullAuth := ic.FullAuthorize()
+	t.Cleanup(func() { _ = ic.SetFullAuthorize(priorFullAuth) })
+	if err := ic.SetFullAuthorize(false); err != nil {
+		t.Fatal(err)
+	}
 	if err := ic.SetEnabledTools([]string{"ApprovalAuditProbe"}); err != nil {
 		t.Fatal(err)
 	}

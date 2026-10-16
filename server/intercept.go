@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Autumn-27/norma/llm"
 	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/guard"
 	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/yujiangjunqizhu/nemesis/llmrec"
-	"github.com/Autumn-27/norma/llm"
 )
 
 // judgeWorkerLane is the usage-ledger "worker" label for intercept fallback-judge
@@ -409,6 +409,30 @@ func (s *Server) interceptSetToolConfig(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// --- full-authorize (全局完全授权) ---
+
+// interceptGetFullAuthorize reports whether asks are being auto-approved.
+func (s *Server) interceptGetFullAuthorize(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"full_authorize": s.m.interceptor.FullAuthorize()})
+}
+
+// interceptSetFullAuthorize flips the switch. Every auto-approved call still
+// lands in the approvals history with 「完全授权：自动放行」as its reason.
+func (s *Server) interceptSetFullAuthorize(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FullAuthorize bool `json:"full_authorize"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.m.interceptor.SetFullAuthorize(req.FullAuthorize); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "full_authorize": req.FullAuthorize})
 }
 
 // --- LLM fallback judge config (全局模型兜底) ---

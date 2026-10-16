@@ -144,6 +144,9 @@ func (s *Server) sectionTable(ctx context.Context, a *db.Artifact) ([]objSection
 // build has five __rodata-ish rows), so occurrences are matched in order and any
 // surplus on one side is reported as added/removed rather than mis-paired.
 func diffSections(left, right []objSection) (added, removed, changed []sectionChange, unchanged int) {
+	// 命名返回值的切片默认是 nil，没有差异时会被 JSON 编码成 null，前端 `.length` 直接崩
+	// （两个版本分节表完全相同时必然触发）。这里的"没有差异"是正常结果，不该变成 null。
+	added, removed, changed = []sectionChange{}, []sectionChange{}, []sectionChange{}
 	group := func(in []objSection) (map[string][]objSection, []string) {
 		m := map[string][]objSection{}
 		var order []string

@@ -67,6 +67,8 @@ import type {
   ListingSection,
   ListingSymbol,
   ListingView,
+  ArtifactFindingInput,
+  MemoryReadReply,
   ObserveReply,
   ObserveRequest,
   LLMRecordDetail,
@@ -226,6 +228,27 @@ const del = <T>(p: string, body?: unknown) =>
 
 // Go serializes nil slices as JSON null — coerce to [].
 const arr = <T>(x: T[] | null | undefined): T[] => x ?? [];
+
+// 产物详情的 probes 可能是 null（这个产物的探测全失败时后端会给出空集合）。
+// 消费方（概览、macho 面板）到处 .find/.map，统一在这里兜住，否则一点到那个产物整页白屏。
+function normalizeArtifactDetail(d: ArtifactDetail): ArtifactDetail {
+  return { ...d, probes: arr(d.probes) };
+}
+
+// 版本对比的分节差异：后端在"完全没有差异"时三个数组是 nil（命名返回值），会编成
+// null。而"两个版本分节表一模一样"是正常结果——切到对比视图时前端 .length 就崩。
+function normalizeCompare(c: ArtifactCompare): ArtifactCompare {
+  if (!c.sections) return c;
+  return {
+    ...c,
+    sections: {
+      ...c.sections,
+      added: arr(c.sections.added),
+      removed: arr(c.sections.removed),
+      changed: arr(c.sections.changed),
+    },
+  };
+}
 const tq = (task?: string, sep: "?" | "&" = "?") => (task ? `${sep}task=${encodeURIComponent(task)}` : "");
 
 // findingFilterParams 把发现页的筛选条件序列化成 query string。列表 / 分组 /
@@ -1148,14 +1171,17 @@ export const api = {
   reverseRoot: () => get<ReverseRoot>("/reverse/root"),
   reverseSetRoot: (root: string) => put<ReverseRoot>("/reverse/root", { root }),
   reverseArtifacts: () => get<{ artifacts: Artifact[] }>("/reverse/artifacts").then((r) => arr(r.artifacts)),
-  reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`),
+  // 产物详情里的 probes 后端可能给 null（探测全失败时），而消费方到处 .find/.map。
+  // 在边界统一成数组，别指望每个调用点都记得判空。
+  reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`).then(normalizeArtifactDetail),
   // 探测会真起 REA 子进程，比普通接口慢，别套短超时。
   reverseRegister: (body: { path: string; name?: string; note?: string }) =>
-    post<ArtifactDetail>("/reverse/artifacts", body),
-  reverseReprobe: (id: number) => post<ArtifactDetail>(`/reverse/artifacts/${id}/probe`, {}),
+    post<ArtifactDetail>("/reverse/artifacts", body).then(normalizeArtifactDetail),
+  reverseReprobe: (id: number) =>
+    post<ArtifactDetail>(`/reverse/artifacts/${id}/probe`, {}).then(normalizeArtifactDetail),
   reverseDelete: (id: number) => del<{ deleted: number }>(`/reverse/artifacts/${id}`),
   reverseCompare: (left: number, right: number) =>
-    get<ArtifactCompare>(`/reverse/compare?left=${left}&right=${right}`),
+    get<ArtifactCompare>(`/reverse/compare?left=${left}&right=${right}`).then(normalizeCompare),
   // 结构/符号直接读登记时采到的探测；反汇编首次访问会现场补跑，同样别套短超时。
   reverseListing: <T extends ListingSection | ListingSymbol | ListingInsn>(
     id: number,
@@ -1173,6 +1199,14 @@ export const api = {
     post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
   reverseDemangle: (id: number, symbols: string[]) =>
     post<DemangleReply>(`/reverse/artifacts/${id}/demangle`, { symbols }),
+  // 静态内存读取：分析引擎已初始化的内存镜像（含 loader 重定位），不是进程运行时内存。
+  // 首次读会撞上引擎冷启动导入（大产物几分钟），所以后端给了 6 分钟预算，别在前端截断。
+  reverseReadMemory: (id: number, address: string, length: number) =>
+    post<MemoryReadReply>(`/reverse/artifacts/${id}/memory`, { address, length }),
+  // 把人工确认的结论写成「发现」。agent 的 report_finding 是任务内工具，对话里用不了，
+  // 这条是那条断链的人工补位。
+  reverseReportFinding: (id: number, body: ArtifactFindingInput) =>
+    post<{ ok: boolean; id: number }>(`/reverse/artifacts/${id}/finding`, body),
 
   // ---- 资产同步 (ScopeSentry 数据源) ----
   ssStatus: () =>
@@ -1328,6 +1362,14 @@ export const api = {
     });
     if (!r.ok) throw new Error(await r.text());
   },
+
+  // ---- intercept 完全授权(全局开关) ----
+  // 打开后所有本该弹给人审的调用直接放行;每一次仍会在审批记录里留痕,理由写作
+  // 「完全授权:自动放行」,所以事后能看出哪些是自动过的。
+  interceptGetFullAuthorize: () =>
+    get<{ full_authorize: boolean }>("/intercept/full-authorize").then((r) => !!r.full_authorize),
+  interceptSetFullAuthorize: (on: boolean) =>
+    put<{ ok: boolean; full_authorize: boolean }>("/intercept/full-authorize", { full_authorize: on }),
 
   // ---- intercept LLM judge (模型兜底审批,全局配置) ----
   interceptGetJudgeConfig: () => get<JudgeConfig>("/intercept/judge"),

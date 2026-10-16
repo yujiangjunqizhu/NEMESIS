@@ -60,23 +60,55 @@ func (s *Server) reverseRoot() string {
 //
 // Relative paths are taken as relative to root; absolute paths are accepted only
 // when they already sit inside it.
+// canonicalPath 解析路径中的符号链接，供 resolveArtifactPath 把两侧拉到同一形态。
+//
+// 目标不存在时逐级向上找最深的已存在祖先，再把剩下的段接回去——浏览目录时会经过尚未
+// 创建的路径，不能因此判成"不可解析"。
+func canonicalPath(p string) (string, error) {
+	p = filepath.Clean(p)
+	rest := ""
+	for cur := p; ; {
+		if r, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(r, rest), nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur { // 已经到根目录还解析不了
+			return "", fmt.Errorf("路径不可解析：%s", p)
+		}
+		rest = filepath.Join(filepath.Base(cur), rest)
+		cur = parent
+	}
+}
+
+// resolveArtifactPath 把 p 解析成受 root 约束的绝对路径。
+//
+// 两侧必须走同一套规范化。原先 root 是词法路径、abs 却用 EvalSymlinks 解析后的路径去比，
+// 于是在 macOS 上只要 root 含符号链接组件（/tmp、/var、/etc 全都是链接），根目录下的
+// **普通文件**也会被判成越界，报的还是"符号链接指向之外"这种误导性的安全口径错误——
+// 实测：把分析根目录设到 /tmp 下后，登记任何文件都被拒（可用性缺陷，不是逃逸）。
+//
+// 返回的是解析后的路径，后续打开也用它：检查用 real、打开用未解析的 abs 会留一个
+// TOCTOU 窗口。
 func resolveArtifactPath(root, p string) (string, error) {
 	if p == "" {
 		return "", fmt.Errorf("缺少 path")
+	}
+	canonRoot, err := canonicalPath(root)
+	if err != nil {
+		return "", fmt.Errorf("分析根目录不可用：%w", err)
 	}
 	abs := p
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(root, abs)
 	}
-	abs = filepath.Clean(abs)
-	outside := fmt.Errorf("只允许分析 %s 目录内的产物", root)
-	if !pathInside(root, abs) {
-		return "", outside
+	canonAbs, err := canonicalPath(abs)
+	if err != nil {
+		return "", err
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil && !pathInside(root, real) {
-		return "", fmt.Errorf("产物经符号链接指向 %s 之外", root)
+	if !pathInside(canonRoot, canonAbs) {
+		return "", fmt.Errorf("只允许分析 %s 目录内的产物", root)
 	}
-	return abs, nil
+	return canonAbs, nil
 }
 
 // pathInside reports whether candidate is root itself or sits beneath it.
