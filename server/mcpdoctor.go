@@ -97,6 +97,7 @@ func (s *Server) pgMCPDoctor(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, target.Command, args...)
+	isolateProcessGroup(cmd)
 	if env := jsonStrMap(target.Env); len(env) > 0 {
 		cmd.Env = os.Environ()
 		for k, v := range env {

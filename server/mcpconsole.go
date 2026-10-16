@@ -80,6 +80,9 @@ func (s *Server) dropConsoleSession(id int64, sess *mcpConsoleSession) {
 	}
 	s.mcpSessionMu.Unlock()
 	_ = sess.cl.Close()
+	// 关会话只杀得掉 node 本身；它拉起的 Ghidra 会变成孤儿继续占资源（见 reaper 注释）。
+	// 放在这里而不是只放启动时：正常退出会话是最常见的产生路径。
+	reapOrphanedAnalysisEngines()
 }
 
 // pgMCPCallTool connects to one MCP server, calls exactly one of its tools, and

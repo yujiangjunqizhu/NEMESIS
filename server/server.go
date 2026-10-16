@@ -265,6 +265,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
 	s.wireInterceptReviewer() // LLM 兜底审批:未命中拦截规则的命令交给模型判定
+	// 上次进程退出时如果有分析在跑，Ghidra 会被留成孤儿（外部 MCP 库只杀 node 本身）。
+	// 启动时清一次，覆盖"进程被强杀/崩溃"这条路径——那时 dropConsoleSession 没机会跑。
+	reapOrphanedAnalysisEngines()
 	return s
 }
 

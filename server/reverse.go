@@ -129,6 +129,10 @@ func relUnderRoot(root, p string) string {
 // reaScriptPath mirrors the launcher the MCP seed points at.
 func reaScriptPath() string { return filepath.Join(config.BaseDir(), "rea", "scripts", "rea.mjs") }
 
+// reaRootDir 是本仓库内置 REA 的根目录。回收孤儿分析进程时用它做判据——Ghidra 的
+// 命令行里带着 -scriptPath <reaRoot>/bridge/ghidra，据此只认我们自己拉起的那些。
+func reaRootDir() string { return filepath.Join(config.BaseDir(), "rea") }
+
 // reaEnvelope is the union of REA's success and failure JSON shapes. Success
 // carries evidence_id/subject/normalized_result; failure carries code/message/
 // remediation and exits non-zero. They are distinguished by which side is filled.
@@ -168,6 +172,19 @@ type reaEnvelope struct {
 // Later entries win, so the server's own values override the process ones. Built as
 // an ordered list with dedup because duplicate keys in a Unix env block have
 // implementation-defined lookup behaviour.
+// reaGhidraStartupTimeoutMS 是平台注入给 REA 的 Ghidra「导入 + 分析 + 就绪」绝对超时。
+//
+// REA 默认 330s（5.5 分钟）。对上百 MB 的二进制不够：超时后 REA 回 provider_timeout 的
+// **硬失败**（不是"部分结果"），于是会话永远热不起来。20 分钟是实测见过的最大样本上的
+// 安全余量，同时仍是有限值——真卡住时还能取消，不会永久占住会话。
+const reaGhidraStartupTimeoutMS = "1200000"
+
+// reaMaxCallBudget 是一次 REA MCP 工具调用的硬上限。
+//
+// 必须 ≥ reaGhidraStartupTimeoutMS：首次调用会触发引擎导入+分析，若平台这边先超时，
+// 那次分析就被白白丢掉，而重试会**从头再来**——跑得越久越收敛不了。
+const reaMaxCallBudget = 30 * time.Minute
+
 func (s *Server) reaProcessEnv() []string {
 	vars := map[string]string{}
 	order := []string{}
@@ -203,6 +220,14 @@ func (s *Server) reaProcessEnv() []string {
 			}
 		}
 	}
+	// 大产物的 Ghidra 分析会超过 REA 的默认 provider 超时，而那个超时是**硬失败**：
+	// 实测 132MB 的 Electron Framework 跑到 5 分 31 秒被 provider_timeout 砍掉，于是
+	// 会话预热永远完不成——审计端点等满 4 分钟后只回一句"符号表未就绪"，用户看到的是
+	// "点了没反应"。这里注入一个更宽裕的默认值（20 分钟，覆盖实测见过的最大样本）；
+	// 环境变量或 MCP 配置里已经显式设过就不覆盖，那是用户的选择。
+	if _, set := vars["REA_GHIDRA_STARTUP_TIMEOUT_MS"]; !set {
+		put("REA_GHIDRA_STARTUP_TIMEOUT_MS", reaGhidraStartupTimeoutMS)
+	}
 	out := make([]string, 0, len(order))
 	for _, k := range order {
 		out = append(out, k+"="+vars[k])
@@ -226,6 +251,8 @@ func (s *Server) runREAOp(ctx context.Context, artifactID int64, label, op, path
 	argv := append([]string{reaScriptPath(), op, path}, extra...)
 	argv = append(argv, "--json")
 	cmd := exec.CommandContext(ctx, "node", argv...)
+	// REA 会把 Ghidra 拉成孙进程；只杀直接子进程会留下孤儿（见 isolateProcessGroup）。
+	isolateProcessGroup(cmd)
 	cmd.Env = s.reaProcessEnv()
 	out, err := cmd.Output()
 	if len(out) == 0 {

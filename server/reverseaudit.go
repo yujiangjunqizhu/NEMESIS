@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -98,7 +100,14 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 
-	callCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	// 上限必须盖得住 REA 那边的分析超时（reaGhidraStartupTimeoutMS，平台注入默认 20 分钟）：
+	// 比它短就等于永远切在 REA 还正常分析的中间。原来这里是 10 分钟，对上百 MB 的二进制
+	// 不够——实测 132MB 的 Electron Framework：每次调用都在 10 分钟处被切断、会话被丢弃、
+	// 下一次从头导入，预热跑满 25 分钟也收敛不了。
+	//
+	// 保留这层上限（而不是直接用 ctx）是为了兜住"调用方忘了设期限"的情形：持锁期间挂着
+	// 一个无期限的调用会把整条 REA 通道堵死。
+	callCtx, cancel := context.WithTimeout(ctx, reaMaxCallBudget)
 	defer cancel()
 
 	ts, err := sess.cl.Tools(callCtx)
@@ -179,16 +188,34 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 // 撞上冷启动，会被 Next 开发代理的 30 秒 header 超时掐断——所以预热不能在请求里
 // 做：登记/重探测成功后在后台调一次，等审计请求到达时会话已是热的。
 // 失败只记日志：预热是优化，不该让登记失败。
+// reaCallTimedOut 判断一次 REA 会话调用的失败是否属于"超时"。
+//
+// 两边的超时都要认：平台这边是 context.DeadlineExceeded，REA 那边是
+// provider_timeout（它自己的引擎分析超时）。这两种都意味着"这次分析已经白跑了"，
+// 与"会话没建起来"这类廉价失败要区别对待——前者重试是纯浪费，后者才值得。
+func reaCallTimedOut(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "deadline exceeded") ||
+		strings.Contains(s, "provider_timeout") ||
+		strings.Contains(s, "took too long")
+}
+
 func (s *Server) WarmREASession(artifactPath string) {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return
 	}
 	go func() {
-		// 大产物（132MB 的 Framework、213MB 的 asar）Ghidra 首次分析要几分钟，
-		// 所以给足预算：外层 20 分钟、内层 deadline 15 分钟。
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+		// 预算必须盖得住 REA 那边的分析超时（reaGhidraStartupTimeoutMS，默认注入 20 分钟）：
+		// 内层期限比它短，就会在 REA 还正常工作时先放弃，预热永远完不成。
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 		defer cancel()
-		deadline := time.Now().Add(15 * time.Minute)
+		deadline := time.Now().Add(22 * time.Minute)
 		for {
 			_, err := s.reaSessionCall(ctx, artifactPath, "search_procedures", map[string]any{
 				"pattern": ".", "mode": "regex",
@@ -199,6 +226,13 @@ func (s *Server) WarmREASession(artifactPath string) {
 			}
 			if time.Now().After(deadline) || ctx.Err() != nil {
 				log.Printf("[audit] REA 会话预热未完成（不影响功能，首次审计会变慢）：%v", err)
+				return
+			}
+			// **超时不要重试**。一次调用里包含"导入 + 分析"，超时意味着这次分析已经白跑了；
+			// 立刻重试只会丢弃已有进度、从头再来一遍（实测：132MB 的样本就是这样跑满 25 分钟
+			// 也没收敛）。真正值得重试的是"会话还没建起来"这类廉价失败。
+			if reaCallTimedOut(err) {
+				log.Printf("[audit] REA 会话预热超时，不再重试（该样本的分析超出当前预算）：%v", err)
 				return
 			}
 			select {
@@ -243,9 +277,14 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(2 * time.Minute)
 	var probeReady bool
 	for {
-		probe, err := s.reaSessionCall(ctx, a.Path, "search_procedures", map[string]any{
+		// 每次探测单独给一个**短**预算：热会话是毫秒级返回的，探测存在只是为了确认
+		// "会话在不在"。用整个请求预算（4 分钟）会让冷的大产物把用户按在这里干等——
+		// 实测 132MB 的框架要等满 4 分钟才拿到一句"引擎还没就绪"，而这句话 45 秒就能给。
+		pctx, pcancel := context.WithTimeout(ctx, 45*time.Second)
+		probe, err := s.reaSessionCall(pctx, a.Path, "search_procedures", map[string]any{
 			"pattern": ".", "mode": "regex",
 		})
+		pcancel()
 		if err == nil && len(probe) > 2 {
 			probeReady = true
 			break
@@ -259,9 +298,18 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !probeReady {
+		// 这条提示原先写"会话冷启动约 30 秒"，对上百 MB 的产物是误导：那种体积的产物
+		// 光 Ghidra 自动分析就要几十分钟（实测 132MB 的 Electron Framework 跑过 34 分钟
+		// 仍未结束），等 30 秒当然什么都没有。所以这里按体积把话说明白，并指出哪些功能
+		// 不受影响——「结构」页签走的是 objdump，不需要引擎。
+		size := float64(a.SizeBytes) / (1024 * 1024)
 		writeJSON(w, 200, auditIndex{
 			ArtifactID: id, Hits: []auditHit{},
-			Errors: []string{"Ghidra 符号表未就绪（会话冷启动约 30 秒，或引擎不可用）。重新登记/重探测该产物可预热会话；直连后端 :8787 可等到预热完成。"},
+			Errors: []string{fmt.Sprintf(
+				"分析引擎还没就绪（该产物 %.1f MB）。这条路径要先把产物导入 Ghidra 并跑完自动分析，"+
+					"耗时随体积增长——中小样本通常数秒到几分钟，但上百 MB 的二进制可能几十分钟或更久。"+
+					"不受影响的是「结构」页签：段表/节表/符号走 objdump，不需要引擎，可以先看那些。"+
+					"重新登记或重探测该产物会在后台预热会话，预热完成后这里的审计就是秒级。", size)},
 		})
 		return
 	}
