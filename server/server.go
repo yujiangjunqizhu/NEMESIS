@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -968,10 +969,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/full-authorize", s.interceptGetFullAuthorize)
 	mux.HandleFunc("PUT /api/intercept/full-authorize", s.interceptSetFullAuthorize)
 
-	// /api/* goes through CORS + JWT; everything else is served by the embedded
-	// frontend (public — auth is enforced client-side and on the API). With the
-	// no-embed build the webui handler just 404s (run `next dev` separately).
-	api := cors(s.requireAuth(mux))
+	// /api/* goes through panic recovery + CORS + JWT; everything else is served by
+	// the embedded frontend (public — auth is enforced client-side and on the API).
+	// With the no-embed build the webui handler just 404s (run `next dev` separately).
+	// Recovery is outermost so it also covers panics from the auth and CORS layers.
+	api := recoverPanic(cors(s.requireAuth(mux)))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
 	root.Handle("/", s.webuiHandler())
@@ -3911,6 +3913,39 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- utils ---
+
+// recoverPanic turns a panicking handler into a 500 JSON body instead of a dropped
+// connection. net/http already recovers a handler panic — it logs the stack and hangs
+// up the connection — so this is not about staying alive. It is about the client: a
+// hung-up connection reaches the frontend as an opaque socket error, whereas the
+// handlers here all speak JSON, and a 500 with {"error":...} is what its error path
+// already formats.
+//
+// http.ErrAbortHandler is re-panicked untouched: that is the documented way for a
+// handler to abort a response deliberately, and swallowing it would turn intent into
+// a 500. A panic that happens after the handler already wrote a response cannot be
+// repaired — the extra 500 only reaches the log — which is the best available outcome
+// there.
+//
+// Scope is this request. A panic in one of the server's own background goroutines
+// (agent dispatch, archive workers, the scheduler) is not recovered by net/http and
+// still takes the process down; those need a recover at the goroutine.
+func recoverPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(rec)
+			}
+			log.Printf("[panic] %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())
+			writeErr(w, 500, "服务内部错误")
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
 
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

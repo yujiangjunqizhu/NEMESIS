@@ -103,14 +103,48 @@ func verifyJWT(tokenStr string, key []byte) bool {
 	return err == nil && t.Valid
 }
 
-// extractToken reads the JWT from Authorization: Bearer header,
-// nemesis_token cookie, or ?token= query param (for SSE connections).
-func extractToken(r *http.Request) string {
+// sseStreamPaths are the endpoints served as Server-Sent Events. EventSource cannot
+// set request headers, and when NEXT_PUBLIC_SSE_BASE points at another host the auth
+// cookie is not sent either — so these, and only these, accept the JWT as ?token=.
+//
+// Everywhere else the token stays in the Authorization header or the cookie. That
+// matters because a URL is far easier to leak than a header: it lands in access logs,
+// browser history, and the Referer of anything the page links out to. Confining it
+// keeps a leaked URL a credential for one read-only stream instead of for the whole
+// API — which is what it used to be, since extractToken reached for ?token= on every
+// route that requireAuth guards.
+var sseStreamPaths = map[string]bool{
+	"/api/logs/stream":                 true,
+	"/api/update/stream":               true,
+	"/api/exploration/activity/stream": true,
+}
+
+// The side-question event stream (/api/side-questions/{requestID}/events) is
+// parameterised, so it needs a shape test rather than a map lookup.
+const (
+	sseEventsPathPrefix = "/api/side-questions/"
+	sseEventsPathSuffix = "/events"
+)
+
+// queryTokenAllowed reports whether path may authenticate with ?token=.
+func queryTokenAllowed(path string) bool {
+	if sseStreamPaths[path] {
+		return true
+	}
+	return strings.HasPrefix(path, sseEventsPathPrefix) && strings.HasSuffix(path, sseEventsPathSuffix)
+}
+
+// extractToken reads the JWT from Authorization: Bearer header, the nemesis_token
+// cookie, or — only when allowQuery says so — ?token=.
+func extractToken(r *http.Request, allowQuery bool) string {
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		return strings.TrimPrefix(h, "Bearer ")
 	}
 	if c, err := r.Cookie("nemesis_token"); err == nil && c.Value != "" {
 		return c.Value
+	}
+	if !allowQuery {
+		return ""
 	}
 	return r.URL.Query().Get("token")
 }
@@ -124,7 +158,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			h.ServeHTTP(w, r)
 			return
 		}
-		tok := extractToken(r)
+		tok := extractToken(r, queryTokenAllowed(p))
 		if tok == "" {
 			writeErr(w, 401, "未授权")
 			return
@@ -213,7 +247,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !verifyJWT(extractToken(r), s.jwtKey) {
+	if !verifyJWT(extractToken(r, false), s.jwtKey) {
 		writeErr(w, 401, "未授权")
 		return
 	}

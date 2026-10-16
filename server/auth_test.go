@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -78,6 +79,98 @@ func TestValidatePassword(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := validatePassword(tc.pw); (got != "") != tc.wantErr {
 				t.Fatalf("validatePassword(%q)=%q, wantErr=%v", tc.pw, got, tc.wantErr)
+			}
+		})
+	}
+}
+
+// ?token= 曾经对**所有** requireAuth 保护的路由生效，注释却写着"for SSE connections"。
+// URL 比请求头容易泄漏得多（access log、浏览器历史、Referer），所以这个口子只应留给
+// EventSource —— 它没法设置请求头，且 NEXT_PUBLIC_SSE_BASE 指向别的 host 时也拿不到 cookie。
+func TestQueryTokenOnlyAllowedOnSSEStreams(t *testing.T) {
+	for _, p := range []string{
+		"/api/logs/stream",
+		"/api/update/stream",
+		"/api/exploration/activity/stream",
+		"/api/side-questions/12/events",
+	} {
+		if !queryTokenAllowed(p) {
+			t.Errorf("%s 应当允许 ?token=：EventSource 设不了请求头", p)
+		}
+	}
+	for _, p := range []string{
+		"/api/tasks",
+		"/api/tasks/1/chat",
+		"/api/findings",
+		"/api/intercept/rules",
+		"/api/logs",           // 非流式的日志接口
+		"/api/logs/history",   // 前缀相同但不是流
+		"/api/side-questions", // 同一前缀但不是流
+		"/api/side-questions/12/cancel",
+	} {
+		if queryTokenAllowed(p) {
+			t.Errorf("%s 不应接受 ?token=：URL 比请求头更容易泄漏", p)
+		}
+	}
+}
+
+func TestExtractTokenPrefersHeaderAndCookieOverQuery(t *testing.T) {
+	// 不允许 query 时，URL 里的 token 必须被忽略。
+	r := httptest.NewRequest("GET", "/api/tasks?token=leaked-jwt", nil)
+	if got := extractToken(r, false); got != "" {
+		t.Errorf("非流式路由从 ?token= 取到了 %q，期望空串", got)
+	}
+
+	want := "stream-jwt"
+	r = httptest.NewRequest("GET", "/api/logs/stream?token="+want, nil)
+	if got := extractToken(r, true); got != want {
+		t.Errorf("SSE 路由 ?token= 得到 %q，期望 %q", got, want)
+	}
+
+	// 请求头 / cookie 的优先级仍高于 query，避免流式路由上的降级。
+	r = httptest.NewRequest("GET", "/api/logs/stream?token=query-jwt", nil)
+	r.Header.Set("Authorization", "Bearer header-jwt")
+	if got := extractToken(r, true); got != "header-jwt" {
+		t.Errorf("Authorization 应优先于 ?token=，得到 %q", got)
+	}
+	r = httptest.NewRequest("GET", "/api/logs/stream?token=query-jwt", nil)
+	r.AddCookie(&http.Cookie{Name: "nemesis_token", Value: "cookie-jwt"})
+	if got := extractToken(r, true); got != "cookie-jwt" {
+		t.Errorf("cookie 应优先于 ?token=，得到 %q", got)
+	}
+}
+
+// 端到端：同一枚合法 token，放在 ?token= 里访问普通路由要被拒，放在请求头里要放行，
+// 放在流式路由的 ?token= 里要放行。
+func TestRequireAuthScopesQueryToken(t *testing.T) {
+	key := []byte("test-signing-key-for-require-auth-scope")
+	tok, err := signJWT(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{jwtKey: key}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	h := s.requireAuth(ok)
+
+	for _, tc := range []struct {
+		name, url, header string
+		want              int
+	}{
+		{"普通路由 + ?token=", "/api/tasks?token=" + tok, "", 401},
+		{"普通路由 + 请求头", "/api/tasks", "Bearer " + tok, 200},
+		{"流式路由 + ?token=", "/api/logs/stream?token=" + tok, "", 200},
+		{"流式路由 + 无效 ?token=", "/api/logs/stream?token=bogus", "", 401},
+		{"探活豁免", "/api/health", "", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tc.url, nil)
+			if tc.header != "" {
+				req.Header.Set("Authorization", tc.header)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("status=%d want %d; body=%s", w.Code, tc.want, w.Body.String())
 			}
 		})
 	}
