@@ -11,13 +11,18 @@
 ### 变更
 
 - **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
-  工具面未变（MCP 207 个、CLI 153 个命令），因此技能门控的 `mcps: rea` 与拦截规则的
-  `mcp__rea_*` 前缀通配都无需调整。6.6/6.7 带来的能力包括：新增可选的 Kuna 静态分析
-  provider、JavaScript 事实与 APK 多语言表的保留式查询、Ghidra 对 Windows ARM PE 与
-  原始 m68k 的准入、`REA_JADX_OPERATION_TIMEOUT_MS`、Electron `BrowserWindow` 选项的
-  静态解析，以及一批取消/清理与 MCP schema 契约的修复。
-  技能侧只跟进上游 `references/` 的三篇文档（android / javascript / native-and-artifacts）；
-  `SKILL.md` 保持平台改造版（`mcps: rea` 门控 + 内置说明），不覆盖。
+  工具面未变（MCP 207 个、CLI 153 个命令），因此拦截规则的 `mcp__rea_*` 前缀通配无需调整。
+  6.6/6.7 带来的能力包括：新增可选的 Kuna 静态分析 provider、JavaScript 事实与 APK 多语言表的
+  保留式查询、Ghidra 对 Windows ARM PE 与原始 m68k 的准入、`REA_JADX_OPERATION_TIMEOUT_MS`、
+  Electron `BrowserWindow` 选项的静态解析，以及一批取消/清理与 MCP schema 契约的修复。
+  技能侧只跟进上游 `references/` 的三篇文档（android / javascript / native-and-artifacts）。
+- **REA 工具改为"常驻最热 + 按需取说明"**：207 个工具的 schema 合计约 3.4 MB（≈98 万 token），
+  全量放进工具表不现实（去掉 description 只省 8%，按格式筛完仍有 48.6 万 token）。因此
+  只把 8 个最常用的直接进工具表，其余走 `SearchExtraTools` 查说明（单工具中位数约 3k token）
+  → `ExecuteExtraTool` 调用，用到才付。
+- **技能不再门控工具**：`skills/reverse-engineer-anything/SKILL.md` 去掉 `mcps: rea`，
+  退回成纯使用说明。此前声明它会让 REA 整族变成"必须先加载技能才可调"，智能体没加载时
+  直接被拒（`not unlocked in this session`）——被拒的是调用，而说明本应按需查。
 
 ## [0.1.1] - 2026-10-14
 
