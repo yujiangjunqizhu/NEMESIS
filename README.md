@@ -40,7 +40,7 @@
 NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把「对着交付产物挖漏洞」
 做成了平台的一等能力，而不是外挂一个 CLI：
 
-- **源码内置、离线可用**：REA v6.4.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
+- **源码内置、离线可用**：REA v6.7.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
   （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **207 个**逆向分析工具。
 - **按需解锁，不污染工具表**：这 207 个工具由 [`skills/reverse-engineer-anything`](skills/reverse-engineer-anything)
   门控（frontmatter `mcps: rea`）——技能被调用时才解锁，避免每个 agent 的工具表被铺满。

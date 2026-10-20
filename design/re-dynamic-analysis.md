@@ -7,7 +7,7 @@
 
 ## 1. 背景与问题
 
-NEMESIS 已把 REA（v6.4.0，MIT）作为**内置能力**接入：源码在 `rea/`，平台以 stdio MCP 拉起
+NEMESIS 已把 REA（v6.7.0，MIT）作为**内置能力**接入：源码在 `rea/`，平台以 stdio MCP 拉起
 （`node rea/scripts/rea.mjs mcp`），实测暴露 **207 个**工具，由 `skills/reverse-engineer-anything`
 （frontmatter `mcps: rea`）门控解锁。
 

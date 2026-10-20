@@ -8,6 +8,17 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
+  工具面未变（MCP 207 个、CLI 153 个命令），因此技能门控的 `mcps: rea` 与拦截规则的
+  `mcp__rea_*` 前缀通配都无需调整。6.6/6.7 带来的能力包括：新增可选的 Kuna 静态分析
+  provider、JavaScript 事实与 APK 多语言表的保留式查询、Ghidra 对 Windows ARM PE 与
+  原始 m68k 的准入、`REA_JADX_OPERATION_TIMEOUT_MS`、Electron `BrowserWindow` 选项的
+  静态解析，以及一批取消/清理与 MCP schema 契约的修复。
+  技能侧只跟进上游 `references/` 的三篇文档（android / javascript / native-and-artifacts）；
+  `SKILL.md` 保持平台改造版（`mcps: rea` 门控 + 内置说明），不覆盖。
+
 ## [0.1.1] - 2026-10-14
 
 ### 修复
