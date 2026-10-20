@@ -89,20 +89,25 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
 export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
   // 路由段含中文，pathname 可能是百分号编码，解码后再与导航 url 比较，保证高亮命中。
-  const path = (() => {
-    try {
-      return decodeURIComponent(rawPath);
-    } catch {
-      return rawPath;
-    }
-  })();
+  // 另外静态导出开了 trailingSlash，usePathname() 返回 "/system/llm/" 而导航里存的是
+  // "/system/llm"——不去尾斜杠，叶子和子项永远不高亮（main-content 里早有同样的处理）。
+  const path =
+    (() => {
+      try {
+        return decodeURIComponent(rawPath);
+      } catch {
+        return rawPath;
+      }
+    })().replace(/\/+$/, "") || "/";
 
   const isItemActive = (item: NavMainItem) => {
     if (hasSubItems(item)) {
       return item.subItems.some((sub) => path.startsWith(sub.url));
     }
 
-    return path === item.url;
+    // activePrefix 让"一组页面共用一个入口"也能高亮：设置指向 /system/settings，
+    // 但停在 /system/llm 时它仍应算选中。
+    return path === item.url || (item.activePrefix ? path.startsWith(item.activePrefix) : false);
   };
 
   const isSubItemActive = (url: string) => {

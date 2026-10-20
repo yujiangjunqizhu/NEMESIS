@@ -10,14 +10,14 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+import { SettingsTabs } from "../system/_components/settings-tabs";
 import { AccountSwitcher } from "./sidebar/account-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 import { UpdateBadge } from "./update-badge";
 
-// 任务详情页保持原样：它自带头部/Tabs 与内边距，这里不再叠加全局头部和 padding。
-function isFullBleed(pathname: string) {
+function normalizePath(pathname: string) {
   const p = (() => {
     try {
       return decodeURIComponent(pathname);
@@ -27,8 +27,18 @@ function isFullBleed(pathname: string) {
   })();
   // 静态导出开了 trailingSlash，列表页自身的 pathname 是 "/function/tasks/"，
   // 先去掉尾斜杠再判前缀，否则列表页会被误判成详情页而丢掉全局头部。
-  const normalized = p.replace(/\/+$/, "");
-  return normalized.startsWith("/function/tasks/");
+  return p.replace(/\/+$/, "");
+}
+
+// 任务详情页保持原样：它自带头部/Tabs 与内边距，这里不再叠加全局头部和 padding。
+function isFullBleed(pathname: string) {
+  return normalizePath(pathname).startsWith("/function/tasks/");
+}
+
+// 「系统」下的 8 个入口在侧栏收成了一个「设置」，靠这条页签在它们之间切换。
+function isSystemArea(pathname: string) {
+  const p = normalizePath(pathname);
+  return p === "/system" || p.startsWith("/system/");
 }
 
 export function MainContent({ children }: { children: ReactNode }) {
@@ -75,6 +85,11 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
+      {isSystemArea(pathname) && (
+        <div className="shrink-0 border-b px-4 py-2 lg:px-6">
+          <SettingsTabs />
+        </div>
+      )}
       {/* flex flex-col + overflow-y-auto：外层是固定高度（h-svh），这里拿到剩余高度。
           成为 flex 容器后，页面根的 flex-1/min-h-0 才有意义——逆向页靠它把高度传下去，
           让三栏各自滚动，而不是整页滚。其他页面的内容照样能滚（超出即出滚动条）。 */}
