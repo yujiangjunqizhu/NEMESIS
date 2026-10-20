@@ -408,8 +408,29 @@ server {
 
 - 后端：`go run ./cmd/nemesis`（不带 `-tags embedui` 则不内嵌前端）
 - 前端：`cd web && npm run dev`（`/api` 反代到后端，带热更新）
-- 测试：`go test ./...`
+- 测试：`NEMESIS_PG_PASSWORD=... ./scripts/test.sh [包路径…]`
+
+  **用这个脚本，不要直接 `go test ./...`**：测试打的是真实 PostgreSQL，包与包之间会互相污染，
+  而 `go test ./...` 默认还并行跑不同包。脚本给**每个测试包一个独立的空库**（与 CI 一致），
+  并显式把「因连不上数据库而跳过」判为失败——那种跳过在 Go 里会显示成 `ok`，是假绿。
+  密码默认 `nemesis`，本仓库的 docker-compose 用的是 `nemesisdev`，用环境变量覆盖。
+
 - Mock 预览（无后端）：`cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
+
+#### PostgreSQL 容器的重启策略
+
+PG 跑在 Docker 里时，容器必须带 `restart: unless-stopped`，否则 **Docker Desktop 重启后
+PG 不会自己回来**，后端会以「数据库不可达」启动失败——表现为"环境莫名其妙坏了"，而
+Docker 日志里没有任何错误。
+
+`docker-compose.yml` 里已经写了这条策略，但**手工 `docker run` 起的容器不会继承它**。检查与修复：
+
+```bash
+docker inspect <容器名> --format '{{.HostConfig.RestartPolicy.Name}}'   # 期望 unless-stopped
+docker update --restart unless-stopped <容器名>
+```
+
+实测：改完后重启 Docker Desktop，PG 会随守护进程一起起来（无需手工 `docker start`）。
 
 ---
 
