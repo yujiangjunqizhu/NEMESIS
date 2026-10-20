@@ -537,8 +537,10 @@ export default function ReversePage() {
         left={
           <>
             {/* ── 左：产物列表 + 概览 + 版本对比 ── */}
+            {/* 子项一律 shrink-0：flex 列里默认允许收缩，一次展开「概览」就会把上面的
+                产物列表卡挤成一条、内容被裁掉。这里要的是"整栏滚动"，不是"压缩卡片"。 */}
             <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
-              <Card>
+              <Card className="shrink-0">
                 <CardHeader>
                   <CardTitle className="text-base">已登记的产物（{artifacts.length}）</CardTitle>
                 </CardHeader>
@@ -609,7 +611,7 @@ export default function ReversePage() {
                 // 默认收起：这段（身份/二进制/签名）内容很高，展开时左栏被撑满，中间的
                 // 对话区被挤窄——而它其实只在核对样本时需要。摘要把格式与哈希前缀带出来，
                 // 不展开也能确认"我在看的是哪一个"。
-                <details>
+                <details className="shrink-0">
                   <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
                     概览
                     <span className="ml-2 font-mono text-xs opacity-70">
@@ -623,7 +625,7 @@ export default function ReversePage() {
                 </details>
               )}
 
-              <details>
+              <details className="shrink-0">
                 <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
                   版本对比：同一软件两个版本之间哪变了
                 </summary>
