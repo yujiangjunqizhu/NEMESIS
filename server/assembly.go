@@ -96,7 +96,11 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 				for _, t := range ts {
 					extra = append(extra, t)
-					allNames = append(allNames, t.Name())
+					// 核心 REA 工具**不进 Deferred**：schema 随工具表一起下发，模型可以直接调。
+					// 其余仍在 Deferred 里，靠 SearchExtraTools/ExecuteExtraTool 按需取。
+					if !reaCoreDirectTools[bareToolName(t.Name())] {
+						allNames = append(allNames, t.Name())
+					}
 					serverTools[m.Name] = append(serverTools[m.Name], t.Name())
 					if directVisible && !skillGated {
 						// directly visible and not gated → available from session start
@@ -130,7 +134,8 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				var reveal []string
 				for _, srv := range s.MCPs {
 					for _, n := range serverTools[srv] {
-						if !globalSet[n] {
+						// 核心工具本来就不延迟（direct），再列进这个块会误导模型去走两步。
+						if !globalSet[n] && !reaCoreDirectTools[bareToolName(n)] {
 							reveal = append(reveal, n)
 						}
 					}
@@ -331,6 +336,32 @@ func contains(ss []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// reaCoreDirectTools 是逆向下最常用的一批 REA 工具：它们直接进工具表（带 schema），
+// 不走 SearchExtraTools → ExecuteExtraTool 两步。
+//
+// 为什么只放这一批：REA 全套 207 个工具的 schema 合起来约 3.4 MB ≈ 98 万 token，
+// 全量直通会撑爆任何上下文，所以延迟机制本身必须保留。实测这 14 个约 19 万字节
+// ≈ 5.5 万 token/轮，换来的是日常静态/动态分析一步到位。
+//
+// 按**裸工具名**匹配（取 MCP 名最后一个 "__" 之后的部分），这样远程执行器
+// （mcp__rea_win__* 之类）只要暴露同名工具也一并直通。
+var reaCoreDirectTools = map[string]bool{
+	"open_binary": true, "search_procedures": true, "search_strings": true,
+	"xrefs": true, "read_bytes": true, "procedure_pseudo_code": true,
+	"inspect_artifact": true, "inspect_macho": true, "inspect_signature": true,
+	"inspect_binary_layout": true, "list_architectures": true,
+	"observe_native_calls": true, "inspect_electron_fuses": true, "extract_artifact": true,
+}
+
+// bareToolName 取 MCP 全名里最后一个 "__" 之后的部分（mcp__rea__xrefs → xrefs）。
+// 没有 "__" 的名字原样返回。
+func bareToolName(full string) string {
+	if i := strings.LastIndex(full, "__"); i >= 0 {
+		return full[i+2:]
+	}
+	return full
 }
 
 // buildDomainReg builds a name→CoreTool registry from a server-level ToolSet
