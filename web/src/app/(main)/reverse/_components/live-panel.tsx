@@ -179,8 +179,8 @@ export function LivePanel({
 
   if (conversationId == null) {
     return (
-      <div className="text-muted-foreground flex h-full items-center justify-center p-6 text-sm">
-        选一个产物开始对话，这里会显示智能体的实时进展。
+      <div className="text-muted-foreground flex h-full items-center justify-center p-6 text-center text-sm">
+        在中间提问后，智能体调用的 REA 工具、寄存器与调用栈会实时出现在这里。
       </div>
     );
   }

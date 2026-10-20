@@ -78,7 +78,7 @@ export function FindingDialog({ detail }: { detail: ArtifactDetail | null }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" disabled={!detail} title="把这一轮的结论登记为漏洞发现">
-          <BugIcon /> 存为发现
+          <BugIcon /> 记录发现
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">

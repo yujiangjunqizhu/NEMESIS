@@ -292,7 +292,17 @@ export default function ReversePage() {
   const [activeConvId, setActiveConvId] = React.useState<number | null>(null);
   // 面板靠它得知「对话有新步骤了」，每次自增就重新取数。
   const [tick, setTick] = React.useState(0);
-  const [panelOpen, setPanelOpen] = React.useState(true);
+  // 右栏默认收起：没有会话时它只有一句占位，却按分栏宽度吃掉四成宽度，把中间的对话
+  // 挤成一条。第一次真的进入会话（新建或点开历史）时自动展开一次；之后用户自己收起
+  // 就尊重他的选择，不再反复弹开。
+  const [panelOpen, setPanelOpen] = React.useState(false);
+  const autoOpenedPanel = React.useRef(false);
+  React.useEffect(() => {
+    if (activeConvId != null && !autoOpenedPanel.current) {
+      autoOpenedPanel.current = true;
+      setPanelOpen(true);
+    }
+  }, [activeConvId]);
   // 窄屏没有横向三栏的余地，退回上下堆叠；分栏的拖动也就无从谈起。
   const isLg = useIsLg();
 
@@ -501,7 +511,7 @@ export default function ReversePage() {
           <FindingDialog detail={detail} />
           <Button variant="outline" asChild title="查看全部发现">
             <Link href="/function/findings">
-              <BugIcon /> 发现
+              <BugIcon /> 全部发现
             </Link>
           </Button>
           <Button onClick={() => setBrowserOpen(true)} disabled={busy}>

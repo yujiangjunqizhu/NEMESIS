@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { ArrowUpIcon, Loader2Icon, SparklesIcon, Square } from "lucide-react";
+import { ArrowUpIcon, Loader2Icon, PaperclipIcon, SparklesIcon, Square, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Transcript } from "@/components/transcript";
@@ -11,7 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { mergeActivities } from "@/lib/activity-merge";
 import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
-import type { Activity } from "@/lib/types";
+import { appendUploads } from "@/lib/task-uploads";
+import type { Activity, ChatAttachment } from "@/lib/types";
 
 // 对话式逆向的主输入面：智能体自己决定调哪些 REA 工具，面板跟着它的调用走。
 //
@@ -59,6 +60,33 @@ export function ChatLane({
   // 记住这次发送属于哪个会话。
   const convRef = React.useRef<number | null>(conversationId);
   convRef.current = conversationId;
+
+  // 附件：拖进来或点回形针选，先上传到暂存区拿绝对路径，发送时折进消息正文
+  // （智能体用 Read/Bash 按路径打开）。暂存区不需要先有会话，所以首条消息也能带文件。
+  const [attachments, setAttachments] = React.useState<ChatAttachment[]>([]);
+  const [uploading, setUploading] = React.useState(false);
+  const [dragging, setDragging] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const draftIdRef = React.useRef("");
+
+  async function uploadFiles(list: FileList | null) {
+    const arr = list ? Array.from(list) : [];
+    if (arr.length === 0 || uploading) return;
+    if (!draftIdRef.current) {
+      draftIdRef.current =
+        globalThis.crypto?.randomUUID?.() ?? `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    }
+    setUploading(true);
+    try {
+      const r = await api.chatUpload("staging", draftIdRef.current, arr);
+      setAttachments((prev) => [...prev, ...r.attachments]);
+    } catch (e) {
+      toast.error("上传失败：" + (e as Error).message);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
 
   // 换会话就重载：历史 + 游标都归零，否则会把上一条会话的步骤混进来。
   React.useEffect(() => {
@@ -127,7 +155,7 @@ export function ChatLane({
   }, [conversationId, running]);
 
   // 只有用户本来就在底部时才跟着贴底。原先是无条件 scrollTop = scrollHeight，
-// 长会话里每秒一次轮询都把你拽回最下面——想往回翻根本翻不了，这是"一直在下拉"的来源。
+  // 长会话里每秒一次轮询都把你拽回最下面——想往回翻根本翻不了，这是"一直在下拉"的来源。
   function onScroll() {
     const el = scrollRef.current;
     if (!el) return;
@@ -159,26 +187,34 @@ export function ChatLane({
 
   // text 只给「一键任务」用：点按钮时直接把手上的问法发出去，不经过输入框。
   async function send(text?: string) {
-    const msg = (text ?? input).trim();
-    if (!msg) return;
+    const typed = (text ?? input).trim();
+    if (!typed && attachments.length === 0) return;
+    // 会话标题用用户自己写的那句；附件清单只折进正文——否则标题里会塞满绝对路径。
+    const msg = attachments.length > 0 ? appendUploads(typed, attachments) : typed;
     setInput("");
     try {
       let id = convRef.current;
       if (id == null) {
         if (artifactId == null) {
           toast.error("请先选择一个产物");
-          setInput(msg);
+          setInput(typed);
           return;
         }
         // 懒创建：绑定产物、用选定的智能体（默认 reverse——它的 REA 工具由技能门控解锁）。
-        const conv = await api.createConversation(agentKey || "reverse", msg.slice(0, 40), null, artifactId);
+        const conv = await api.createConversation(
+          agentKey || "reverse",
+          (typed || "带附件的提问").slice(0, 40),
+          null,
+          artifactId,
+        );
         id = conv.id;
         onConversationReady(id);
       }
       await api.sendConversationMessage(id, msg);
+      setAttachments([]); // 发送成功才清；失败留着重试
       setRunning(true); // 立刻开始轮询
     } catch (e) {
-      setInput(msg); // 发失败就还给用户，别把字吞了
+      setInput(typed); // 发失败就还给用户，别把字吞了
       toast.error("发送失败：" + (e as Error).message);
     }
   }
@@ -202,7 +238,32 @@ export function ChatLane({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // 拖放是纯指针操作；等价的键盘/无障碍入口是下面那个「添加文件」回形针按钮，
+    // 所以这里不再给容器加 role/tabIndex（那只会多出一个无标签的可聚焦元素）。
+    // biome-ignore lint/a11y/noStaticElementInteractions: 键盘等价入口由回形针按钮提供
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        // 只接文件；选中文字拖过来不该触发上传 UI。
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        // 拖过内部子元素也会触发 dragleave，relatedTarget 还在容器里就不算离开。
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        void uploadFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragging && (
+        <div className="bg-background/80 pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-md border-2 border-dashed border-primary">
+          <span className="text-sm font-medium">松手即作为附件加入这条消息</span>
+        </div>
+      )}
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {loading && messages.length === 0 ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">
@@ -258,11 +319,50 @@ export function ChatLane({
       </div>
 
       <div className="border-t p-3">
+        {attachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5">
+            {attachments.map((a) => (
+              <span
+                key={a.abs ?? a.path}
+                className="bg-muted flex max-w-56 items-center gap-1 rounded px-2 py-0.5 text-xs"
+                title={a.abs ?? a.path}
+              >
+                <PaperclipIcon className="size-3 shrink-0" />
+                <span className="truncate">{a.name}</span>
+                <button
+                  type="button"
+                  aria-label={`移除附件 ${a.name}`}
+                  className="hover:text-foreground text-muted-foreground"
+                  onClick={() => setAttachments((prev) => prev.filter((x) => x !== a))}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => void uploadFiles(e.target.files)}
+        />
         <div className="flex items-end gap-2">
+          <Button
+            size="icon"
+            variant="ghost"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            title="添加文件（也可以直接拖进对话区）"
+            aria-label="添加文件"
+          >
+            {uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon />}
+          </Button>
           <Textarea
             className="max-h-40 min-h-10 min-w-0 flex-1 resize-none"
             rows={1}
-            placeholder="描述你想知道什么…"
+            placeholder="描述你想知道什么…（文件可直接拖进来）"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -276,7 +376,13 @@ export function ChatLane({
               <Square className="size-3.5 fill-current" />
             </Button>
           ) : (
-            <Button size="icon" onClick={() => void send()} disabled={!input.trim()} title="发送" aria-label="发送消息">
+            <Button
+              size="icon"
+              onClick={() => void send()}
+              disabled={(!input.trim() && attachments.length === 0) || uploading}
+              title="发送"
+              aria-label="发送消息"
+            >
               <ArrowUpIcon />
             </Button>
           )}
