@@ -438,18 +438,24 @@ export function ObservePanel({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">命中（{hitEvents.length}）</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {hitEvents.length === 0 ? (
-                <p className="text-muted-foreground text-sm">观察窗口内没有断点命中。</p>
-              ) : (
-                hitEvents.map((e) => <EventRow key={e.sequence} e={e} />)
-              )}
-            </CardContent>
-          </Card>
+          {/* 有会话时这次运行已经落库，「运行」页签会渲染同一批命中（并自动切过去）。
+              这里不再重复列一遍；运行摘要与样本输出在那边没有，仍保留在这里。 */}
+          {conversationId ? (
+            <p className="text-muted-foreground text-xs">命中已记入本会话，在「运行」页签查看（跑完会自动切过去）。</p>
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">命中（{hitEvents.length}）</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {hitEvents.length === 0 ? (
+                  <p className="text-muted-foreground text-sm">观察窗口内没有断点命中。</p>
+                ) : (
+                  hitEvents.map((e) => <EventRow key={e.sequence} e={e} />)
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {capturedText.trim() !== "" && (
             <Card>
@@ -459,9 +465,7 @@ export function ObservePanel({
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 font-mono text-xs">
-                  {capturedText}
-                </pre>
+                <pre className="bg-muted max-h-80 overflow-auto rounded-md p-3 font-mono text-xs">{capturedText}</pre>
               </CardContent>
             </Card>
           )}

@@ -2,8 +2,12 @@
 
 import * as React from "react";
 
+import Link from "next/link";
+
 import {
+  BugIcon,
   CheckCircle2Icon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleSlashIcon,
@@ -311,6 +315,10 @@ export default function ReversePage() {
       .catch(() => {});
   }, []);
 
+  // 智能体列表还没加载出来、或该 key 不在列表里时，宁可不显示名字，也不要把 "reverse"
+  // 这种内部 key 摆给用户看（既有注释也说过：小白看不懂 reverse #6 是什么）。
+  const pendingAgentName = pendingAgent ? chatAgents.find((a) => a.key === pendingAgent)?.name : undefined;
+
   // 版本对比
   const [cmpLeft, setCmpLeft] = React.useState("");
   const [cmpRight, setCmpRight] = React.useState("");
@@ -359,6 +367,19 @@ export default function ReversePage() {
     // select 依赖 conversations，放进依赖会反复触发；这里只求开屏选一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadList]);
+
+  // 版本对比的两个下拉。以前每次都要先点两次选产物；现在默认「左=当前产物、右=另一个
+  // 最新的产物」，用户自己选过就不再覆盖。「同一软件两个版本之间哪变了」正是这里最常用
+  // 的入口，预填能省掉两次交互。
+  React.useEffect(() => {
+    if (!detail) return;
+    setCmpLeft((prev) => prev || String(detail.id));
+    setCmpRight((prev) => {
+      if (prev) return prev;
+      const other = artifacts.find((a) => a.id !== detail.id);
+      return other ? String(other.id) : "";
+    });
+  }, [detail, artifacts]);
 
   // 首次发言后会话才存在，补进列表并选中它。
   function onConversationReady(id: number) {
@@ -478,6 +499,11 @@ export default function ReversePage() {
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
           <FindingDialog detail={detail} />
+          <Button variant="outline" asChild title="查看全部发现">
+            <Link href="/function/findings">
+              <BugIcon /> 发现
+            </Link>
+          </Button>
           <Button onClick={() => setBrowserOpen(true)} disabled={busy}>
             <FolderOpenIcon className={busy ? "animate-pulse" : ""} />
             {busy ? "分析中…" : "登记产物"}
@@ -690,18 +716,35 @@ export default function ReversePage() {
                         onClick={() => setActiveConvId(null)}
                         className="border-primary bg-primary/10 text-primary rounded-md border px-2 py-1 text-xs"
                       >
-                        新会话（{pendingAgent}）· 未发送
+                        新会话{pendingAgentName ? `（${pendingAgentName}）` : ""} · 未发送
                       </button>
                     )}
-                    <div className="relative">
+                    <div className="relative flex items-center gap-0.5">
+                      {/* 以前「+ 新会话」会先弹一个智能体列表让人选，而默认值就是 reverse
+                      ——逆向工作台里九成九都该用它。现在主按钮直接开一条默认会话，想换
+                      智能体才点右边的小箭头。 */}
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 px-2 text-xs"
-                        onClick={() => setAgentPickerOpen((o) => !o)}
-                        title="新建一条会话（选智能体）"
+                        onClick={() => {
+                          setPendingAgent("reverse");
+                          setActiveConvId(null);
+                          setAgentPickerOpen(false);
+                        }}
+                        title="新建一条会话（默认「逆向漏洞挖掘」智能体）"
                       >
                         + 新会话
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 w-6 px-0"
+                        onClick={() => setAgentPickerOpen((o) => !o)}
+                        title="用其他智能体新建会话"
+                        aria-label="用其他智能体新建会话"
+                      >
+                        <ChevronDownIcon className="size-3.5" />
                       </Button>
                       {agentPickerOpen && (
                         <div className="bg-popover absolute top-full left-0 z-20 mt-1 grid w-44 gap-0.5 rounded-md border p-1 shadow-md">

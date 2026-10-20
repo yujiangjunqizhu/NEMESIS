@@ -240,7 +240,12 @@ export function LivePanel({
                   artifactId={detail.id}
                   isMachO={(detail.format ?? "").startsWith("mach-o")}
                   conversationId={conversationId}
-                  onRecorded={() => setManualTick((t) => t + 1)}
+                  onRecorded={() => {
+                    // 手动跑完的观察已经写进会话了。让它直接落到「运行」页签，而不是
+                    // 留在「调试」里再渲染一份同样的命中——同一批事件看两遍。
+                    setManualTick((t) => t + 1);
+                    setTab("events");
+                  }}
                 />
               </div>
             </details>
@@ -292,7 +297,11 @@ export function LivePanel({
       <TabsContent value="memory" className="min-h-0 flex-1 overflow-auto">
         {/* 内存原本写的是"需要分析引擎，当前没有配置"——这是错的：Ghidra 12.1.4 配置完好
             （rea doctor 报 available: true），read_bytes 实测能读出字节。现在直接给读表。 */}
-        {detail == null ? <Empty text="还没有选中产物，读不了内存。" /> : <MemoryPanel artifactId={detail.id} format={detail.format} />}
+        {detail == null ? (
+          <Empty text="还没有选中产物，读不了内存。" />
+        ) : (
+          <MemoryPanel artifactId={detail.id} format={detail.format} />
+        )}
       </TabsContent>
 
       {/* 调试视图内容自己带滚动（各窗格独立滚），所以这里 overflow-hidden 而不是

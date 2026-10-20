@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+
 import { BugIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -60,7 +61,7 @@ export function FindingDialog({ detail }: { detail: ArtifactDetail | null }) {
         summary: summary.trim(),
         evidence: evidence.trim(),
       });
-      toast.success(`已写入「发现」#${r.id}，可在左侧「发现」页查看`);
+      toast.success(`已写入「发现」#${r.id}，可在「发现」页查看`);
       setOpen(false);
       setName("");
       setVulnclass("");
