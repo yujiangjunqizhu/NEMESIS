@@ -8,8 +8,9 @@
 ## 1. 背景与问题
 
 NEMESIS 已把 REA（v6.7.0，MIT）作为**内置能力**接入：源码在 `rea/`，平台以 stdio MCP 拉起
-（`node rea/scripts/rea.mjs mcp`），实测暴露 **207 个**工具，由 `skills/reverse-engineer-anything`
-（frontmatter `mcps: rea`）门控解锁。
+（`node rea/scripts/rea.mjs mcp`），实测暴露 **207 个**工具。工具的 `schema` 按需获取
+（`SearchExtraTools` 查说明 → `ExecuteExtraTool` 调用），8 个最常用的直接进工具表；
+`skills/reverse-engineer-anything` 只作使用说明、不门控工具。
 
 但 REA 的能力分两类，落进容器后命运完全不同：
 
@@ -176,9 +177,9 @@ QEMU/`qemu-user`/firmware-analysis-toolkit 这类**全系统仿真**不在 REA �
 
 按"由谁决定用哪个执行器"分三档，建议渐进采用：
 
-1. **技能门控（起步，零代码）**：把 `skills/reverse-engineer-anything/SKILL.md` 的
-   `mcps:` 扩展为多执行器（如 `mcps: rea, rea_win, rea_android`）。技能被调用时才解锁这些命名空间，
-   并在技能正文里写清**按目标挑执行器**的规则（PE→`rea_win`；APK→`rea_android`；本地 ELF→`rea`）。
+1. **不门控（当前做法）**：不声明 `mcps:`，执行器由 agent 的 MCP 可见性直接授予，随时可调；
+   技能正文写明**按目标挑执行器**的规则（PE→`rea_win`；APK→`rea_android`；本地 ELF→`rea`）。
+   （曾用技能门控，但会造成"没加载技能就被拒"的硬失败，已弃用；上下文靠 schema 按需取控制。）
 2. **按 agent 绑定（中期）**：用 `agent_visibility` 把具体执行器只给相关 agent，
    避免所有 agent 都背着三套工具表。
 3. **平台侧路由（远期，需代码）**：在"注册/刷新 MCP"时按目标类型自动建议/预选执行器。
@@ -189,7 +190,8 @@ QEMU/`qemu-user`/firmware-analysis-toolkit 这类**全系统仿真**不在 REA �
 ### 5.3 上下文膨胀的对策
 
 - 不用的执行器**不启用**（默认只留 `rea`）。
-- 一律**技能门控**，避免常驻铺满工具表。
+- 靠**schema 按需取**（`SearchExtraTools`）而不是门控来控制上下文：单个工具说明中位数约 11 KB
+  （≈3k token），用到才取；只有最常用的一小批常驻工具表。
 - 优先"一次会话只对一个执行器取证"，而不是并行撒网。
 - 若某执行器只有个别能力需要（例如只要 IDA），可在 UI 里只勾选少数工具（MCP 工具无 `tools` 行、
   不吃按工具的启停——**这条限制要么接受，要么另立机制**，见 §10 未决问题）。

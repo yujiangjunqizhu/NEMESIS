@@ -42,8 +42,12 @@ NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把
 
 - **源码内置、离线可用**：REA v6.7.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
   （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **207 个**逆向分析工具。
-- **按需解锁，不污染工具表**：这 207 个工具由 [`skills/reverse-engineer-anything`](skills/reverse-engineer-anything)
-  门控（frontmatter `mcps: rea`）——技能被调用时才解锁，避免每个 agent 的工具表被铺满。
+- **按需取说明，不污染工具表**：207 个工具的 schema 合计约 3.4 MB，全量塞进工具表不现实。
+  平台只把 8 个最常用工具（`open_binary` / `search_procedures` / `xrefs` / `read_bytes` …）
+  直接放进工具表，其余走按需路径：用 `SearchExtraTools` 查工具说明（中位数约 3k token），
+  再用 `ExecuteExtraTool` 调用——**用到哪个才取哪个**。
+  [`skills/reverse-engineer-anything`](skills/reverse-engineer-anything) 是这套工具的**使用说明**，
+  不门控任何工具（不声明 `mcps:`）：工具由 agent 的 MCP 可见性直接授予，随时可调。
 - **专用 agent**：内置的「**逆向漏洞挖掘**」（key `reverse`）面向二进制 / 安装包 / 固件 / 脚本 /
   Electron 应用，自己做规划、执行与对抗式验证，并把确认的漏洞与资产回写进知识图谱。
 - **分析引擎全部可选**：核心静态分析只依赖 Node 即可运行。反编译与调试引擎（Ghidra / IDA /

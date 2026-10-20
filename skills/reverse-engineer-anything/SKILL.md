@@ -1,12 +1,13 @@
 ---
 name: reverse-engineer-anything
 description: Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with REA. Use shipped-artifact or requested runtime evidence to explain features, compare versions, decompile code, or guide a reconstruction. Skip REA for ordinary source-repository architecture analysis.
-mcps: rea
-# 若平台注册了远程执行器（见 README「逆向执行器拓扑」），把它们的 MCP 名一并列上，
-# 例如： mcps: [rea, rea_win, rea_android]
 ---
 
 # REA
+
+<!-- NEMESIS 注记：本技能**不再声明 mcps**，因此不门控任何工具。REA 工具由 agent 的
+     MCP 可见性直接授予、随时可调；本文件只是使用说明。早先声明 `mcps: rea` 会把 REA
+     整族变成"必须先加载本技能才可调"，智能体没加载时会被直接拒绝。 -->
 
 Use REA when a claim depends on a shipped binary or package, decompilation,
 passive application runtime evidence, or comparison with

@@ -348,11 +348,9 @@ func contains(ss []string, v string) bool {
 // 按**裸工具名**匹配（取 MCP 名最后一个 "__" 之后的部分），这样远程执行器
 // （mcp__rea_win__* 之类）只要暴露同名工具也一并直通。
 var reaCoreDirectTools = map[string]bool{
-	"open_binary": true, "search_procedures": true, "search_strings": true,
-	"xrefs": true, "read_bytes": true, "procedure_pseudo_code": true,
-	"inspect_artifact": true, "inspect_macho": true, "inspect_signature": true,
-	"inspect_binary_layout": true, "list_architectures": true,
-	"observe_native_calls": true, "inspect_electron_fuses": true, "extract_artifact": true,
+	"open_binary": true, "list_architectures": true, "search_procedures": true,
+	"search_strings": true, "xrefs": true, "read_bytes": true,
+	"procedure_pseudo_code": true, "inspect_macho": true,
 }
 
 // bareToolName 取 MCP 全名里最后一个 "__" 之后的部分（mcp__rea__xrefs → xrefs）。
