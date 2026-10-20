@@ -78,7 +78,9 @@ export function ThreeColumns({
         minSize="12rem"
         maxSize="34rem"
         groupResizeBehavior="preserve-pixel-size"
-        className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto pr-1.5"
+        // overflow-hidden 而不是 auto：左栏里已经有自己的滚动容器，两层滚动会生出两条
+        // 滚动条、并让"到底该滚谁"变得不确定。这里只负责裁剪到分栏边界。
+        className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden pr-1.5"
       >
         {left}
       </ResizablePanel>

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { CopyButton } from "@/components/copy-button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,7 +74,9 @@ function ProbeStatus({ status }: { status: ArtifactProbe["status"] }) {
 function KV({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex gap-3 py-1 text-sm">
-      <span className="text-muted-foreground w-32 shrink-0">{k}</span>
+      {/* 标签列从 w-32 收到 w-20：左栏只有 17rem，w-32(128px) 把取值挤到不足 100px，
+          SHA 这类长值截断后只剩几个字符。最长的标签「容器格式」也只要 80px。 */}
+      <span className="text-muted-foreground w-20 shrink-0">{k}</span>
       <span className="min-w-0 break-all">{v}</span>
     </div>
   );
@@ -97,22 +100,28 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
           <CardTitle className="text-base">身份</CardTitle>
         </CardHeader>
         <CardContent>
-          <KV k="名称" v={<span className="font-medium">{detail.name}</span>} />
+          {/* 名称/格式/大小不在这里重复：产物列表每行已经显示，中栏对话标题也带着。
+              这里只留"核对样本时才会看"的东西。 */}
           <KV
-            k="格式 / 架构"
+            k="SHA-256"
             v={
-              detail.format ? (
-                <span className="flex flex-wrap gap-1.5">
-                  <Badge variant="outline">{detail.format}</Badge>
-                  {detail.architecture && <Badge variant="outline">{detail.architecture}</Badge>}
-                </span>
-              ) : (
-                <span className="text-muted-foreground">未识别</span>
-              )
+              <span className="flex min-w-0 items-center gap-1.5">
+                {/* 整串 64 位十六进制在窄栏里会折成四五行，把卡片撑得比别的都高。
+                    截断显示，完整值留在 title 与复制按钮里。 */}
+                <code className="truncate font-mono text-xs" title={detail.sha256}>
+                  {detail.sha256 ? `${detail.sha256.slice(0, 16)}…` : "—"}
+                </code>
+                <CopyButton
+                  text={detail.sha256}
+                  label={null}
+                  size="icon"
+                  variant="ghost"
+                  className="size-6 shrink-0"
+                  successMessage="已复制 SHA-256"
+                />
+              </span>
             }
           />
-          <KV k="大小" v={fmtSize(detail.size_bytes)} />
-          <KV k="SHA-256" v={<code className="font-mono text-xs">{detail.sha256}</code>} />
           <KV k="路径" v={<code className="font-mono text-xs">{detail.path}</code>} />
           {detail.note && <KV k="备注" v={detail.note} />}
         </CardContent>
@@ -597,8 +606,17 @@ export default function ReversePage() {
               </Card>
 
               {detail && (
-                <details open>
-                  <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">概览</summary>
+                // 默认收起：这段（身份/二进制/签名）内容很高，展开时左栏被撑满，中间的
+                // 对话区被挤窄——而它其实只在核对样本时需要。摘要把格式与哈希前缀带出来，
+                // 不展开也能确认"我在看的是哪一个"。
+                <details>
+                  <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+                    概览
+                    <span className="ml-2 font-mono text-xs opacity-70">
+                      {detail.format ?? "?"}
+                      {detail.sha256 ? ` · ${detail.sha256.slice(0, 12)}…` : ""}
+                    </span>
+                  </summary>
                   <div className="pt-2">
                     <Overview detail={detail} />
                   </div>
@@ -658,7 +676,8 @@ export default function ReversePage() {
         middle={
           <>
             {/* ── 中：对话（对比结果占用同一位置）── */}
-            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
+            {/* flex-1 必须加：否则卡片按内容高度收缩，输入框停在中途，下面留一大片空白。 */}
+            <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-0">
               <CardHeader className="shrink-0 border-b py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="min-w-0 truncate text-sm">
