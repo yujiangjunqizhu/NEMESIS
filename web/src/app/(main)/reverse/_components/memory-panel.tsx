@@ -11,7 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import type { MemoryReadReply } from "@/lib/types";
+import type { ListingSection, MemoryReadReply } from "@/lib/types";
 
 // 内存视图：按地址读原始字节，以标准 hex dump 呈现（偏移 / 十六进制 / ASCII）。
 //
@@ -79,11 +79,43 @@ export function toAscii(bytes: string[]) {
 
 // 各格式的默认加载基址。PE 与 Mach-O 的首选地址不同，给错会让用户第一次点下去就
 // 读到未映射（然后以为功能坏了）。
+// 按格式给的**兜底**地址。只在分节表还没取到时用。
+// PE 这里只能给一个猜测：同一个 "pe" 既可能是 x64（基址 0x140000000）也可能是 32 位
+// （0x400000），见下面 deriveImageBase 的说明。
 function defaultAddress(format?: string | null) {
   const f = (format ?? "").toLowerCase();
   if (f.startsWith("mach-o")) return "0x100000000";
-  if (f === "pe") return "0x140000000";
+  if (f === "pe") return "0x400000";
   return "0x0";
+}
+
+// 镜像基址从分节表推：最小节的 VMA 向下对齐到 64 KB。
+//
+// 不能按格式写死。实测 FinClaw-0.1.12-win-x64.exe：名字是 x64、平台也识别成 "pe"，
+// 但主程序其实是 **coff-i386** 的 NSIS 存根——按 x64 基址 0x140000000 去读，REA 直接
+// 回 "Analysis input is invalid"；而 0x400000 读回来正是 MZ 头。分节表的 VMA 是加载后
+// 的地址，最小那个向下对齐就是基址，对 32/64 位都成立。
+//
+// 用 Math.floor 而不是 `& ~0xffff`：JS 的位运算会截成 32 位有符号整数，0x140000000
+// 这么算会溢出成负数。
+const baseCache = new Map<number, string>();
+
+async function deriveImageBase(artifactId: number): Promise<string | null> {
+  const hit = baseCache.get(artifactId);
+  if (hit) return hit;
+  try {
+    const page = await api.reverseListing<ListingSection>(artifactId, "sections");
+    const vas = (page.rows ?? [])
+      .map((r) => Number(r.vma))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    if (vas.length === 0) return null;
+    const base = Math.floor(Math.min(...vas) / 0x10000) * 0x10000;
+    const addr = "0x" + base.toString(16);
+    baseCache.set(artifactId, addr);
+    return addr;
+  } catch {
+    return null; // 取不到就沿用格式兜底，不阻断读内存
+  }
 }
 
 export function MemoryPanel({ artifactId, format }: { artifactId: number; format?: string | null }) {
@@ -92,6 +124,19 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
   const lenKey = `${LS_LEN}.${artifactId}`;
   const [address, setAddress] = React.useState(() => readLS(addrKey, defaultAddress(format)));
   const [length, setLength] = React.useState(() => readLS(lenKey, "256"));
+
+  // 分节表到了再校正默认地址。用户手动改过（localStorage 里有值）就不动他的。
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.localStorage.getItem(addrKey)) return;
+    let cancelled = false;
+    void deriveImageBase(artifactId).then((base) => {
+      if (!cancelled && base) setAddress(base);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [artifactId, addrKey]);
   const [busy, setBusy] = React.useState(false);
   const [reply, setReply] = React.useState<MemoryReadReply | null>(null);
 
