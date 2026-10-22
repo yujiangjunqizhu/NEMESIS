@@ -574,6 +574,31 @@ type steerHooks struct {
 	limit int
 	// label 形如 "worker-1 · #42"，只用于日志。
 	label string
+	// stall 是「连续多少次工具调用没有写回」的计数（指针共享，见 nudges 的说明）。
+	// 超过 stallLimit 时拦下一次调用并提醒收口：实测一条意图可以在同一个 lldb
+	// 断点上反复试错上百轮，最后结论只有一句——预算全花在同一个子问题上。
+	stall      *atomic.Int64
+	stallLimit int
+}
+
+// stallNudgeLimit 是连续无写回的工具调用次数阈值。12 次大约是"读了 12 次证据、
+// 改了 12 版脚本"——到这一步模型通常已经有足够信息写结论了。
+const stallNudgeLimit = 12
+
+// stallNudge 是进度提醒。它不是硬停：拦下一次工具调用、把消息交回模型，让它自己
+// 决定收口还是换路子。真正硬性的步数上限仍由 agent 的 max_turns 负责。
+const stallNudge = "【进度提醒】你已经连续 %d 次工具调用没有写回任何东西（没有 record_fact / report_finding / insert_assets）。" +
+	"请现在收口：把已经确认的结论写回；如果是在反复调试同一个问题（同一个断点、同一个脚本改来改去），停止试错——" +
+	"把当前观察和未解决的问题记成事实，然后结束本意图。不要把剩余预算继续耗在同一个子问题上。"
+
+// writeBackTools 是能让意图"有产出"的工具。其余工具（Bash/Read/REA 查询…）只算
+// 取证，连续调用它们不推进任何东西。
+func isWriteBackTool(name string) bool {
+	switch name {
+	case "report_finding", "record_fact", "insert_assets", "update_finding_report":
+		return true
+	}
+	return false
 }
 
 // 空转回合(只有思考、既无正文也无工具调用)续跑次数的默认值，与 SDK 空响应重试的
@@ -615,6 +640,13 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 		return true, "【规划者实时纠偏】" + msg +
 			"\n（这是规划者对本意图的即时指令；本次工具调用未执行，请据此调整下一步。若与你当前打算冲突，以此为准。）", nil
 	}
+	if h.stall != nil && h.stallLimit > 0 && !isWriteBackTool(name) {
+		if h.stall.Add(1) >= int64(h.stallLimit) {
+			h.stall.Store(0)
+			log.Printf("[work %s] 连续 %d 次无写回，注入收口提醒", h.label, h.stallLimit)
+			return true, fmt.Sprintf(stallNudge, h.stallLimit), nil
+		}
+	}
 	if h.inner != nil {
 		return h.inner.PreToolUse(ctx, name, input)
 	}
@@ -624,6 +656,10 @@ func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (
 func (h steerHooks) PostToolUse(ctx context.Context, name string, input, result []byte, isErr bool) {
 	if h.inner != nil {
 		h.inner.PostToolUse(ctx, name, input, result, isErr)
+	}
+	// 只有成功的写回才清零：失败的 report_finding 什么都没推进，不该重置计数。
+	if h.stall != nil && !isErr && isWriteBackTool(name) {
+		h.stall.Store(0)
 	}
 }
 
@@ -1042,11 +1078,13 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// nudges 有意建在 model_error 重跑循环之外:空转续跑的上限是「这条意图」的总量，
 	// 重跑一轮不该把额度清零重来。
 	hooks := steerHooks{
-		inner:  t.Guard.Hooks(),
-		drain:  func() (string, bool) { return e.drainSteer(iid) },
-		nudges: &atomic.Int64{},
-		limit:  e.emptyTurnNudgeLimit(),
-		label:  label,
+		inner:      t.Guard.Hooks(),
+		drain:      func() (string, bool) { return e.drainSteer(iid) },
+		nudges:     &atomic.Int64{},
+		limit:      e.emptyTurnNudgeLimit(),
+		label:      label,
+		stall:      &atomic.Int64{},
+		stallLimit: stallNudgeLimit,
 	}
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)
