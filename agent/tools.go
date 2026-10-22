@@ -178,6 +178,8 @@ func (t *ToolSet) SetTaskID(id int64) { t.taskID = id }
 // 这里的可空性是契约的一部分。
 type standaloneFindings interface {
 	AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64) (int64, error)
+	// 对话路径没有 reporter 触发器，report_finding 要能把详细报告一并写进去。
+	SetFindingReport(id int64, report string) (int64, error)
 }
 
 // SetStandaloneFindings 注入"无探索图"时的漏洞落库通道。
@@ -1264,12 +1266,14 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
 		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
 		"evidence":         str("证据/PoC 文本"),
+		"report":           str("可选：详细报告（Markdown 全文）。逆向工作台对话里登记的漏洞没有任务上下文，不会有 reporter 智能体替你补写——这种场景强烈建议直接填完整报告。"),
 		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
 		"traffic_refs": map[string]any{"type": "array", "description": "可选；HTTP/HTTPS 漏洞先检索并逐条核实请求/响应确实支持漏洞结论，再按复现顺序填写真实 ID。TCP 等非 HTTP 漏洞、未采集或找不到确切记录时省略或传 []，不阻止上报；可在 evidence 说明原因并提供其他可验证证据。不要猜测 ID、按域名/时间推定关联或仅为补包重复探测。用途 baseline 正常对照 / proof 漏洞证明 / verification 补充验证 / supporting 辅助证据。",
 			"items": obj(map[string]any{"traffic_id": str("traffic_search 返回的真实流量 ID"), "role": map[string]any{"type": "string", "enum": []string{"baseline", "proof", "verification", "supporting"}}, "note": str("该流量如何支持漏洞结论")}, "traffic_id")},
 	}, "vulnclass", "severity", "summary"), func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 		var a struct {
 			VulnClass, Name, Severity, Summary, Evidence string
+			Report                                       string            `json:"report"`
 			IntentID                                     json.RawMessage   `json:"intent_id"`
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
@@ -1288,6 +1292,13 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf("登记漏洞失败：" + err.Error()), nil
 			}
+			// 对话路径没有 reporter 触发链，报告只能由调用方一起交上来。
+			reportSaved := false
+			if strings.TrimSpace(a.Report) != "" {
+				if _, rerr := t.standaloneFindings.SetFindingReport(fid, a.Report); rerr == nil {
+					reportSaved = true
+				}
+			}
 			t.writes.Findings++
 			if t.notifyFinding != nil {
 				t.notifyFinding(0, a.Summary)
@@ -1297,6 +1308,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			raw, _ := json.Marshal(map[string]any{
 				"finding_id": fid, "vulnclass": a.VulnClass, "name": a.Name,
 				"severity": a.Severity, "summary": a.Summary,
+				"report_saved":    reportSaved,
 				"evidence_status": "not_bound",
 				"evidence_note":   "已登记到「发现」列表。本次运行没有任务上下文，因此没有探索图节点；如需绑定 HTTP 流量证据，请在漏洞页面人工关联。",
 			})

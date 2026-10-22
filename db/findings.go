@@ -710,6 +710,13 @@ func (d *DB) SetFindingReportByNodeID(nodeID int64, report string) (int64, error
 	return d.SetFindingReportVersionByNodeID(context.Background(), nodeID, report, nil)
 }
 
+// SetFindingReport writes the Markdown report by finding row id. This is the
+// standalone path: a finding registered from the reverse workbench has no
+// exploration node, so it can only be addressed by its own id.
+func (d *DB) SetFindingReport(id int64, report string) (int64, error) {
+	return d.setFindingCol(id, "report", "report", report)
+}
+
 // setFindingCol updates one text column on the standalone finding row AND mirrors
 // the new value into the originating exploration node's payload under jsonKey, so the
 // per-task 发现 Tab (which reads the node payload, not this table) stays in sync.

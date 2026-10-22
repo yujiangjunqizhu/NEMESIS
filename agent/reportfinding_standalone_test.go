@@ -11,12 +11,21 @@ import (
 type fakeStandalone struct {
 	names     []string
 	summaries []string
+	reports   map[int64]string
 }
 
 func (f *fakeStandalone) AddFinding(_, _ int64, _, name, _, summary, _, _ string, _ []int64) (int64, error) {
 	f.names = append(f.names, name)
 	f.summaries = append(f.summaries, summary)
 	return 42, nil
+}
+
+func (f *fakeStandalone) SetFindingReport(id int64, report string) (int64, error) {
+	if f.reports == nil {
+		f.reports = map[int64]string{}
+	}
+	f.reports[id] = report
+	return 1, nil
 }
 
 // 逆向工作台跑在对话里，天生没有探索图。原先 report_finding 遇到这种情况直接拒绝，
@@ -55,10 +64,27 @@ func TestReportFindingFallsBackToStandaloneWhenNoExploration(t *testing.T) {
 	}
 }
 
+// 逆向工作台的对话路径没有 reporter 触发链；不带 report 的漏洞会永远停在
+// 「暂无详细报告」。这条钉住：调用方一并交上来的报告必须落到刚建的那条记录上。
+func TestReportFindingStandalonePersistsInlineReport(t *testing.T) {
+	rec := &fakeStandalone{}
+	ts := NewToolSet(nil, "reverse")
+	ts.SetStandaloneFindings(rec)
+
+	_, err := ts.addFinding().Call(context.Background(), json.RawMessage(
+		`{"vulnclass":"栈溢出","name":"hello_overflow","severity":"high","summary":"s","evidence":"e",`+
+			`"report":"# 报告\n\n正文"}`), nil)
+	if err != nil {
+		t.Fatalf("不该返回传输层错误：%v", err)
+	}
+	if got := rec.reports[42]; got != "# 报告\n\n正文" {
+		t.Fatalf("报告应写到 finding 42，实际 %+v", rec.reports)
+	}
+}
+
 // 没有落库通道时仍要**清楚拒绝**而不是 panic——这个 ToolSet 空壳会被装进任意 agent 的
 // 工具表，崩在这里是在 harness 自己的 goroutine 上，服务器里所有 recover 都够不着。
-func TestReportFindingWithoutAnySinkRefusesCleanly(t *testing.T) {
-	ts := NewToolSet(nil, "reverse")
+func TestReportFindingWithoutAnySinkRefusesCleanly(t *testing.T) {	ts := NewToolSet(nil, "reverse")
 
 	res, err := ts.addFinding().Call(context.Background(), json.RawMessage(
 		`{"vulnclass":"x","name":"n","severity":"low","summary":"s","evidence":"e"}`), nil)
