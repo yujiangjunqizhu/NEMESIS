@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -243,9 +244,29 @@ func (s *Server) reaProcessEnv() []string {
 //
 // label is what lands in the probe row; extra holds positional CLI arguments that
 // come after the path (some operations take one, e.g. objdump's operation).
+// REA 的 PE 资源解析默认只读前 64 MiB；这是调用方预算，不是机器上限。
+// 超过预算时整条探测直接拒绝，285 MB 的安装包连资源目录都看不到。
+// 这里按文件大小把预算抬到刚好覆盖文件（上限 512 MiB，REA 的硬天花板）。
+const (
+	reaDefaultFileBudget = 64 << 20
+	reaMaxFileBudget     = 512 << 20
+)
+
 func (s *Server) runREAOp(ctx context.Context, artifactID int64, label, op, path string, extra ...string) (*db.ArtifactProbe, reaEnvelope) {
 	p := &db.ArtifactProbe{ArtifactID: artifactID, Operation: label}
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	timeout := 90 * time.Second
+	if op == "inspect-pe-resources" {
+		if st, statErr := os.Stat(path); statErr == nil && st.Size() > reaDefaultFileBudget {
+			budget := st.Size() + 1<<20
+			if budget > reaMaxFileBudget {
+				budget = reaMaxFileBudget
+			}
+			extra = append(extra, "--max-file-bytes", strconv.FormatInt(budget, 10))
+			// 读入量涨了近 5 倍，解析时间同理；90 秒只够小文件。
+			timeout = 180 * time.Second
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	argv := append([]string{reaScriptPath(), op, path}, extra...)

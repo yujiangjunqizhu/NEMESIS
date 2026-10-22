@@ -194,3 +194,63 @@ func indexOf(s, sub string) int {
 	}
 	return -1
 }
+
+// 内置提示词只播种一次，改代码后老部署永远拿不到新版本。SyncBuiltinPrompt 的
+// 契约：系统播种的内容可以被新默认覆盖；UI 改过的内容一律不动。
+func TestSyncBuiltinPromptUpgradesSystemTextKeepsUserEdits(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+
+	var agentID int64
+	if err := d.QueryRow(
+		`INSERT INTO agents(key,name,role,builtin) VALUES($1,$1,'worker',false) RETURNING id`,
+		"t_sync_prompt").Scan(&agentID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		d.Exec(`DELETE FROM agent_prompts WHERE agent_id=$1`, agentID)
+		d.Exec(`DELETE FROM agents WHERE id=$1`, agentID)
+	})
+
+	// 首次同步：播种。
+	if err := d.SyncBuiltinPrompt(agentID, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.CurrentPrompt(agentID); got != "v1" {
+		t.Fatalf("首次同步应播种 v1，实际 %q", got)
+	}
+
+	// 相同内容不产生新版本。
+	if err := d.SyncBuiltinPrompt(agentID, "v1"); err != nil {
+		t.Fatal(err)
+	}
+	prompts, err := d.ListPromptVersions(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prompts) != 1 {
+		t.Fatalf("内容未变不该新增版本，实际 %d 个版本", len(prompts))
+	}
+
+	// 代码默认变了 → 覆盖系统播种的内容。
+	if err := d.SyncBuiltinPrompt(agentID, "v2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.CurrentPrompt(agentID); got != "v2" {
+		t.Fatalf("系统播种的内容应升级到 v2，实际 %q", got)
+	}
+
+	// 用户在 UI 改过 → 之后的默认更新不能覆盖。
+	if _, err := d.SavePrompt(agentID, "custom", "手动修改", "ui"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SyncBuiltinPrompt(agentID, "v3"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := d.CurrentPrompt(agentID); got != "custom" {
+		t.Fatalf("用户编辑不该被覆盖，实际 %q", got)
+	}
+}

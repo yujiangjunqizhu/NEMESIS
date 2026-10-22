@@ -719,6 +719,9 @@ func (s *Server) Handler() http.Handler {
 	// 任务挂的交付产物（逆向工作台登记的那批）。只读视图：关联在创建任务时定下。
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.taskArtifacts)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
+	// 任务挂的交付产物：创建后可增删（创建时的选择不是终局——样本往往是任务跑到一半才拿到）。
+	mux.HandleFunc("POST /api/tasks/{id}/artifacts", s.attachTaskArtifacts)
+	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{artifactID}", s.detachTaskArtifact)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
 	mux.HandleFunc("GET /api/tasks/{id}/intent-assets", s.taskIntentAssets)
 
@@ -1545,19 +1548,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	req.CompanyIDs = companyIDs
 	// 产物 id 先校验再建任务：建完再发现 id 不存在，任务已经跑起来了。
-	artifactIDs := make([]int64, 0, len(req.ArtifactIDs))
-	seenArtifacts := map[int64]bool{}
-	for _, aid := range req.ArtifactIDs {
-		if aid <= 0 || seenArtifacts[aid] {
-			writeErr(w, 400, "产物 id 无效或重复")
-			return
-		}
-		if _, err := s.m.pg.GetArtifact(aid); err != nil {
-			writeErr(w, 400, fmt.Sprintf("产物 #%d 不存在", aid))
-			return
-		}
-		seenArtifacts[aid] = true
-		artifactIDs = append(artifactIDs, aid)
+	artifactIDs, artMsg := s.validateArtifactIDs(req.ArtifactIDs)
+	if artMsg != "" {
+		writeErr(w, 400, artMsg)
+		return
 	}
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
@@ -1899,6 +1893,95 @@ func (s *Server) taskArtifacts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "任务 id 无效")
 		return
 	}
+	arts, err := s.m.pg.ListTaskArtifacts(tid)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if arts == nil {
+		arts = []*db.Artifact{}
+	}
+	writeJSON(w, 200, map[string]any{"artifacts": arts})
+}
+
+// validateArtifactIDs de-dupes and checks existence. Returns a user-facing
+// message on failure (empty = ok).
+func (s *Server) validateArtifactIDs(ids []int64) ([]int64, string) {
+	out := make([]int64, 0, len(ids))
+	seen := map[int64]bool{}
+	for _, aid := range ids {
+		if aid <= 0 || seen[aid] {
+			return nil, "产物 id 无效或重复"
+		}
+		if _, err := s.m.pg.GetArtifact(aid); err != nil {
+			return nil, fmt.Sprintf("产物 #%d 不存在", aid)
+		}
+		seen[aid] = true
+		out = append(out, aid)
+	}
+	return out, ""
+}
+
+// attachTaskArtifacts adds artifacts to an existing task. The create-time choice
+// is not final: a sample often shows up only after the task is already running,
+// and list_artifacts reads the link table on every call, so the agents see it on
+// their next turn.
+func (s *Server) attachTaskArtifacts(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	tid, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || tid <= 0 {
+		writeErr(w, 400, "任务 id 无效")
+		return
+	}
+	var req struct {
+		ArtifactIDs []int64 `json:"artifact_ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeErr(w, 400, "invalid body")
+		return
+	}
+	ids, msg := s.validateArtifactIDs(req.ArtifactIDs)
+	if msg != "" {
+		writeErr(w, 400, msg)
+		return
+	}
+	if err := s.m.pg.LinkTaskArtifacts(tid, ids); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.writeTaskArtifacts(w, tid)
+}
+
+// detachTaskArtifact removes one artifact link. The artifact itself (and its
+// probes) stays registered in the reverse workbench.
+func (s *Server) detachTaskArtifact(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	tid, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || tid <= 0 {
+		writeErr(w, 400, "任务 id 无效")
+		return
+	}
+	aid, err := strconv.ParseInt(r.PathValue("artifactID"), 10, 64)
+	if err != nil || aid <= 0 {
+		writeErr(w, 400, "产物 id 无效")
+		return
+	}
+	if err := s.m.pg.UnlinkTaskArtifact(tid, aid); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.writeTaskArtifacts(w, tid)
+}
+
+func (s *Server) writeTaskArtifacts(w http.ResponseWriter, tid int64) {
 	arts, err := s.m.pg.ListTaskArtifacts(tid)
 	if err != nil {
 		writeErr(w, 500, err.Error())

@@ -320,6 +320,14 @@ export const api = {
   // 任务挂的交付产物（逆向工作台登记的二进制）。
   taskArtifacts: (id: string) =>
     get<{ artifacts: Artifact[] }>(`/tasks/${encodeURIComponent(id)}/artifacts`).then((r) => arr(r.artifacts)),
+  attachTaskArtifacts: (id: string, artifactIds: number[]) =>
+    post<{ artifacts: Artifact[] }>(`/tasks/${encodeURIComponent(id)}/artifacts`, { artifact_ids: artifactIds }).then(
+      (r) => arr(r.artifacts),
+    ),
+  detachTaskArtifact: (id: string, artifactId: number) =>
+    del<{ artifacts: Artifact[] }>(`/tasks/${encodeURIComponent(id)}/artifacts/${artifactId}`).then((r) =>
+      arr(r.artifacts),
+    ),
   createTask: (input: {
     name?: string;
     categoryId?: number;

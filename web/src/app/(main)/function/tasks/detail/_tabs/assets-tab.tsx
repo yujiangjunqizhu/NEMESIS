@@ -343,9 +343,15 @@ function AddTaskAssetsSheet({
 
 // 任务挂的交付产物。它们不在 assets 表里（产物与网络资产是两类东西，见 schema §N），
 // 但用户在看「这个任务在测什么」时，二进制和域名一样重要，所以并排放在这里。
+//
+// 创建任务时选过的产物不是终局：样本常常是任务跑起来之后才拿到的，所以这里支持
+// 中途增删。list_artifacts 每次调用都读关联表，智能体下一轮就能看到新挂的产物。
 function TaskArtifactsCard({ taskId }: { taskId: string }) {
   const [arts, setArts] = React.useState<Artifact[]>([]);
+  const [all, setAll] = React.useState<Artifact[]>([]);
   const [loaded, setLoaded] = React.useState(false);
+  const [pick, setPick] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     let active = true;
@@ -355,38 +361,108 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
         if (active) setArts(rows);
       })
       .catch(() => {
-        /* 没有关联产物或暂时取不到，都不该把一个空卡片显示出来 */
+        /* 暂时取不到就显示空列表，不阻断其它内容 */
       })
       .finally(() => {
         if (active) setLoaded(true);
+      });
+    api
+      .reverseArtifacts()
+      .then((rows) => {
+        if (active) setAll(rows);
+      })
+      .catch(() => {
+        if (active) setAll([]);
       });
     return () => {
       active = false;
     };
   }, [taskId]);
 
-  if (!loaded || arts.length === 0) return null;
+  const linked = new Set(arts.map((a) => a.id));
+  const options = all.filter((a) => !linked.has(a.id));
+
+  async function add() {
+    const id = Number(pick);
+    if (!id) return;
+    setBusy(true);
+    try {
+      setArts(await api.attachTaskArtifacts(taskId, [id]));
+      setPick("");
+      toast.success("已挂到任务上，智能体下一轮就能看到");
+    } catch (e) {
+      toast.error("添加失败：" + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    setBusy(true);
+    try {
+      setArts(await api.detachTaskArtifact(taskId, id));
+    } catch (e) {
+      toast.error("移除失败：" + (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!loaded) return null;
 
   return (
     <Card>
-      <CardHeader className="py-2.5">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-2.5">
         <CardTitle className="flex items-center gap-2 text-sm">
           <FileCode2Icon className="size-4" />
           交付产物（{arts.length}）
         </CardTitle>
+        <div className="flex items-center gap-1.5">
+          <Select value={pick} onValueChange={setPick} disabled={busy || options.length === 0}>
+            <SelectTrigger size="sm" className="h-7 w-44">
+              <SelectValue placeholder={options.length === 0 ? "没有其它已登记产物" : "选择产物…"} />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((a) => (
+                <SelectItem key={a.id} value={String(a.id)}>
+                  {a.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button size="sm" variant="outline" disabled={!pick || busy} onClick={() => void add()}>
+            <PlusIcon data-icon="inline-start" />
+            添加
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-1 p-3 pt-0">
-        {arts.map((a) => (
-          <div key={a.id} className="flex min-w-0 items-center gap-2 rounded border px-2 py-1 text-xs">
-            <span className="min-w-0 flex-1 truncate font-medium" title={a.name}>
-              {a.name}
-            </span>
-            <span className="text-muted-foreground shrink-0 font-mono">{a.format || "?"}</span>
-            <span className="text-muted-foreground max-w-[45%] shrink-0 truncate font-mono" title={a.path}>
-              {a.path}
-            </span>
-          </div>
-        ))}
+        {arts.length === 0 ? (
+          <p className="text-muted-foreground text-xs">
+            还没有挂产物。任务里的智能体用 list_artifacts 看不到任何二进制——需要分析样本时在这里添加。
+          </p>
+        ) : (
+          arts.map((a) => (
+            <div key={a.id} className="flex min-w-0 items-center gap-2 rounded border px-2 py-1 text-xs">
+              <span className="min-w-0 flex-1 truncate font-medium" title={a.name}>
+                {a.name}
+              </span>
+              <span className="text-muted-foreground shrink-0 font-mono">{a.format || "?"}</span>
+              <span className="text-muted-foreground max-w-[40%] shrink-0 truncate font-mono" title={a.path}>
+                {a.path}
+              </span>
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-destructive shrink-0"
+                aria-label={`移除产物 ${a.name}`}
+                disabled={busy}
+                onClick={() => void remove(a.id)}
+              >
+                <Trash2Icon className="size-3.5" />
+              </button>
+            </div>
+          ))
+        )}
       </CardContent>
     </Card>
   );

@@ -252,6 +252,16 @@ func (d *DB) LinkTaskArtifacts(taskID int64, artifactIDs []int64) error {
 	return nil
 }
 
+// UnlinkTaskArtifact removes the association only; the artifact and its probes
+// stay registered in the reverse workbench.
+func (d *DB) UnlinkTaskArtifact(taskID, artifactID int64) error {
+	_, err := d.Exec(`DELETE FROM task_artifacts WHERE task_id=$1 AND artifact_id=$2`, taskID, artifactID)
+	if err != nil {
+		return fmt.Errorf("unlink artifact %d from task %d: %w", artifactID, taskID, err)
+	}
+	return nil
+}
+
 // ListTaskArtifacts returns the artifacts linked to a task, newest first. The
 // task agents use this to learn what binaries the operator handed them.
 func (d *DB) ListTaskArtifacts(taskID int64) ([]*Artifact, error) {

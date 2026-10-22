@@ -728,12 +728,48 @@ func (d *DB) PromptVars(agentID int64) ([]PromptVar, error) {
 
 // CurrentPrompt returns the agent's active template text ("" if none set yet).
 func (d *DB) CurrentPrompt(agentID int64) (string, error) {
-	var tmpl sql.NullString
-	err := d.QueryRow(`SELECT p.template_text FROM agents a JOIN agent_prompts p ON p.id=a.current_prompt_id WHERE a.id=$1`, agentID).Scan(&tmpl)
+	tmpl, _, err := d.CurrentPromptWithSource(agentID)
+	return tmpl, err
+}
+
+// CurrentPromptWithSource also returns who last saved the active version
+// ("system" for seeded defaults, "ui" for edits made in the UI).
+func (d *DB) CurrentPromptWithSource(agentID int64) (string, string, error) {
+	var tmpl, by sql.NullString
+	err := d.QueryRow(`SELECT p.template_text, p.updated_by
+		FROM agents a JOIN agent_prompts p ON p.id=a.current_prompt_id WHERE a.id=$1`, agentID).Scan(&tmpl, &by)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return "", "", nil
 	}
-	return tmpl.String, err
+	return tmpl.String, by.String, err
+}
+
+// SyncBuiltinPrompt keeps an untouched built-in prompt current while preserving
+// user edits.
+//
+// SeedPromptIfEmpty writes once and never again, so an improved default shipped in
+// a new release never reached existing installs — the platform silently kept
+// running the old prompt. Here: if the active version was written by the system
+// (updated_by='system'), the operator hasn't customized it, so append the new
+// default as a new version; if it was saved from the UI (updated_by='ui'), leave
+// it alone. The history stays intact either way (SavePrompt appends).
+func (d *DB) SyncBuiltinPrompt(agentID int64, tmpl string) error {
+	cur, by, err := d.CurrentPromptWithSource(agentID)
+	if err != nil {
+		return err
+	}
+	if cur == "" {
+		_, err = d.SavePrompt(agentID, tmpl, "内置默认", "system")
+		return err
+	}
+	if by != "system" {
+		return nil // 用户改过，绝不覆盖
+	}
+	if cur == tmpl {
+		return nil
+	}
+	_, err = d.SavePrompt(agentID, tmpl, "内置默认更新", "system")
+	return err
 }
 
 // SeedPromptIfEmpty writes the code-default template as the agent's first prompt
