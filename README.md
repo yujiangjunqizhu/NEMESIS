@@ -179,10 +179,19 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 
 > 该产物关联是**证据文本里的来源标注，不是数据库外键**——`findings` 表没有指向产物的列，
 > 所以「发现」页目前**不能按产物筛选**。需要按产物聚合时再补这一层。
+>
+> **任务侧也能用产物**：新建任务时可以勾选已登记的交付产物（写入 `task_artifacts`），
+> 任务里的 planner / worker 用 `list_artifacts` 拿到真实路径后直接用 REA 打开，
+> 不必再把路径手写进目标描述。
+>
+> **详细报告**：任务里由 reporter 智能体按触发器自动写；对话里登记的漏洞由
+> `report_finding` 随报告一并提交。历史漏洞可在发现详情页点「重新生成」补写。
 
 ---
 
 ## 安装
+
+> 完整的部署、配置、安全边界与常见问题见 **[DEPLOY.md](DEPLOY.md)**。
 
 > 依赖数据库 **PostgreSQL**；探索需配置 **LLM**（`ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`，也可在 UI 里配）。
 
