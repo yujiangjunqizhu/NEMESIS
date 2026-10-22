@@ -305,6 +305,9 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedBuiltinSkillVisibility(); err != nil {
 		return fmt.Errorf("seed skill visibility: %w", err)
 	}
+	if err := d.seedBuiltinMCPVisibility(); err != nil {
+		return fmt.Errorf("seed mcp visibility: %w", err)
+	}
 	if err := d.seedDefaultInterceptRules(); err != nil {
 		return fmt.Errorf("seed intercept rules: %w", err)
 	}
@@ -377,9 +380,20 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // that MCP is enabled/configured.
 var builtinSkillVisibility = map[string][]string{
 	"api-recon": {"auto", "pentest", "worker"},
-	// 逆向技能默认只给「逆向漏洞挖掘」agent：它解锁内置 rea MCP 的 ~100 个工具，
-	// 面很宽，按需给其它 agent 打开更合适。
-	"reverse-engineer-anything": {"reverse"},
+	// 逆向技能给「逆向漏洞挖掘」助手，也给任务流水线的 planner/worker：任务的 worker
+	// 要能真的做逆向，否则"逆向"和"漏洞挖掘"就是两条互不相干的线——逆向页能看不能挖，
+	// 任务能挖却调不动 REA。
+	"reverse-engineer-anything": {"reverse", "planner", "worker"},
+}
+
+// builtinMCPVisibility 是内置 MCP 默认对哪些 agent 可见。
+//
+// rea 必须在这里：技能不再声明 `mcps: rea`（技能退回成纯说明），所以 MCP 能不能被
+// 看到**完全取决于这张表**——少了这条播种，全新库里没有任何 agent 能看到 REA，
+// 而 ToolAugment 里 `!directVisible && !skillGated` 会直接把 rea 跳过。
+// 这三个是"会真正调 REA 干活"的 agent：逆向助手 + 任务流水线的规划者与执行者。
+var builtinMCPVisibility = map[string][]string{
+	"rea": {"reverse", "planner", "worker"},
 }
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default
@@ -393,6 +407,25 @@ INSERT INTO agent_skill_visibility(agent_id, skill_name, enabled)
 SELECT id, $2, true FROM agents WHERE key=$1
 ON CONFLICT (agent_id, skill_name) DO NOTHING`, key, skillName); err != nil {
 				return fmt.Errorf("skill %s → agent %s: %w", skillName, key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// seedBuiltinMCPVisibility binds the shipped built-in MCP servers to their default
+// agents. Insert-if-absent（ON CONFLICT DO NOTHING）：用户后来在界面上取消勾选，
+// 重启不会被重新加上——与技能可见性、拦截规则的播种策略一致。
+func (d *DB) seedBuiltinMCPVisibility() error {
+	for serverName, agentKeys := range builtinMCPVisibility {
+		for _, key := range agentKeys {
+			if _, err := d.Exec(`
+INSERT INTO agent_visibility(agent_id, resource_kind, resource_id, enabled)
+SELECT a.id, 'mcp', m.id, true
+FROM agents a, mcp_servers m
+WHERE a.key = $1 AND m.name = $2
+ON CONFLICT DO NOTHING`, key, serverName); err != nil {
+				return fmt.Errorf("mcp %s → agent %s: %w", serverName, key, err)
 			}
 		}
 	}
