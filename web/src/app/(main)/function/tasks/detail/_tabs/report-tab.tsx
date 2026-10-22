@@ -9,31 +9,38 @@ import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
+import { startPolling } from "@/lib/polling";
 import { copyText } from "@/lib/utils";
 
-export function ReportTab({ taskId }: { taskId: string }) {
+export function ReportTab({ taskId, live = false }: { taskId: string; live?: boolean }) {
   const [report, setReport] = React.useState<string>("");
   const [loading, setLoading] = React.useState(true);
   const [copied, setCopied] = React.useState(false);
 
+  // 任务运行中也刷新：报告是随发现持续增长的，只取一次会让用户在跑到一半时
+  // 停在「暂无报告」，直到切走再切回来才更新。
   React.useEffect(() => {
     let active = true;
     setLoading(true);
-    api
-      .report(taskId)
-      .then((text) => {
-        if (active) setReport(text);
-      })
-      .catch(() => {
-        if (active) setReport("");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const load = () =>
+      api
+        .report(taskId)
+        .then((text) => {
+          if (active) setReport(text);
+        })
+        .catch(() => {
+          if (active) setReport("");
+        });
+    const first = load();
+    void first.finally(() => {
+      if (active) setLoading(false);
+    });
+    const stop = live ? startPolling(() => void load(), 5000) : null;
     return () => {
       active = false;
+      stop?.();
     };
-  }, [taskId]);
+  }, [taskId, live]);
 
   async function copy() {
     if (!report) return;

@@ -446,7 +446,7 @@ function TaskDetailInner() {
           <InterceptTab taskId={id} />
         </TabsContent>
         <TabsContent value="report" className="mt-0">
-          <ReportTab taskId={id} />
+          <ReportTab taskId={id} live={!!task && !["done", "failed", "timeout"].includes(task.status)} />
         </TabsContent>
       </div>
     </Tabs>

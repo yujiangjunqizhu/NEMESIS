@@ -5,6 +5,7 @@ import * as React from "react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
+  FileCode2Icon,
   GlobeIcon,
   KeyRoundIcon,
   LayoutTemplateIcon,
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Spinner } from "@/components/ui/spinner";
@@ -42,7 +43,7 @@ import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { startPolling } from "@/lib/polling";
 import { taskAssetSourceLabel } from "@/lib/task-assets";
-import type { Asset, NewAssetType } from "@/lib/types";
+import type { Artifact, Asset, NewAssetType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const PAGE_SIZES = [25, 50, 100, 200];
@@ -340,6 +341,57 @@ function AddTaskAssetsSheet({
   );
 }
 
+// 任务挂的交付产物。它们不在 assets 表里（产物与网络资产是两类东西，见 schema §N），
+// 但用户在看「这个任务在测什么」时，二进制和域名一样重要，所以并排放在这里。
+function TaskArtifactsCard({ taskId }: { taskId: string }) {
+  const [arts, setArts] = React.useState<Artifact[]>([]);
+  const [loaded, setLoaded] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .taskArtifacts(taskId)
+      .then((rows) => {
+        if (active) setArts(rows);
+      })
+      .catch(() => {
+        /* 没有关联产物或暂时取不到，都不该把一个空卡片显示出来 */
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskId]);
+
+  if (!loaded || arts.length === 0) return null;
+
+  return (
+    <Card>
+      <CardHeader className="py-2.5">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <FileCode2Icon className="size-4" />
+          交付产物（{arts.length}）
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1 p-3 pt-0">
+        {arts.map((a) => (
+          <div key={a.id} className="flex min-w-0 items-center gap-2 rounded border px-2 py-1 text-xs">
+            <span className="min-w-0 flex-1 truncate font-medium" title={a.name}>
+              {a.name}
+            </span>
+            <span className="text-muted-foreground shrink-0 font-mono">{a.format || "?"}</span>
+            <span className="text-muted-foreground max-w-[45%] shrink-0 truncate font-mono" title={a.path}>
+              {a.path}
+            </span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AssetsTab({ taskId }: { taskId: string }) {
   const [rows, setRows] = React.useState<Asset[]>([]);
   const [total, setTotal] = React.useState(0);
@@ -487,12 +539,13 @@ export function AssetsTab({ taskId }: { taskId: string }) {
         </Button>
       </div>
 
+      <TaskArtifactsCard taskId={taskId} />
+
       <Tabs
         value={tab}
         onValueChange={(value) => setTab(value as NewAssetType)}
         className="flex min-h-0 flex-1 flex-col gap-2"
-      >
-        <div className="overflow-x-auto overflow-y-hidden">
+      >        <div className="overflow-x-auto overflow-y-hidden">
           <TabsList className="w-max">
             {TABS.map((item) => (
               <TabsTrigger key={item.key} value={item.key}>

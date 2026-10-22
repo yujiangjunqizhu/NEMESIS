@@ -234,3 +234,53 @@ func (d *DB) DeleteArtifact(id int64) error {
 	}
 	return nil
 }
+
+// LinkTaskArtifacts attaches artifacts to a task. Re-linking the same pair is a
+// no-op rather than an error: the create-task form may resubmit, and a duplicate
+// row would carry no information.
+func (d *DB) LinkTaskArtifacts(taskID int64, artifactIDs []int64) error {
+	if taskID <= 0 || len(artifactIDs) == 0 {
+		return nil
+	}
+	for _, aid := range artifactIDs {
+		if _, err := d.Exec(
+			`INSERT INTO task_artifacts(task_id, artifact_id) VALUES ($1, $2)
+			 ON CONFLICT DO NOTHING`, taskID, aid); err != nil {
+			return fmt.Errorf("link artifact %d to task %d: %w", aid, taskID, err)
+		}
+	}
+	return nil
+}
+
+// ListTaskArtifacts returns the artifacts linked to a task, newest first. The
+// task agents use this to learn what binaries the operator handed them.
+func (d *DB) ListTaskArtifacts(taskID int64) ([]*Artifact, error) {
+	rows, err := d.Query(`
+		SELECT a.id, a.name, a.path, a.sha256,
+		       COALESCE(a.size_bytes,0), a.format,
+		       a.architecture, a.note,
+		       a.created_at::text, a.updated_at::text
+		  FROM task_artifacts ta
+		  JOIN artifacts a ON a.id = ta.artifact_id
+		 WHERE ta.task_id = $1
+		 ORDER BY ta.created_at DESC, a.id DESC`, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("list task artifacts: %w", err)
+	}
+	defer rows.Close()
+	var out []*Artifact
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ListTaskArtifacts exposes the link table through the store the agents already
+// hold, so per-task ToolSets need no extra wiring.
+func (s *ExplorationStore) ListTaskArtifacts(taskID int64) ([]*Artifact, error) {
+	return s.db.ListTaskArtifacts(taskID)
+}

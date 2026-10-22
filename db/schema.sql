@@ -1433,6 +1433,19 @@ CREATE TABLE IF NOT EXISTS artifact_probes (
 CREATE INDEX IF NOT EXISTS idx_artifact_probes_artifact
     ON artifact_probes(artifact_id, id DESC);
 
+-- 任务可以挂若干交付产物：任务回答"打到哪"，产物回答"分析什么"。
+--
+-- 上面刚说过产物刻意不并入 assets——这里同样只做关联。有了这张表，任务里的
+-- 智能体才能用 list_artifacts 看到本任务的产物并拿去调 REA；没有它，产物登记
+-- 完就只活在逆向工作台里，任务完全不知道它存在。
+CREATE TABLE IF NOT EXISTS task_artifacts (
+    task_id     BIGINT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    artifact_id BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_id, artifact_id)
+);
+CREATE INDEX IF NOT EXISTS idx_task_artifacts_task ON task_artifacts(task_id);
+
 -- 会话可以绑定一个交付产物——这是「对话式逆向」的入口：选一个产物、用自然语言
 -- 说需求，智能体自己去调 REA。
 --

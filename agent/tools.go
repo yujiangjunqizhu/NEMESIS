@@ -1169,6 +1169,34 @@ func (t *ToolSet) listGoals() actool.CoreTool {
 		})
 }
 
+// listArtifacts exposes the delivery artifacts attached to this task. Tasks are
+// asset-scoped and artifacts live in their own registry (schema §N); without this
+// tool a task agent has no way to learn which binaries the operator handed it.
+// The path is a real absolute path, so REA's open_binary can take it directly.
+func (t *ToolSet) listArtifacts() actool.CoreTool {
+	return t.readExpTool("list_artifacts",
+		"列出本任务挂的交付产物（逆向工作台登记的二进制）。返回 id/名称/路径/格式/架构/大小/sha256；要分析某个产物时，把 path 交给 REA 的 open_binary（或 read_bytes 等）——那是真实绝对路径。没挂产物时返回空列表。",
+		obj(map[string]any{}),
+		func(context.Context, json.RawMessage) (actool.Result, error) {
+			if t.taskID <= 0 {
+				return actool.Errorf("list_artifacts 需要任务上下文"), nil
+			}
+			arts, err := t.ts.ListTaskArtifacts(t.taskID)
+			if err != nil {
+				return actool.Result{}, err
+			}
+			rows := make([]map[string]any, 0, len(arts))
+			for _, a := range arts {
+				rows = append(rows, map[string]any{
+					"id": a.ID, "name": a.Name, "path": a.Path,
+					"format": a.Format, "architecture": a.Architecture,
+					"size_bytes": a.SizeBytes, "sha256": a.SHA256,
+				})
+			}
+			return jsonResult(map[string]any{"artifacts": rows, "count": len(rows)})
+		})
+}
+
 func (t *ToolSet) proveGoal() actool.CoreTool {
 	return t.writeExpTool("prove_goal", "当你判断某个发现/事实证明了某个目标达成时调用：把证据节点连到目标节点，并标记目标 met。",
 		obj(map[string]any{
@@ -2086,5 +2114,8 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.addTaskScope(),
 		// list_untested_assets：按需查本任务范围内未测资产(类型+分页)，自行决定补测。
 		t.listUntestedAssets(),
+		// list_artifacts：本任务挂的交付产物（逆向工作台登记）。规划时可据此
+		// 决定是否分派"逆向分析这个二进制"的方向。
+		t.listArtifacts(),
 	}
 }

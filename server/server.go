@@ -716,6 +716,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/coverage", s.taskCoverage)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-graph", s.taskCoverageGraph)
 	mux.HandleFunc("GET /api/tasks/{id}/asset-refs", s.taskAssetRefs)
+	// 任务挂的交付产物（逆向工作台登记的那批）。只读视图：关联在创建任务时定下。
+	mux.HandleFunc("GET /api/tasks/{id}/artifacts", s.taskArtifacts)
 	mux.HandleFunc("POST /api/tasks/{id}/assets", s.attachTaskAssets)
 	mux.HandleFunc("DELETE /api/tasks/{id}/assets/{assetID}", s.detachTaskAsset)
 	mux.HandleFunc("GET /api/tasks/{id}/intent-assets", s.taskIntentAssets)
@@ -1489,6 +1491,10 @@ type createTaskReq struct {
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // 资产覆盖度功能;省略/null=默认开(true)。false=关闭覆盖度计算/展示/自动累积范围+隐藏 add_task_scope/list_untested_assets。company 关联不受影响。
 	// InterceptRules 任务级资产拦截/允许规则(创建时录入,存 task_intercept_rules,不进全局表)。
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
+	// ArtifactIDs 要交给这个任务的交付产物（逆向工作台登记的二进制）。
+	// 任务的目标原本只有网络资产；挂上产物之后，智能体可以用 list_artifacts
+	// 看到它并用 REA 分析，而不必让人手写文件路径进目标描述。
+	ArtifactIDs []int64 `json:"artifact_ids,omitempty"`
 }
 
 func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
@@ -1535,6 +1541,21 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.CompanyIDs = companyIDs
+	// 产物 id 先校验再建任务：建完再发现 id 不存在，任务已经跑起来了。
+	artifactIDs := make([]int64, 0, len(req.ArtifactIDs))
+	seenArtifacts := map[int64]bool{}
+	for _, aid := range req.ArtifactIDs {
+		if aid <= 0 || seenArtifacts[aid] {
+			writeErr(w, 400, "产物 id 无效或重复")
+			return
+		}
+		if _, err := s.m.pg.GetArtifact(aid); err != nil {
+			writeErr(w, 400, fmt.Sprintf("产物 #%d 不存在", aid))
+			return
+		}
+		seenArtifacts[aid] = true
+		artifactIDs = append(artifactIDs, aid)
+	}
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
 		writeErr(w, 400, "任务级拦截规则无效："+err.Error())
@@ -1560,6 +1581,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[task] 新建任务 #%s «%s» 目标: %s", t.ID, req.Description, req.Goal)
+	if len(artifactIDs) > 0 {
+		if tid, perr := strconv.ParseInt(t.ID, 10, 64); perr == nil {
+			if lerr := s.m.pg.LinkTaskArtifacts(tid, artifactIDs); lerr != nil {
+				// 任务已经建好，链接失败不该把整次创建回滚——但必须让人看见。
+				log.Printf("[task] 任务 #%s 关联产物失败: %v", t.ID, lerr)
+			}
+		}
+	}
 	// 共享的建后流程(seed + 种子意图 + 后台目标分解 + engine.Run),与 spawn_task 复用同一段。
 	// launchTask 内部异步,不阻塞 UI —— 目标分解在后台可见地进行。
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
@@ -1851,6 +1880,31 @@ func (s *Server) taskAssetRefs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]any{"intents": intents, "facts": facts, "findings": findings})
+}
+
+// taskArtifacts lists the delivery artifacts attached to a task. The operators
+// register them in the reverse workbench; the task agents read them through the
+// list_artifacts tool, and this endpoint backs the task-detail view.
+func (s *Server) taskArtifacts(w http.ResponseWriter, r *http.Request) {
+	t, ok := s.m.Task(r.PathValue("id"))
+	if !ok {
+		writeErr(w, 404, "task not found")
+		return
+	}
+	tid, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || tid <= 0 {
+		writeErr(w, 400, "任务 id 无效")
+		return
+	}
+	arts, err := s.m.pg.ListTaskArtifacts(tid)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if arts == nil {
+		arts = []*db.Artifact{}
+	}
+	writeJSON(w, 200, map[string]any{"artifacts": arts})
 }
 
 // taskScopeList returns a task's scope rows (coverage denominator sources).

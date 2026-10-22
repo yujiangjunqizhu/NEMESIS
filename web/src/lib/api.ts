@@ -317,6 +317,9 @@ export const api = {
   tasks: () =>
     get<{ tasks: Task[]; active: string }>("/tasks").then((r) => ({ tasks: arr(r.tasks), active: r.active ?? "" })),
   task: (id: string) => get<Task>(`/tasks/${encodeURIComponent(id)}`),
+  // 任务挂的交付产物（逆向工作台登记的二进制）。
+  taskArtifacts: (id: string) =>
+    get<{ artifacts: Artifact[] }>(`/tasks/${encodeURIComponent(id)}/artifacts`).then((r) => arr(r.artifacts)),
   createTask: (input: {
     name?: string;
     categoryId?: number;
@@ -330,6 +333,9 @@ export const api = {
     planHeartbeatSeconds?: number;
     coverageEnabled?: boolean;
     interceptRules?: AssetInterceptRuleInput[];
+    // 要交给这个任务的交付产物（逆向工作台登记的二进制）。挂上之后任务智能体
+    // 能用 list_artifacts 看到路径并直接用 REA 分析。
+    artifactIds?: number[];
   }) =>
     post<Task>("/tasks", {
       name: input.name ?? "",
@@ -344,6 +350,7 @@ export const api = {
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = 后端归一到默认 600(10min)
       coverage_enabled: input.coverageEnabled ?? true, // 默认开;false=关闭资产覆盖度功能
       intercept_rules: input.interceptRules ?? [], // 任务级资产拦截规则
+      artifact_ids: input.artifactIds ?? [], // 任务挂的交付产物
     }),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
   updateTask: (id: string, input: { name?: string; pinned?: boolean }) => patch<Task>(`/tasks/${id}`, input),

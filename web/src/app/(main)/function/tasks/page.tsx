@@ -124,6 +124,7 @@ import { startPolling } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import { appendUploads } from "@/lib/task-uploads";
 import type {
+  Artifact,
   AssetInterceptRuleInput,
   Company,
   DeleteTaskOptions,
@@ -3066,6 +3067,10 @@ function CreateTaskSheet({
   const [companies, setCompanies] = React.useState<Company[]>([]);
   const [sourceTaskIDs, setSourceTaskIDs] = React.useState<string[]>([]);
   const [companyIDs, setCompanyIDs] = React.useState<number[]>([]);
+  // 交付产物：逆向工作台登记的二进制。挂到任务上之后，任务里的智能体用
+  // list_artifacts 看到路径，再用 REA 打开——不必把路径手写进目标描述。
+  const [artifacts, setArtifacts] = React.useState<Artifact[]>([]);
+  const [artifactIDs, setArtifactIDs] = React.useState<number[]>([]);
   const [llmProfileIDs, setLLMProfileIDs] = React.useState<string[]>([]);
   const [creating, setCreating] = React.useState(false);
   const [timeoutMin, setTimeoutMin] = React.useState(""); // 任务级超时(分钟);空/0 = 不限时
@@ -3091,6 +3096,15 @@ function CreateTaskSheet({
       .then(setCompanies)
       .catch(() => setCompanies([]));
   }, []);
+
+  // 产物列表在每次打开抽屉时重取：用户往往先去「逆向分析」登记，再回来建任务。
+  React.useEffect(() => {
+    if (!open) return;
+    api
+      .reverseArtifacts()
+      .then(setArtifacts)
+      .catch(() => setArtifacts([]));
+  }, [open]);
 
   // pickFiles uploads the chosen files into this draft's staging dir and appends their
   // absolute paths to the description; the task's agents open them by path via Read/Bash.
@@ -3135,6 +3149,7 @@ function CreateTaskSheet({
         llmProfileIds: llmProfileIDs.map(Number),
         sourceTaskIds: sourceTaskIDs,
         companyIds: companyIDs,
+        artifactIds: artifactIDs,
         timeoutSeconds: timeoutSec,
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
@@ -3151,6 +3166,7 @@ function CreateTaskSheet({
       setSelectedTemplateID(null);
       setSourceTaskIDs([]);
       setCompanyIDs([]);
+      setArtifactIDs([]);
       setLLMProfileIDs([]);
       setTimeoutMin("");
       setHeartbeatMin("10");
@@ -3294,6 +3310,40 @@ function CreateTaskSheet({
               <FieldDescription>
                 创建任务时会将所选企业当前已有资产加入“测试资产”，并将域名、IP、CIDR、ICP 和企业关键词提供给 Agent
                 作为范围上下文；不会自动生成意图或强制改变执行目标。
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel>交付产物（逆向工作台）</FieldLabel>
+              {artifacts.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  还没有登记产物。先到「逆向分析」页登记，再回来建任务。
+                </p>
+              ) : (
+                <div className="flex max-h-40 flex-col gap-0.5 overflow-auto rounded-md border p-1.5">
+                  {artifacts.map((a) => (
+                    <label
+                      key={a.id}
+                      className="hover:bg-accent flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={artifactIDs.includes(a.id)}
+                        onChange={(e) =>
+                          setArtifactIDs((prev) =>
+                            e.target.checked ? [...prev, a.id] : prev.filter((x) => x !== a.id),
+                          )
+                        }
+                      />
+                      <span className="min-w-0 flex-1 truncate" title={a.path}>
+                        {a.name}
+                      </span>
+                      <span className="text-muted-foreground font-mono">{a.format || "?"}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <FieldDescription>
+                选中的产物会挂到任务上；任务里的智能体用 list_artifacts 看到真实路径后，直接用 REA 打开分析。
               </FieldDescription>
             </Field>
             <Field>
