@@ -670,6 +670,9 @@ export const api = {
     get<Finding>(
       `/exploration/findings/${id}${contextTaskId ? `?context_task=${encodeURIComponent(contextTaskId)}` : ""}`,
     ),
+  // 人工让 reporter 重写一条漏洞的详细报告（异步队列，通常几十秒）。
+  regenerateFindingReport: (id: string) =>
+    post<{ status: string; finding_id: number }>(`/exploration/findings/${id}/report`, {}),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,

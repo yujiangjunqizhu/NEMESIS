@@ -5,7 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, ArrowUpRightIcon, ShieldAlertIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowUpRightIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { CopyButton } from "@/components/copy-button";
@@ -111,6 +111,39 @@ function FindingDetailInner() {
     [finding, id],
   );
 
+  // 人工让 reporter 重写详细报告。reporter 是一整个智能体回合（读节点证据、
+  // 读流量、写 Markdown），所以这里是异步的：触发后轮询，直到报告变长/变化。
+  const [regenerating, setRegenerating] = React.useState(false);
+  async function regenerateReport() {
+    if (regenerating || !finding) return;
+    const before = finding.report ?? "";
+    setRegenerating(true);
+    try {
+      await api.regenerateFindingReport(id);
+      toast.message("已交给 reporter 生成，通常几十秒内完成");
+    } catch (e) {
+      setRegenerating(false);
+      toast.error("触发失败：" + (e as Error).message);
+      return;
+    }
+    for (let i = 0; i < 36; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      try {
+        const f = await api.getFinding(id, contextTaskId || undefined);
+        if ((f.report ?? "") !== before) {
+          setFinding(f);
+          setRegenerating(false);
+          toast.success("详细报告已更新");
+          return;
+        }
+      } catch {
+        /* 传输抖动，继续等 */
+      }
+    }
+    setRegenerating(false);
+    toast.error("等待超时：reporter 可能还在跑，稍后刷新页面看看");
+  }
+
   if (!finding) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center">
@@ -198,7 +231,23 @@ function FindingDetailInner() {
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
                   <CardTitle className="text-sm">详细报告</CardTitle>
-                  {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
+                  <div className="flex items-center gap-2">
+                    {/* 独立漏洞（逆向工作台对话里登记的）没有探索节点，reporter 无从取证；
+                        继承来的漏洞属于来源任务，不在这里重写。 */}
+                    {finding.task_id && !finding.inherited && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={regenerating}
+                        onClick={() => void regenerateReport()}
+                        title="让 reporter 智能体重新读取节点证据和流量，重写这份报告"
+                      >
+                        <RefreshCwIcon className={regenerating ? "animate-spin" : undefined} />
+                        {regenerating ? "生成中…" : "重新生成"}
+                      </Button>
+                    )}
+                    {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
+                  </div>
                 </CardHeader>
                 <CardContent>
                   {finding.report_stale ? (

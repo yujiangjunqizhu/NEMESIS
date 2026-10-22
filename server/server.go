@@ -778,6 +778,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exploration/findings/{id}", s.getFinding)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/lineage", s.findingLineage)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/deepen", s.deepenFinding)
+	// 人工触发 reporter 重写某条漏洞的详细报告。自动触发靠调度器；
+	// 历史漏洞（触发器修好之前登记的）没有报告，只能靠这个入口补。
+	mux.HandleFunc("POST /api/exploration/findings/{id}/report", s.regenerateFindingReport)
 	mux.HandleFunc("GET /api/exploration/findings/{id}/retests", s.listFindingRetests)
 	mux.HandleFunc("GET /api/exploration/findings/retests/active", s.listActiveFindingRetests)
 	mux.HandleFunc("POST /api/exploration/findings/{id}/retests", s.startFindingRetest)
@@ -2175,6 +2178,55 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 		dto.Inherited = inherited
 	}
 	writeJSON(w, 200, dto)
+}
+
+// regenerateFindingReport queues one reporter run for an existing finding.
+//
+// The automatic path is the scheduler's on_tool_call trigger. This is the manual
+// escape hatch: reports that predate a trigger fix (or were written before the
+// evidence was complete) would otherwise stay empty forever.
+func (s *Server) regenerateFindingReport(w http.ResponseWriter, r *http.Request) {
+	id := int64(atoiDefault(r.PathValue("id"), 0))
+	if id <= 0 {
+		writeErr(w, 400, "bad finding id")
+		return
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if f == nil {
+		writeErr(w, 404, "finding not found")
+		return
+	}
+	// 逆向工作台对话里登记的独立漏洞没有探索节点，reporter 读不到节点证据，
+	// 硬跑只会产出一份空壳报告。
+	if f.TaskID == nil || f.NodeID == nil {
+		writeErr(w, 400, "这条漏洞没有任务上下文（例如在逆向工作台的对话里登记），无法生成任务侧详细报告")
+		return
+	}
+	tid := *f.TaskID
+	nodeID := *f.NodeID
+	t, ok := s.m.Task(strconv.FormatInt(tid, 10))
+	if !ok {
+		writeErr(w, 404, "所属任务不存在")
+		return
+	}
+	if s.chatAgentRef() == nil {
+		writeErr(w, 503, "agent 运行时未就绪")
+		return
+	}
+	msg := fmt.Sprintf(
+		"【人工触发】请为下面这个已登记的漏洞生成/更新详细报告。\n\n"+
+			"- 任务: #%d\n"+
+			"- 探索节点 node_id: %d（get_task_node_detail 与 update_finding_report 使用）\n"+
+			"- 独立 finding_id: %d（get_finding_traffic 使用）\n\n"+
+			"步骤：先用 get_task_node_detail(task_id=%d, id=%d) 读完整证据；用 get_finding_traffic(%d) 读流量清单与 version（空清单是正常的，不要虚构请求/响应）；"+
+			"然后写 Markdown 报告，用 update_finding_report(finding_id=%d, report=..., evidence_version=version) 保存。",
+		tid, nodeID, f.ID, tid, nodeID, f.ID, nodeID)
+	s.StartTriggeredRun("reporter", fmt.Sprintf("人工触发 · 漏洞 #%d 报告", f.ID), msg, tid, true, t.Description, t.Goal)
+	writeJSON(w, 202, map[string]any{"status": "queued", "finding_id": f.ID})
 }
 
 // findingsExport 导出发现页的漏洞。
