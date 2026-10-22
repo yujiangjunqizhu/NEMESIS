@@ -112,6 +112,44 @@ func (sc *Scheduler) init() {
 		}
 		_ = sc.pg.SetSchedState(schedKeyLastTaskCreate, strconv.FormatInt(maxID, 10))
 	}
+	sc.clampWatermarks()
+}
+
+// clampWatermarks pulls any watermark back down to the highest id its table
+// actually holds.
+//
+// A database restored from a dump can carry watermarks above the current ids
+// (the restore rewinds the sequences, or the dump predates the watermark). Every
+// row then looks "already processed" and all triggers stay silent forever with no
+// error anywhere. Observed exactly that: last_toolcall_id=2995 while the newest
+// activity id was ~700, so the reporter agent never ran for a single finding.
+func (sc *Scheduler) clampWatermarks() {
+	maxID := func(evs []db.TaskEvent, err error) int64 {
+		if err != nil {
+			return -1 // 查询失败就别动水位线，宁可晚一跳也不能误重置
+		}
+		var m int64
+		for _, e := range evs {
+			if e.NodeID > m {
+				m = e.NodeID
+			}
+		}
+		return m
+	}
+	clamp := func(key string, m int64) {
+		if m < 0 {
+			return
+		}
+		last, err := strconv.ParseInt(sc.mustState(key), 10, 64)
+		if err != nil || last <= m {
+			return
+		}
+		_ = sc.pg.SetSchedState(key, strconv.FormatInt(m, 10))
+	}
+	clamp(schedKeyLastFinding, maxID(sc.pg.NewFindingsSince(0)))
+	clamp(schedKeyLastTimeout, maxID(sc.pg.TimedOutTasksSince(0)))
+	clamp(schedKeyLastToolCall, maxID(sc.pg.NewToolCallsSince(0)))
+	clamp(schedKeyLastTaskCreate, maxID(sc.pg.NewTasksSince(0)))
 }
 
 func (sc *Scheduler) step() {
