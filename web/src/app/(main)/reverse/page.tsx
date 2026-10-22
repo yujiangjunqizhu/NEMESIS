@@ -89,6 +89,14 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
   const layout = payloadOfPrefix(detail, "inspect-binary-layout");
 
   const binary = (go ?? rust ?? layout) as Record<string, unknown> | null;
+  // PE 的专门探测（inspect-pe-resources / inspect-managed-artifact / list-architectures）
+  // 对大文件有 64MB 硬上限，超了直接 unavailable；而上面这几个前缀又都是 Mach-O / Go /**
+  // Rust 专用。结果就是一个 285MB 的 PE 在概览里只剩"身份"——连它其实是 32 位都看不出来。
+  // objdump 那组不受这个限制，file_headers 里的格式/架构/入口点先垫上。
+  const fileHeaders = (payloadOfPrefix(detail, "inspect-with-objdump file_headers")?.stdout ?? "") as string;
+  const fhFormat = /file format (\S+)/.exec(fileHeaders)?.[1];
+  const fhArch = /architecture: (\S+)/.exec(fileHeaders)?.[1];
+  const fhEntry = /start address: (0x[0-9a-fA-F]+)/.exec(fileHeaders)?.[1];
   const buildInfo = (go?.build_info ?? null) as Record<string, unknown> | null;
   const main = (buildInfo?.module ?? null) as Record<string, unknown> | null;
   const mainMod = (main?.main ?? null) as Record<string, unknown> | null;
@@ -136,6 +144,22 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
             {typeof binary.bits !== "undefined" && <KV k="位数" v={`${binary.bits} 位`} />}
             {typeof binary.byte_order === "string" && <KV k="字节序" v={binary.byte_order} />}
             {typeof binary.format === "string" && <KV k="容器格式" v={String(binary.format)} />}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 没有分析引擎视角的结构信息时，退回到 objdump 的头信息——
+          至少把"它是什么、哪个架构、入口在哪"讲清楚。 */}
+      {!binary && (fhFormat || fhArch || fhEntry) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">二进制</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {fhFormat && <KV k="容器格式" v={<code className="font-mono text-xs">{fhFormat}</code>} />}
+            {fhArch && <KV k="架构" v={<code className="font-mono text-xs">{fhArch}</code>} />}
+            {fhEntry && <KV k="入口点" v={<code className="font-mono text-xs">{fhEntry}</code>} />}
+            <KV k="来源" v={<span className="text-muted-foreground text-xs">objdump（分析引擎未参与）</span>} />
           </CardContent>
         </Card>
       )}
