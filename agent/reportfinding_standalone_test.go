@@ -12,12 +12,21 @@ type fakeStandalone struct {
 	names     []string
 	summaries []string
 	reports   map[int64]string
+	artifacts map[int64][]int64
 }
 
 func (f *fakeStandalone) AddFinding(_, _ int64, _, name, _, summary, _, _ string, _ []int64) (int64, error) {
 	f.names = append(f.names, name)
 	f.summaries = append(f.summaries, summary)
 	return 42, nil
+}
+
+func (f *fakeStandalone) SetFindingArtifacts(id int64, ids []int64) (int64, error) {
+	if f.artifacts == nil {
+		f.artifacts = map[int64][]int64{}
+	}
+	f.artifacts[id] = ids
+	return 1, nil
 }
 
 func (f *fakeStandalone) SetFindingReport(id int64, report string) (int64, error) {
@@ -97,5 +106,37 @@ func TestReportFindingWithoutAnySinkRefusesCleanly(t *testing.T) {	ts := NewTool
 	}
 	if !strings.Contains(b.String(), "需要任务上下文") {
 		t.Fatalf("没有落库通道时应给出明确拒绝原因，实际：%s", b.String())
+	}
+}
+
+// 逆向对话绑定了产物时，发现要自动挂到那个产物上（模型不必知道数据库 id）；
+// 模型显式传的 artifact_ids 也要保留，两者合并去重。
+func TestReportFindingBindsConversationArtifact(t *testing.T) {
+	rec := &fakeStandalone{}
+	ts := NewToolSet(nil, "reverse")
+	ts.SetStandaloneFindings(rec)
+
+	ctx := WithArtifactID(context.Background(), 17)
+	_, err := ts.addFinding().Call(ctx, json.RawMessage(
+		`{"vulnclass":"栈溢出","name":"hello_overflow","severity":"high","summary":"s","evidence":"e",`+
+			`"artifact_ids":[17,23]}`), nil)
+	if err != nil {
+		t.Fatalf("不该返回传输层错误：%v", err)
+	}
+	got := rec.artifacts[42]
+	if len(got) != 2 || got[0] != 17 || got[1] != 23 {
+		t.Fatalf("产物应合并去重为 [17 23]，实际 %v", got)
+	}
+
+	// 只靠 ctx 也要能挂上。
+	rec2 := &fakeStandalone{}
+	ts2 := NewToolSet(nil, "reverse")
+	ts2.SetStandaloneFindings(rec2)
+	if _, err := ts2.addFinding().Call(WithArtifactID(context.Background(), 5), json.RawMessage(
+		`{"vulnclass":"x","name":"y","severity":"low","summary":"s","evidence":"e"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec2.artifacts[42]; len(got) != 1 || got[0] != 5 {
+		t.Fatalf("ctx 里的产物应自动挂上，实际 %v", got)
 	}
 }

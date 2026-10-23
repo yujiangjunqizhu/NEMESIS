@@ -349,6 +349,27 @@ function FindingDetailInner() {
                   )}
                 </FieldRow>
 
+                {/* 涉及产物（逆向工作台） */}
+                <FieldRow label="涉及产物">
+                  {finding.artifacts && finding.artifacts.length > 0 ? (
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {finding.artifacts.map((a) => (
+                        <Link
+                          key={a.id}
+                          href={`/reverse?artifact=${a.id}`}
+                          className="inline-flex max-w-[16rem] items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-primary hover:underline"
+                          title={`${a.format || "未知格式"} · ${a.path}`}
+                        >
+                          <span className="truncate">{a.name}</span>
+                          <ArrowUpRightIcon className="size-3 shrink-0" />
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </FieldRow>
+
                 {/* 所属任务 */}
                 <FieldRow label="所属任务">
                   {finding.task_id ? (

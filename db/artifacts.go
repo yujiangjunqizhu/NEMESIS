@@ -235,6 +235,28 @@ func (d *DB) DeleteArtifact(id int64) error {
 	return nil
 }
 
+// GetArtifactsByIDs loads several artifacts at once. Used to attach names to
+// findings without an N+1 query per row.
+func (d *DB) GetArtifactsByIDs(ids []int64) ([]*Artifact, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := d.Query(`SELECT `+artifactCols+` FROM artifacts WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get artifacts by ids: %w", err)
+	}
+	defer rows.Close()
+	var out []*Artifact
+	for rows.Next() {
+		a, err := scanArtifact(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 // LinkTaskArtifacts attaches artifacts to a task. Re-linking the same pair is a
 // no-op rather than an error: the create-task form may resubmit, and a duplicate
 // row would carry no information.

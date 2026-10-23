@@ -14,6 +14,7 @@ import {
   SearchIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
+  XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -135,6 +136,9 @@ export default function FindingsPage() {
   const [status, setStatus] = React.useState<"all" | FindingStatus>("all");
   const [vulnclass, setVulnclass] = React.useState<string>("all");
   const [task, setTask] = React.useState<string>("all");
+  // 产物筛选：逆向工作台的「相关发现」入口用 ?artifact=<id> 带进来。
+  // 先进 "all"、挂载后再读 URL，避免 SSR 与首帧不一致。
+  const [artifact, setArtifact] = React.useState<string>("all");
   const [sort, setSort] = React.useState<"severity" | "time">("severity");
   const [search, setSearch] = React.useState("");
   const [query, setQuery] = React.useState("");
@@ -163,7 +167,12 @@ export default function FindingsPage() {
   const retestRefreshVersion = React.useRef(0);
   const [deepenDescription, setDeepenDescription] = React.useState("");
   const [deepening, setDeepening] = React.useState(false);
-  const filterFingerprint = JSON.stringify([severity, status, vulnclass, task, sort, query]);
+  React.useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("artifact");
+    if (wanted && /^\d+$/.test(wanted)) setArtifact(wanted);
+  }, []);
+
+  const filterFingerprint = JSON.stringify([severity, status, vulnclass, task, sort, query, artifact]);
   const activeFilterFingerprint = React.useRef(filterFingerprint);
   activeFilterFingerprint.current = filterFingerprint;
 
@@ -287,7 +296,7 @@ export default function FindingsPage() {
       await api.exportFindings({
         format: exportFormat,
         scope: exportScope,
-        filters: { severity, status, vulnclass, task, query, sort },
+        filters: { severity, status, vulnclass, task, query, sort, artifact },
         ids: [...selectedIds],
       });
       setExportOpen(false);
@@ -331,6 +340,7 @@ export default function FindingsPage() {
         task,
         query,
         sort,
+        artifact,
         assetScope: activeAssetScope ?? undefined,
       });
       if (request !== flatRequest.current || activeFilterFingerprint.current !== requestFilter) return;
@@ -340,7 +350,7 @@ export default function FindingsPage() {
       // Polling keeps the last successful snapshot visible.
       setFlat((current) => ({ ...current, loading: false }));
     }
-  }, [activeAssetScope, filterFingerprint, flatPage, flatPageSize, severity, status, vulnclass, task, query, sort]);
+  }, [activeAssetScope, artifact, filterFingerprint, flatPage, flatPageSize, severity, status, vulnclass, task, query, sort]);
 
   // loadAssetTree 取整棵资产树。树不随选中节点变化(否则选一下就塌成一条链),
   // 所以这里不带 assetScope。
@@ -350,7 +360,7 @@ export default function FindingsPage() {
     const request = ++assetTreeRequest.current;
     setAssetTree((current) => ({ ...current, loading: true }));
     try {
-      const result = await api.findingAssetTree({ severity, status, vulnclass, task, query, sort });
+      const result = await api.findingAssetTree({ severity, status, vulnclass, task, query, sort, artifact });
       if (request !== assetTreeRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setAssetTree({
         nodes: result.nodes ?? [],
@@ -365,7 +375,7 @@ export default function FindingsPage() {
       setAssetTree((current) => ({ ...current, loading: false }));
       toast.error(`资产树加载失败：${(e as Error).message}`);
     }
-  }, [filterFingerprint, severity, status, vulnclass, task, query, sort]);
+  }, [artifact, filterFingerprint, severity, status, vulnclass, task, query, sort]);
 
   const refreshGroups = React.useCallback(async () => {
     const requestFilter = filterFingerprint;
@@ -381,6 +391,7 @@ export default function FindingsPage() {
         task,
         query,
         sort,
+        artifact,
       });
       if (request !== groupsRequest.current || activeFilterFingerprint.current !== requestFilter) return;
       setGroups(result.items);
@@ -389,7 +400,7 @@ export default function FindingsPage() {
     } catch {
       // Polling keeps the last successful snapshot visible.
     }
-  }, [filterFingerprint, page, pageSize, severity, status, vulnclass, task, query, sort]);
+  }, [artifact, filterFingerprint, page, pageSize, severity, status, vulnclass, task, query, sort]);
 
   const loadGroup = React.useCallback(
     async (key: string, groupPage: number, groupPageSize: number) => {
@@ -418,6 +429,7 @@ export default function FindingsPage() {
           task: key,
           query,
           sort,
+          artifact,
         });
         if (groupRequests.current[key] !== request || activeFilterFingerprint.current !== requestFilter) return;
         setGroupFindings((current) => ({
@@ -448,7 +460,7 @@ export default function FindingsPage() {
         }));
       }
     },
-    [filterFingerprint, severity, status, vulnclass, query, sort],
+    [artifact, filterFingerprint, severity, status, vulnclass, query, sort],
   );
 
   React.useEffect(() => {
@@ -861,6 +873,19 @@ export default function FindingsPage() {
               <SearchIcon aria-hidden="true" />
             </InputGroupAddon>
           </InputGroup>
+
+          {artifact !== "all" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1"
+              onClick={() => setArtifact("all")}
+              title="清除产物筛选"
+            >
+              产物 #{artifact}
+              <XIcon className="size-3" aria-hidden="true" />
+            </Button>
+          )}
 
           <ToggleGroup
             type="single"

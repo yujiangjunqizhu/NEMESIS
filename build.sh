@@ -182,6 +182,10 @@ package_binary() {
     chmod +x "$package_root/start.sh"
   fi
   cp -R skills "$package_root/"
+  # PE 模拟执行是可选能力：脚本随包发出，运行机装好 python3 + unicorn + pefile 即可用；
+  # 没装时接口返回 unavailable，静态分析不受影响。
+  mkdir -p "$package_root/scripts"
+  cp scripts/pe_emu.py "$package_root/scripts/"
   # 内置的 REA 必须随包发出：平台的 rea MCP 指向 <BaseDir>/rea/scripts/rea.mjs，不带它的
   # 话用户解压后逆向能力直接失效（发现工具报错、工具列表为空），而那是这个产品的招牌能力。
   # 只带源码：node_modules 与 dist 是构建产物，且其中含平台相关的二进制，必须在目标机上

@@ -27,6 +27,16 @@
 
 ### 新增
 
+- **漏洞 ↔ 产物绑定**：`findings.artifact_ids`（GIN 索引）记录每条发现来自哪些交付产物，
+  `report_finding` 接受 `artifact_ids`，对话绑定的产物会自动挂上。漏洞详情显示「涉及产物」并
+  可跳回工作台；`GET /api/reverse/artifacts/{id}/findings` 与发现列表的 `?artifact=` 筛选
+  支持「按产物看漏洞」。任务视图也按 finding id 批量回查同一份关联。
+- **受控运行（沙箱）**：`POST /api/reverse/artifacts/{id}/run` 按 `read-only`（默认）/`network-off`/`off`
+  策略真实执行样本，断网与只读由 macOS `sandbox-exec` 强制，输出、退出码、超时与「疑似被拦截」
+  一并回传并落一条探测。只读策略只放行临时目录，运行工作目录也在其中。
+- **PE 函数模拟执行**：`POST /api/reverse/artifacts/{id}/emulate` 用 Unicorn 在用户态运行
+  PE 的 x86/x86_64 函数（微软调用约定、导入返回 0、指令/超时上限），返回寄存器与返回值；
+  可选依赖缺失时返回 `unavailable` 与安装建议，不影响静态分析。
 - **任务可以挂交付产物**：新增 `task_artifacts` 关联表，建任务时可选已登记的产物；
   planner / worker / main 都能用 `list_artifacts` 拿到真实路径并直接交给 REA。
   此前产物的探测结果只活在逆向工作台，任务完全看不到它。

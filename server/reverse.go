@@ -694,6 +694,34 @@ func (s *Server) reverseGetArtifact(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, db.ArtifactWithProbes{Artifact: *a, Probes: probes})
 }
 
+// reverseArtifactFindings lists the findings bound to one artifact — the
+// "按产物看漏洞" view. Reuses the shared findings filter path so status/severity
+// triage on the page matches the global list.
+func (s *Server) reverseArtifactFindings(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, _ := pathInt(r, "id")
+	q := r.URL.Query()
+	page := findingPaginationParam(q.Get("page"), 1, 0)
+	limit := findingPaginationParam(q.Get("limit"), 20, 100)
+	filter := db.FindingFilter{ArtifactID: &id, Status: normFilter(q.Get("status")),
+		Severity: normFilter(q.Get("severity")), Query: q.Get("q")}
+	fs, total, err := pg.ListFindingsPage(filter, page, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	assets := s.resolveFindingAssets(fs)
+	artifacts := s.resolveFindingArtifacts(fs)
+	out := make([]FindingDTO, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, findingFromDB(f, assets, artifacts))
+	}
+	writeJSON(w, 200, map[string]any{"items": out, "total": total, "page": page, "page_size": limit})
+}
+
 func (s *Server) reverseReprobeArtifact(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {

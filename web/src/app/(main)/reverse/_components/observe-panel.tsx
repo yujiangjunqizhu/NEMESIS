@@ -21,9 +21,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
-import type { ObserveBreakpoint, ObserveEvent, ObserveReply, RuntimeReply } from "@/lib/types";
+import type {
+  ContainedRunReply,
+  EmulateReply,
+  ObserveBreakpoint,
+  ObserveEvent,
+  ObserveReply,
+  RuntimeReply,
+} from "@/lib/types";
 
 const DEFAULTS = { duration: 10, events: 200, argRegs: 4, frames: 6 };
 
@@ -250,6 +258,7 @@ const PRESETS: { group: string; hint: string; items: { fn: string; label: string
 export function ObservePanel({
   artifactId,
   isMachO,
+  isPE,
   conversationId,
   onRecorded,
   pendingName,
@@ -257,6 +266,8 @@ export function ObservePanel({
 }: {
   artifactId: number;
   isMachO: boolean;
+  // PE 产物走 Unicorn 模拟执行，与 macOS 的 LLDB 观察并列。
+  isPE: boolean;
   // 传会话 id 时，后端会把这次观察记回该会话，于是它会出现在「运行」页签的列表里
   // 并在刷新后保留下来。不传就只在这个组件里显示，一刷新就没了。
   conversationId?: number | null;
@@ -277,6 +288,64 @@ export function ObservePanel({
   const [frames, setFrames] = React.useState(DEFAULTS.frames);
   const [busy, setBusy] = React.useState(false);
   const [reply, setReply] = React.useState<ObserveReply | null>(null);
+
+  // 受控运行：不挂调试器，只按沙箱策略把样本跑一次。LLDB 观察那条路依赖 REA 的
+  // 进程归属跟踪（内部要 exec 平台自带的 setuid ps），没法整体套 sandbox-exec，
+  // 所以断网/只读在这里以独立入口提供，默认就是最严的 read-only。
+  const [runPolicy, setRunPolicy] = React.useState<"read-only" | "network-off" | "off">("read-only");
+  const [runBusy, setRunBusy] = React.useState(false);
+  const [runReply, setRunReply] = React.useState<ContainedRunReply | null>(null);
+
+  // PE 模拟执行：Unicorn 在用户态跑一个函数，不依赖 Windows 主机。
+  const [emuFn, setEmuFn] = React.useState("");
+  const [emuArgs, setEmuArgs] = React.useState("");
+  const [emuBusy, setEmuBusy] = React.useState(false);
+  const [emuReply, setEmuReply] = React.useState<EmulateReply | null>(null);
+
+  async function runEmulation() {
+    const fn = emuFn.trim();
+    if (!fn) {
+      toast.error("先填函数名或地址，例如 0x401000");
+      return;
+    }
+    setEmuBusy(true);
+    setEmuReply(null);
+    try {
+      const values = emuArgs
+        .split(/[,\s]+/)
+        .map((v) => v.trim())
+        .filter(Boolean);
+      const r = await api.reverseEmulate(artifactId, {
+        function: fn,
+        args: values,
+        timeout_ms: Math.max(1, duration) * 1000,
+      });
+      setEmuReply(r);
+      if (r.status !== "ok") toast.error(r.message || "模拟未成功");
+    } catch (e) {
+      toast.error("模拟执行失败：" + (e as Error).message);
+    } finally {
+      setEmuBusy(false);
+    }
+  }
+
+  async function runContained() {
+    setRunBusy(true);
+    setRunReply(null);
+    try {
+      const r = await api.reverseRun(artifactId, {
+        arguments: args.trim() ? args.trim().split(/\s+/) : [],
+        duration_ms: Math.max(1, duration) * 1000,
+        policy: runPolicy,
+      });
+      setRunReply(r);
+      if (r.message) toast.error(r.message);
+    } catch (e) {
+      toast.error("受控运行失败：" + (e as Error).message);
+    } finally {
+      setRunBusy(false);
+    }
+  }
 
   // 从「结构」页签点某个符号的「观察」时，函数名从这里进来。消费后回调清空，
   // 否则切回该页签会把同一个断点再加一遍。
@@ -525,6 +594,171 @@ export function ObservePanel({
           )}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">受控运行（沙箱）</CardTitle>
+          <CardDescription className="text-xs">
+            不挂调试器，按策略把样本真实跑一次；断网/只读写由 macOS 内核强制，输出与退出码照常回传。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3">
+          <div className="grid gap-1.5">
+            <Label className="text-xs">策略</Label>
+            <Select value={runPolicy} onValueChange={(v) => setRunPolicy(v as typeof runPolicy)}>
+              <SelectTrigger size="sm" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="read-only">只读 + 断网（默认）</SelectItem>
+                <SelectItem value="network-off">只断网（可写临时目录）</SelectItem>
+                <SelectItem value="off">不套沙箱（等同直接运行）</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="text-muted-foreground text-[10px]">
+              只读策略下，写操作只放行系统临时目录；工作目录也在其中，相对路径写入会落在隔离目录里。
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => void runContained()} disabled={runBusy}>
+              <PlayIcon className={runBusy ? "animate-pulse" : ""} />
+              {runBusy ? "运行中…" : "受控运行"}
+            </Button>
+            <span className="text-muted-foreground text-xs">
+              最多 {duration} 秒{args.trim() ? `，参数：${args.trim()}` : "，不带参数"}
+            </span>
+          </div>
+
+          {runReply && (
+            <div className="grid gap-1.5 rounded-md border px-3 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{runReply.policy}</Badge>
+                <span className="font-mono">
+                  exit {runReply.exit_code}
+                  {runReply.timed_out ? "（超时终止）" : ""}
+                </span>
+                <span className="text-muted-foreground">{runReply.duration_ms}ms</span>
+                {runReply.sandbox_denied && (
+                  <Badge variant="outline" className="text-destructive">
+                    疑似被沙箱拦截
+                  </Badge>
+                )}
+              </div>
+              {runReply.stdout && (
+                <pre className="bg-muted max-h-48 overflow-auto rounded p-2 font-mono text-[11px] whitespace-pre-wrap">
+                  {runReply.stdout}
+                  {runReply.stdout_truncated ? "\n…（输出已截断）" : ""}
+                </pre>
+              )}
+              {runReply.stderr && (
+                <pre className="max-h-48 overflow-auto rounded border border-dashed p-2 font-mono text-[11px] whitespace-pre-wrap">
+                  {runReply.stderr}
+                  {runReply.stderr_truncated ? "\n…（输出已截断）" : ""}
+                </pre>
+              )}
+              {!runReply.stdout && !runReply.stderr && (
+                <span className="text-muted-foreground">没有输出。</span>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {isPE && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">模拟执行（PE / Unicorn）</CardTitle>
+            <CardDescription className="text-xs">
+              在用户态把镜像映射起来跑一个函数；导入函数返回 0，不联网、不碰真机。
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label className="text-xs">函数名或地址</Label>
+              <Input
+                value={emuFn}
+                onChange={(e) => setEmuFn(e.target.value)}
+                placeholder="导出名或 0x401000（file address）"
+                className="h-8 font-mono text-xs"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-xs">参数（按调用约定依次传入）</Label>
+              <Input
+                value={emuArgs}
+                onChange={(e) => setEmuArgs(e.target.value)}
+                placeholder="逗号或空格分隔，例如 2, 3"
+                className="h-8 font-mono text-xs"
+              />
+              <span className="text-muted-foreground text-[10px]">
+                x64 前四个参数走 rcx/rdx/r8/r9；x86 按 cdecl 压栈。
+              </span>
+            </div>
+            <Button variant="outline" onClick={() => void runEmulation()} disabled={emuBusy}>
+              <PlayIcon className={emuBusy ? "animate-pulse" : ""} />
+              {emuBusy ? "模拟中…" : "模拟执行"}
+            </Button>
+
+            {emuReply && emuReply.status !== "ok" && (
+              <div className="rounded-md border border-dashed px-3 py-2.5 text-sm">
+                <p>{emuReply.message || "模拟未成功。"}</p>
+                {emuReply.remediation && (
+                  <p className="text-muted-foreground mt-1 text-xs">建议：{emuReply.remediation}</p>
+                )}
+                {emuReply.code && (
+                  <p className="text-muted-foreground mt-1 font-mono text-xs">{emuReply.code}</p>
+                )}
+              </div>
+            )}
+
+            {emuReply?.status === "ok" && (
+              <div className="grid gap-2 rounded-md border px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">{emuReply.architecture}</Badge>
+                  <code className="text-primary font-mono">{emuReply.function}</code>
+                  <span className="text-muted-foreground">
+                    {emuReply.stop_reason === "returned" ? "已返回" : `停止：${emuReply.stop_reason}`}
+                  </span>
+                  {emuReply.return_value != null && (
+                    <span className="ml-auto font-mono">
+                      返回值 <span className="text-chart-2">{emuReply.return_value}</span>
+                    </span>
+                  )}
+                </div>
+                {(emuReply.import_calls?.length ?? 0) > 0 && (
+                  <div className="text-muted-foreground font-mono text-[11px]">
+                    导入调用：
+                    {emuReply.import_calls!.map((c, i) => (
+                      <span key={`${c.name}-${i}`} className="ml-1">
+                        {c.name}
+                        {i < emuReply.import_calls!.length - 1 ? "、" : ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {emuReply.registers && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(emuReply.registers).map(([name, value]) => (
+                      <span key={name} className="bg-muted rounded px-1.5 py-0.5 font-mono text-[11px]">
+                        <span className="text-chart-3">{name}</span>
+                        <span className="text-muted-foreground">=</span>
+                        <span className="text-chart-2">{value}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {(emuReply.limitations?.length ?? 0) > 0 && (
+                  <ul className="text-muted-foreground list-disc pl-4 text-[10px]">
+                    {emuReply.limitations!.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {busy && !result && (
         <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">

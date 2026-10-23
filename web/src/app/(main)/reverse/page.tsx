@@ -319,6 +319,8 @@ export default function ReversePage() {
   const [browserOpen, setBrowserOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [reprobeing, setReprobeing] = React.useState(false);
+  // 当前产物的相关发现数：给顶栏一个「按产物看漏洞」的入口。
+  const [findingCount, setFindingCount] = React.useState<number | null>(null);
 
   // 对话式逆向：一个产物可以有多条会话（不同智能体各一条），用 tab 切换。
   const [conversations, setConversations] = React.useState<Conversation[]>([]);
@@ -344,6 +346,25 @@ export default function ReversePage() {
     () => conversations.filter((c) => c.artifact_id === detail?.id).sort((a, b) => a.id - b.id),
     [conversations, detail?.id],
   );
+
+  React.useEffect(() => {
+    if (!detail?.id) {
+      setFindingCount(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .reverseArtifactFindings(detail.id, { limit: 1 })
+      .then((r) => {
+        if (!cancelled) setFindingCount(r.total);
+      })
+      .catch(() => {
+        if (!cancelled) setFindingCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail?.id]);
 
   // 新建一条会话：选智能体。会话懒创建——这里只切到"待创建"态，首次发言才落库。
   const [pendingAgent, setPendingAgent] = React.useState<string | null>(null);
@@ -405,7 +426,11 @@ export default function ReversePage() {
       } catch {
         /* 还没有任何会话 */
       }
-      if (list[0]) void select(list[0].id);
+      // 深链：/reverse?artifact=<id>（发现详情里的「涉及产物」跳转）。
+      // 找不到就退回第一个产物，别让链接失效时页面空着。
+      const wanted = Number(new URLSearchParams(window.location.search).get("artifact"));
+      const target = list.find((a) => a.id === wanted) ?? list[0];
+      if (target) void select(target.id);
     })();
     // select 依赖 conversations，放进依赖会反复触发；这里只求开屏选一次。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -542,6 +567,13 @@ export default function ReversePage() {
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
           <FindingDialog detail={detail} />
+          {detail && (
+            <Button variant="outline" asChild title="只看这个产物关联的发现">
+              <Link href={`/function/findings?artifact=${detail.id}`}>
+                <BugIcon /> 相关发现{findingCount ? ` ${findingCount}` : ""}
+              </Link>
+            </Button>
+          )}
           <Button variant="outline" asChild title="查看全部发现">
             <Link href="/function/findings">
               <BugIcon /> 全部发现

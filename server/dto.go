@@ -326,7 +326,18 @@ type FindingDTO struct {
 	SourceTaskID    string            `json:"source_task_id,omitempty"`
 	Inherited       bool              `json:"inherited,omitempty"`
 	Assets          []FindingAssetDTO `json:"assets,omitempty"`
-	TS              string            `json:"ts"`
+	// Artifacts 是这条发现来自哪些交付产物（逆向工作台）。与 Assets 并列：
+	// 资产回答"打到哪"，产物回答"分析了什么"。
+	Artifacts []FindingArtifactDTO `json:"artifacts,omitempty"`
+	TS        string               `json:"ts"`
+}
+
+// FindingArtifactDTO is the compact artifact identity shown on a finding.
+type FindingArtifactDTO struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	Path   string `json:"path"`
 }
 
 // FindingAssetDTO is one asset a finding is anchored to, pre-labelled for display.
@@ -403,11 +414,11 @@ func findingDTO(n *db.Node) FindingDTO {
 // per-task view shows the same triage state and anchored assets as the global page;
 // nodes with no row keep the 'pending' default and no finding_id (not editable).
 // assets pre-resolves the anchored asset rows for label rendering.
-func findingDTOsForTask(t *Task, in []*db.Node, meta map[int64]db.FindingMeta, assets map[int64]*db.Asset) []FindingDTO {
-	return findingDTOsForOwner(t.ID, t.Description, in, meta, assets)
+func findingDTOsForTask(t *Task, in []*db.Node, meta map[int64]db.FindingMeta, assets map[int64]*db.Asset, arts findingArtifactIndex) []FindingDTO {
+	return findingDTOsForOwner(t.ID, t.Description, in, meta, assets, arts)
 }
 
-func findingDTOsForOwner(taskID, description string, in []*db.Node, meta map[int64]db.FindingMeta, assets map[int64]*db.Asset) []FindingDTO {
+func findingDTOsForOwner(taskID, description string, in []*db.Node, meta map[int64]db.FindingMeta, assets map[int64]*db.Asset, arts findingArtifactIndex) []FindingDTO {
 	out := make([]FindingDTO, 0, len(in))
 	for _, n := range in {
 		d := findingDTO(n)
@@ -418,6 +429,7 @@ func findingDTOsForOwner(taskID, description string, in []*db.Node, meta map[int
 			d.Status = m.Status
 			d.TrafficCount = m.TrafficCount
 			d.Assets = findingAssetDTOs(m.AssetIDs, assets)
+			d.Artifacts = arts.dtos(m.ID)
 		}
 		out = append(out, d)
 	}
@@ -436,9 +448,33 @@ func findingAssetDTOs(ids []int64, assets map[int64]*db.Asset) []FindingAssetDTO
 	return out
 }
 
+// findingArtifactIndex carries both the finding→artifact id mapping (from the
+// findings table) and the resolved artifact rows, so task-node DTOs can show the
+// same "涉及产物" chips as standalone rows without an N+1 query.
+type findingArtifactIndex struct {
+	ids  map[int64][]int64
+	rows map[int64]*db.Artifact
+}
+
+func (idx findingArtifactIndex) dtos(findingID int64) []FindingArtifactDTO {
+	return findingArtifactDTOs(idx.ids[findingID], idx.rows)
+}
+
+// findingArtifactDTOs maps artifact ids to compact display DTOs, skipping ids
+// whose row is gone (deleted artifact) so a stale link never blanks the chip row.
+func findingArtifactDTOs(ids []int64, arts map[int64]*db.Artifact) []FindingArtifactDTO {
+	var out []FindingArtifactDTO
+	for _, id := range ids {
+		if a := arts[id]; a != nil {
+			out = append(out, FindingArtifactDTO{ID: a.ID, Name: a.Name, Format: a.Format, Path: a.Path})
+		}
+	}
+	return out
+}
+
 // findingFromDB converts a standalone DBFinding row to a FindingDTO. task_id and
 // task_description are empty when the originating task has been deleted (NULL).
-func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
+func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset, artifacts map[int64]*db.Artifact) FindingDTO {
 	status := f.Status
 	if status == "" {
 		status = db.FindingPending
@@ -458,6 +494,7 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		TS:        rfc3339(f.CreatedAt),
 	}
 	d.Assets = findingAssetDTOs(f.AssetIDs, assets)
+	d.Artifacts = findingArtifactDTOs(f.ArtifactIDs, artifacts)
 	if f.TaskID != nil {
 		d.TaskID = i64s(*f.TaskID)
 		d.TaskDescription = f.TaskDescription

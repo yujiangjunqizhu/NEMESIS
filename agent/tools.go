@@ -180,6 +180,22 @@ type standaloneFindings interface {
 	AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary, evidence, worker string, assetIDs []int64) (int64, error)
 	// 对话路径没有 reporter 触发器，report_finding 要能把详细报告一并写进去。
 	SetFindingReport(id int64, report string) (int64, error)
+	// 漏洞来自哪个交付产物——逆向工作台按产物看漏洞就靠它。
+	SetFindingArtifacts(id int64, artifactIDs []int64) (int64, error)
+}
+
+// 对话运行时把它绑定的产物 id 放进 context：report_finding 的 handler 拿不到
+// conversation 对象，但拿得到 ctx。这样对话里登记的漏洞会自动挂到当前产物上，
+// 不需要模型知道数据库 id。
+type artifactIDCtxKey struct{}
+
+func WithArtifactID(ctx context.Context, id int64) context.Context {
+	return context.WithValue(ctx, artifactIDCtxKey{}, id)
+}
+
+func artifactIDFromContext(ctx context.Context) int64 {
+	v, _ := ctx.Value(artifactIDCtxKey{}).(int64)
+	return v
 }
 
 // SetStandaloneFindings 注入"无探索图"时的漏洞落库通道。
@@ -1265,6 +1281,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。返回的 finding_id 是独立漏洞记录 ID，finding_node_id 是探索节点 ID（第一行保留该节点编号）。", obj(map[string]any{
 		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
 		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
+		"artifact_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：这条漏洞来自哪些交付产物 id（list_artifacts 返回的 id）。任务里尽量传；逆向对话会自动带上当前产物，不必手填。"},
 		"evidence":         str("证据/PoC 文本"),
 		"report":           str("可选：详细报告（Markdown 全文）。逆向工作台对话里登记的漏洞没有任务上下文，不会有 reporter 智能体替你补写——这种场景强烈建议直接填完整报告。"),
 		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
@@ -1276,6 +1293,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			Report                                       string            `json:"report"`
 			IntentID                                     json.RawMessage   `json:"intent_id"`
 			AssetIDs                                     []json.RawMessage `json:"asset_ids"`
+			ArtifactIDs                                  []json.RawMessage `json:"artifact_ids"`
 			TrafficRefs                                  []db.TrafficRef   `json:"traffic_refs"`
 			EvidenceHintID                               json.RawMessage   `json:"evidence_hint_id"`
 		}
@@ -1300,6 +1318,27 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				}
 			}
 			t.writes.Findings++
+			// 产物关联：模型显式传的 + 当前对话绑定的那个。对话路径拿不到
+			// conversation 对象，产物 id 由运行时放进 ctx。
+			artIDs := pidList(a.ArtifactIDs)
+			if convArt := artifactIDFromContext(ctx); convArt > 0 {
+				seen := false
+				for _, id := range artIDs {
+					if id == convArt {
+						seen = true
+						break
+					}
+				}
+				if !seen {
+					artIDs = append(artIDs, convArt)
+				}
+			}
+			artifactsLinked := false
+			if len(artIDs) > 0 {
+				if _, aerr := t.standaloneFindings.SetFindingArtifacts(fid, artIDs); aerr == nil {
+					artifactsLinked = true
+				}
+			}
 			if t.notifyFinding != nil {
 				t.notifyFinding(0, a.Summary)
 			} else if t.notify != nil {
@@ -1308,7 +1347,8 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			raw, _ := json.Marshal(map[string]any{
 				"finding_id": fid, "vulnclass": a.VulnClass, "name": a.Name,
 				"severity": a.Severity, "summary": a.Summary,
-				"report_saved":    reportSaved,
+				"report_saved":     reportSaved,
+				"artifacts_linked": artifactsLinked,
 				"evidence_status": "not_bound",
 				"evidence_note":   "已登记到「发现」列表。本次运行没有任务上下文，因此没有探索图节点；如需绑定 HTTP 流量证据，请在漏洞页面人工关联。",
 			})
@@ -1341,6 +1381,14 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
 		}
+		// 产物关联（任务侧）：模型从 list_artifacts 拿到 id 后传进来。
+		artIDs := pidList(a.ArtifactIDs)
+		artifactsLinked := false
+		if len(artIDs) > 0 && recorded.FindingID > 0 {
+			if _, aerr := t.ts.SetFindingArtifacts(recorded.FindingID, artIDs); aerr == nil {
+				artifactsLinked = true
+			}
+		}
 		if t.notifyFinding != nil {
 			iid := input.IntentID
 			if iid <= 0 {
@@ -1358,9 +1406,10 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		}
 		result := struct {
 			*db.RecordedFinding
-			EvidenceStatus string `json:"evidence_status"`
-			EvidenceNote   string `json:"evidence_note,omitempty"`
-		}{RecordedFinding: recorded, EvidenceStatus: "bound"}
+			EvidenceStatus  string `json:"evidence_status"`
+			EvidenceNote    string `json:"evidence_note,omitempty"`
+			ArtifactsLinked bool   `json:"artifacts_linked"`
+		}{RecordedFinding: recorded, EvidenceStatus: "bound", ArtifactsLinked: artifactsLinked}
 		if len(recorded.Traffic.Bindings) == 0 {
 			result.EvidenceStatus = "not_bound"
 			result.EvidenceNote = "漏洞已保存，未绑定流量。TCP/无包情形可正常继续；若已有核实的 HTTP 流量，请用可用的 bind_finding_traffic 或漏洞页面补绑，再完成证据交接。不要重复创建漏洞。"

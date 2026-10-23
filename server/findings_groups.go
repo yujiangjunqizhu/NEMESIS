@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -29,15 +30,27 @@ func findingPaginationParam(raw string, fallback, upperBound int) int {
 // query string. 列表 / 分组 / 资产树 / 导出走同一份解析,新增筛选项只改这里。
 func findingFilterFromQuery(q url.Values) db.FindingFilter {
 	return db.FindingFilter{
-		Severity:  normFilter(q.Get("severity")),
-		Status:    normFilter(q.Get("status")),
-		VulnClass: normFilter(q.Get("vulnclass")),
+		ArtifactID: findingArtifactParam(q.Get("artifact_id")),
+		Severity:   normFilter(q.Get("severity")),
+		Status:     normFilter(q.Get("status")),
+		VulnClass:  normFilter(q.Get("vulnclass")),
 		// task_id(独立于会切到「按任务节点」分支的 task 参数):全局表按任务筛选。
 		TaskID:     normFilter(q.Get("task_id")),
 		Query:      q.Get("q"),
 		Sort:       q.Get("sort"),
 		AssetScope: strings.TrimSpace(q.Get("asset_scope")),
 	}
+}
+
+// findingArtifactParam parses ?artifact_id= into an optional filter. Invalid or
+// non-positive values mean "no filter" rather than an empty result: a malformed
+// link should show the normal list, not a confusing blank page.
+func findingArtifactParam(raw string) *int64 {
+	id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || id <= 0 {
+		return nil
+	}
+	return &id
 }
 
 // findingAssetTree serves the「按资产」view's left-hand tree: every asset that

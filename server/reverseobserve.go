@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,6 +129,59 @@ func normalizeMachOFunctionName(name string) string {
 		return name[1:]
 	}
 	return name
+}
+
+// Sandbox policies for 受控运行. The sample is executed for real, so the default is
+// the tightest policy that still lets a normal CLI program run: network denied,
+// writes confined to the system temp directory (including the per-run working
+// directory and the target's captured stdout/stderr).
+const (
+	observeSandboxOff        = "off"
+	observeSandboxNetworkOff = "network-off"
+	observeSandboxReadOnly   = "read-only"
+)
+
+// observeSandboxProfile resolves a policy to a macOS sandbox-exec profile. An
+// empty policy means read-only; "off" is explicit and returns an empty profile.
+func observeSandboxProfile(policy string) (string, string, error) {
+	policy = strings.ToLower(strings.TrimSpace(policy))
+	if policy == "" {
+		policy = observeSandboxReadOnly
+	}
+	switch policy {
+	case observeSandboxOff, observeSandboxNetworkOff, observeSandboxReadOnly:
+	default:
+		return "", "", fmt.Errorf("未知的沙箱策略 %q（可选 off / network-off / read-only）", policy)
+	}
+	if policy == observeSandboxOff {
+		return policy, "", nil
+	}
+	if runtime.GOOS != "darwin" {
+		return "", "", fmt.Errorf("沙箱策略依赖 macOS sandbox-exec，当前平台不可用")
+	}
+	if _, err := exec.LookPath("sandbox-exec"); err != nil {
+		return "", "", fmt.Errorf("系统缺少 sandbox-exec，无法启用沙箱；如确需关闭请显式选择 off")
+	}
+	if policy == observeSandboxNetworkOff {
+		return policy, `(version 1)(allow default)(deny network*)`, nil
+	}
+	// 只读：写操作只放行临时目录与标准设备。REA 的 LLDB 运行根目录在 TMPDIR 下，
+	// 样本的 stdout/stderr 也是重定向到那里的文件，所以这两类必须可写。
+	tmp := os.TempDir()
+	paths := []string{tmp}
+	if resolved, err := filepath.EvalSymlinks(tmp); err == nil && resolved != tmp {
+		paths = append(paths, resolved)
+	}
+	var allow []string
+	for _, dir := range paths {
+		allow = append(allow, "(subpath "+strconv.Quote(dir)+")")
+	}
+	for _, dev := range []string{"/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/tty"} {
+		allow = append(allow, "(literal "+strconv.Quote(dev)+")")
+	}
+	profile := `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* ` +
+		strings.Join(allow, " ") + `)`
+	return policy, profile, nil
 }
 
 func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) {

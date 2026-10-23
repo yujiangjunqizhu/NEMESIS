@@ -21,6 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
+# PE 模拟执行（scripts/pe_emu.py）是可选能力：缺依赖时接口返回 unavailable，
+# 静态分析不受影响；装好依赖后 Windows 样本也能有动态答案。
+RUN pip install --no-cache-dir unicorn pefile capstone
 # 预装 Playwright MCP 与 CLI（全局），运行时不再 npx 联网下载。
 # @playwright/mcp：browser MCP 直接 `npx @playwright/mcp`（已全局装好，无需 -y/@latest）。
 # @playwright/cli：提供 playwright-cli，装完顺带 --help 验证可执行。
@@ -46,6 +49,8 @@ COPY dist/${TARGETARCH}/nemesis /app/nemesis
 COPY start.sh /app/start.sh
 RUN chmod +x /app/nemesis /app/start.sh
 COPY skills/ /app/skills/
+# 平台自带的 PE 模拟脚本（<BaseDir>/scripts/pe_emu.py）。
+COPY scripts/pe_emu.py /app/scripts/pe_emu.py
 # data/（SQLite + jwt.key）持久化点
 VOLUME ["/app/data"]
 EXPOSE 8787 8788

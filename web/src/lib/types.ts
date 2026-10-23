@@ -488,6 +488,15 @@ export interface FindingAsset {
   label: string;
 }
 
+// FindingArtifact 是一条发现涉及的交付产物(逆向工作台)。与 FindingAsset 并列:
+// 资产回答"打到哪",产物回答"分析了什么"。
+export interface FindingArtifact {
+  id: number;
+  name: string;
+  format: string;
+  path: string;
+}
+
 export interface Finding {
   traffic_count?: number;
   evidence_version?: number;
@@ -509,6 +518,7 @@ export interface Finding {
   source_task_id?: string;
   inherited?: boolean;
   assets?: FindingAsset[];
+  artifacts?: FindingArtifact[];
   ts: string;
 }
 
@@ -581,6 +591,8 @@ export interface FindingQuery {
   sort?: "severity" | "time";
   // 资产树节点 key;选中一个节点 = 选中它的整棵子树。空 = 不按资产筛选。
   assetScope?: string;
+  // 产物 id(字符串形式);"all"/空 = 不按产物筛选。逆向工作台的「相关发现」入口用。
+  artifact?: string;
 }
 
 // ---- Findings by asset (资产视图) ----
@@ -1424,6 +1436,41 @@ interface ReaReplyBase {
 
 export interface ObserveReply extends ReaReplyBase {
   payload?: ObserveResult | null;
+}
+
+// 模拟执行：Unicorn 在用户态跑一个 PE 函数（不是真机执行）。
+export interface EmulateReply {
+  status: "ok" | "unavailable" | "error";
+  message?: string;
+  code?: string;
+  remediation?: string;
+  architecture?: string;
+  image_base?: string;
+  function?: string;
+  function_address?: string;
+  arguments?: string[];
+  return_value?: string | null;
+  stop_reason?: string;
+  fault_address?: string;
+  import_calls?: { name: string; argument_registers: Record<string, string> }[];
+  registers?: Record<string, string>;
+  limitations?: string[];
+}
+
+// 受控运行：不挂调试器，按沙箱策略把样本真实跑一次。
+export interface ContainedRunReply {
+  policy: "off" | "network-off" | "read-only";
+  command: string[];
+  exit_code: number;
+  timed_out: boolean;
+  duration_ms: number;
+  stdout: string;
+  stderr: string;
+  stdout_truncated: boolean;
+  stderr_truncated: boolean;
+  // 输出里出现 EPERM 等迹象，说明沙箱大概率拦下了什么（只是提示，不是证明）。
+  sandbox_denied: boolean;
+  message?: string;
 }
 
 // 已落库的运行观察：一次会话（进程/参数/基址滑动）与它的断点命中。

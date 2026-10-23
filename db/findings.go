@@ -31,6 +31,7 @@ type DBFinding struct {
 	Evidence        string
 	Worker          string
 	AssetIDs        []int64
+	ArtifactIDs     []int64 // 交付产物（逆向工作台）；与资产是两套身份
 	Status          string
 	Report          string // 详细报告(Markdown);仅 GetFinding 填充,列表查询不带
 	CreatedAt       time.Time
@@ -106,7 +107,8 @@ func (d *DB) AddFinding(taskID, nodeID int64, vulnclass, name, severity, summary
 const findingSelectCols = `f.id, f.task_id, f.node_id, f.vulnclass, COALESCE(f.name, ''), f.severity, f.summary,
 	       f.evidence, f.worker, f.asset_ids, COALESCE(f.status, 'pending'), f.created_at,
 	       COALESCE(t.description, '') AS task_description, f.evidence_version, f.report_evidence_version,
- (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id)`
+ (SELECT count(*) FROM finding_traffic_bindings b WHERE b.finding_id=f.id),
+	       COALESCE(f.artifact_ids, '[]'::jsonb)`
 
 // scanFindings materializes rows selected via findingSelectCols.
 func scanFindings(rows interface {
@@ -117,12 +119,13 @@ func scanFindings(rows interface {
 	var out []*DBFinding
 	for rows.Next() {
 		f := &DBFinding{}
-		var aidsJSON string
+		var aidsJSON, artsJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
-			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount); err != nil {
+			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt, &f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &artsJSON); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
+		_ = json.Unmarshal([]byte(artsJSON), &f.ArtifactIDs)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -157,6 +160,8 @@ type FindingFilter struct {
 	TaskID    string // 任务 id(字符串形式;空/非法 = 不按任务筛选)
 	Query     string // 名称/类型/摘要/证据/报告正文的模糊检索关键词
 	Sort      string // "severity" | "time"
+	// ArtifactID 只看关联了该交付产物的发现（逆向工作台 → 发现列表的入口）。
+	ArtifactID *int64
 	// AssetScope 是资产树的节点 key(a:<id> / c:<id> / r:<domain> / __none__),
 	// 选中一个节点等于选中它的整棵子树。空 = 不按资产筛选。
 	AssetScope string
@@ -213,6 +218,10 @@ func (f FindingFilter) where() (string, []any) {
 	case len(f.assetIDs) > 0:
 		args = append(args, assetIDContainments(f.assetIDs))
 		conds = append(conds, fmt.Sprintf("f.asset_ids @> ANY($%d::jsonb[])", len(args)))
+	}
+	if f.ArtifactID != nil && *f.ArtifactID > 0 {
+		args = append(args, fmt.Sprintf("[%d]", *f.ArtifactID))
+		conds = append(conds, fmt.Sprintf("f.artifact_ids @> $%d::jsonb", len(args)))
 	}
 	if query := strings.TrimSpace(f.Query); query != "" {
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query)
@@ -509,13 +518,14 @@ func (d *DB) ListFindingsForExport(f FindingFilter, ids []int64) ([]*DBFinding, 
 	var out []*DBFinding
 	for rows.Next() {
 		f := &DBFinding{}
-		var aidsJSON string
+		var aidsJSON, artsJSON string
 		if err := rows.Scan(&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 			&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
-			&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report); err != nil {
+			&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &artsJSON, &f.Report); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
+		_ = json.Unmarshal([]byte(artsJSON), &f.ArtifactIDs)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -633,14 +643,14 @@ func (d *DB) FindingStats() (*FindingStats, error) {
 // it also selects `report` — that column is only needed on the detail page.
 func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 	f := &DBFinding{}
-	var aidsJSON string
+	var aidsJSON, artsJSON string
 	err := d.QueryRow(`SELECT `+findingSelectCols+`, COALESCE(f.report, '')
 		FROM findings f
 		LEFT JOIN tasks t ON f.task_id = t.id
 		WHERE f.id = $1`, id).Scan(
 		&f.ID, &f.TaskID, &f.NodeID, &f.VulnClass, &f.Name, &f.Severity,
 		&f.Summary, &f.Evidence, &f.Worker, &aidsJSON, &f.Status, &f.CreatedAt,
-		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &f.Report)
+		&f.TaskDescription, &f.EvidenceVersion, &f.ReportEvidenceVersion, &f.TrafficCount, &artsJSON, &f.Report)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -648,6 +658,7 @@ func (d *DB) GetFinding(id int64) (*DBFinding, error) {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(aidsJSON), &f.AssetIDs)
+	_ = json.Unmarshal([]byte(artsJSON), &f.ArtifactIDs)
 	return f, nil
 }
 
@@ -708,6 +719,61 @@ func (d *DB) SetFindingStatus(id int64, status string) (int64, error) {
 // can address the finding it just created. Returns rows affected (0 when no row).
 func (d *DB) SetFindingReportByNodeID(nodeID int64, report string) (int64, error) {
 	return d.SetFindingReportVersionByNodeID(context.Background(), nodeID, report, nil)
+}
+
+// SetFindingArtifacts records which delivery artifacts a finding came from.
+// Separate from asset_ids: assets answer "where was it hit", artifacts answer
+// "what was analysed". Called right after a finding is recorded.
+func (d *DB) SetFindingArtifacts(findingID int64, ids []int64) (int64, error) {
+	if findingID <= 0 {
+		return 0, nil
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return 0, err
+	}
+	res, err := d.Exec(`UPDATE findings SET artifact_ids=$1::jsonb WHERE id=$2`, string(b), findingID)
+	if err != nil {
+		return 0, fmt.Errorf("set finding artifacts: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// FindingArtifactIDs batch-loads finding id → artifact ids. Task views read
+// findings from exploration nodes (which carry no artifact_ids), so the mapping
+// has to come back from the findings table in one query rather than per row.
+func (d *DB) FindingArtifactIDs(ids []int64) (map[int64][]int64, error) {
+	out := map[int64][]int64{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := d.Query(`SELECT id, COALESCE(artifact_ids, '[]'::jsonb) FROM findings WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("finding artifact ids: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		var list []int64
+		if err := json.Unmarshal(raw, &list); err != nil {
+			continue
+		}
+		out[id] = list
+	}
+	return out, rows.Err()
+}
+
+// SetFindingArtifacts exposes the setter through the store per-task ToolSets
+// already hold, so the report_finding handler needs no extra wiring.
+func (s *ExplorationStore) SetFindingArtifacts(id int64, artifactIDs []int64) (int64, error) {
+	return s.db.SetFindingArtifacts(id, artifactIDs)
 }
 
 // SetFindingReport writes the Markdown report by finding row id. This is the

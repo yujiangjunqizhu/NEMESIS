@@ -909,8 +909,11 @@ func (s *Server) Handler() http.Handler {
 	// 需要审批（见下）。
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/run", s.reverseRunArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/emulate", s.reverseEmulateArtifact)
 	// 已落库的运行时会话与断点命中（静态/运行时地址、寄存器、调用栈）。
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}/runtime", s.reverseRuntimeArtifact)
+	mux.HandleFunc("GET /api/reverse/artifacts/{id}/findings", s.reverseArtifactFindings)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/memory", s.reverseReadMemory)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/finding", s.reverseReportFinding)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
@@ -2095,9 +2098,10 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		if q.Get("page") == "" && q.Get("limit") == "" {
 			fs, _ := s.m.pg.ListFindings(500)
 			assets := s.resolveFindingAssets(fs)
+			artifacts := s.resolveFindingArtifacts(fs)
 			out := make([]FindingDTO, 0, len(fs))
 			for _, f := range fs {
-				out = append(out, findingFromDB(f, assets))
+				out = append(out, findingFromDB(f, assets, artifacts))
 			}
 			writeJSON(w, 200, out)
 			return
@@ -2110,9 +2114,10 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		assets := s.resolveFindingAssets(fs)
+		artifacts := s.resolveFindingArtifacts(fs)
 		out := make([]FindingDTO, 0, len(fs))
 		for _, f := range fs {
-			out = append(out, findingFromDB(f, assets))
+			out = append(out, findingFromDB(f, assets, artifacts))
 		}
 		writeJSON(w, 200, map[string]any{"items": out, "total": total, "page": page, "page_size": limit})
 		return
@@ -2137,7 +2142,8 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		aidSet = append(aidSet, m.AssetIDs...)
 	}
 	assets := s.resolveAssetIDs(aidSet)
-	out := findingDTOsForTask(t, f, meta, assets)
+	arts := s.findingArtifactIndexFor(meta)
+	out := findingDTOsForTask(t, f, meta, assets, arts)
 
 	// Related-task findings are a live, read-only view. Provenance metadata lets
 	// the task UI suppress mutation affordances while retaining stable ids.
@@ -2170,6 +2176,7 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 			nodes,
 			sourceMeta,
 			s.resolveAssetIDs(sourceAssetIDs),
+			s.findingArtifactIndexFor(sourceMeta),
 		)...)
 	}
 	writeJSON(w, 200, out)
@@ -2192,6 +2199,41 @@ func (s *Server) resolveFindingAssets(fs []*db.DBFinding) map[int64]*db.Asset {
 		ids = append(ids, f.AssetIDs...)
 	}
 	return s.resolveAssetIDs(ids)
+}
+
+// resolveFindingArtifacts loads every artifact linked by the given findings,
+// keyed by artifact id. Mirrors resolveFindingAssets for the 产物 side.
+func (s *Server) resolveFindingArtifacts(fs []*db.DBFinding) map[int64]*db.Artifact {
+	var ids []int64
+	for _, f := range fs {
+		ids = append(ids, f.ArtifactIDs...)
+	}
+	return s.resolveArtifactIDs(ids)
+}
+
+// resolveArtifactIDs de-dupes ids and loads their rows into an id→artifact map.
+func (s *Server) resolveArtifactIDs(ids []int64) map[int64]*db.Artifact {
+	out := map[int64]*db.Artifact{}
+	var uniq []int64
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return out
+	}
+	rows, err := s.m.pg.GetArtifactsByIDs(uniq)
+	if err != nil {
+		log.Printf("[findings] artifacts: %v", err)
+		return out
+	}
+	for _, a := range rows {
+		out[a.ID] = a
+	}
+	return out
 }
 
 // resolveAssetIDs de-dupes ids and loads their asset rows into an id→asset map.
@@ -2247,7 +2289,8 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	assets := s.resolveAssetIDs(f.AssetIDs)
-	dto := findingFromDB(f, assets)
+	artifacts := s.resolveArtifactIDs(f.ArtifactIDs)
+	dto := findingFromDB(f, assets, artifacts)
 	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
 		contextTask := s.m.ResolveTask(contextTaskID)
 		if contextTask == nil {
@@ -2414,13 +2457,14 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(report.FindingsCSV(fs))
 	case "json":
 		assets := s.resolveFindingAssets(fs)
+		artifacts := s.resolveFindingArtifacts(fs)
 		out := make([]FindingDTO, 0, len(fs))
 		for _, f := range fs {
 			for i := range f.TrafficBindings {
 				f.TrafficBindings[i].Snapshot.ReqHead = ""
 				f.TrafficBindings[i].Snapshot.RespHead = ""
 			}
-			out = append(out, findingFromDB(f, assets))
+			out = append(out, findingFromDB(f, assets, artifacts))
 		}
 		setDownload("application/json; charset=utf-8", "findings-"+stamp+".json")
 		enc := json.NewEncoder(w)
@@ -2578,7 +2622,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	writeJSON(w, 200, findingFromDB(f, s.resolveAssetIDs(f.AssetIDs)))
+	writeJSON(w, 200, findingFromDB(f, s.resolveAssetIDs(f.AssetIDs), s.resolveArtifactIDs(f.ArtifactIDs)))
 }
 
 // deleteFinding removes a finding (findings row + originating exploration node).
@@ -2837,6 +2881,28 @@ func (s *Server) explorationNodes(w http.ResponseWriter, r *http.Request) {
 		"refs":   refs,
 		"assets": s.nodeAnchoredAssets(t, append(ids, neighbourIDs...)),
 	})
+}
+
+// findingArtifactIndexFor builds the finding→artifact mapping for a task's
+// finding nodes: the exploration nodes are keyed by node id, the findings table by
+// finding id, so resolve through meta in one batch.
+func (s *Server) findingArtifactIndexFor(meta map[int64]db.FindingMeta) findingArtifactIndex {
+	idx := findingArtifactIndex{ids: map[int64][]int64{}, rows: map[int64]*db.Artifact{}}
+	var fids []int64
+	for _, m := range meta {
+		fids = append(fids, m.ID)
+	}
+	ids, err := s.m.pg.FindingArtifactIDs(fids)
+	if err != nil {
+		log.Printf("[findings] artifact links: %v", err)
+	}
+	idx.ids = ids
+	var flat []int64
+	for _, list := range ids {
+		flat = append(flat, list...)
+	}
+	idx.rows = s.resolveArtifactIDs(flat)
+	return idx
 }
 
 // nodeAnchoredAssets resolves the exploration_anchors of the given nodes into

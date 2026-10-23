@@ -51,6 +51,8 @@ import type {
   FindingRetest,
   FindingStats,
   FindingStatus,
+  ContainedRunReply,
+  EmulateReply,
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
@@ -293,6 +295,7 @@ function findingFilterParams(q: Omit<FindingQuery, "page" | "pageSize">): URLSea
   if (q.query?.trim()) p.set("q", q.query.trim());
   if (q.sort) p.set("sort", q.sort);
   if (q.assetScope) p.set("asset_scope", q.assetScope);
+  if (q.artifact && q.artifact !== "all") p.set("artifact_id", q.artifact);
   return p;
 }
 
@@ -1222,6 +1225,11 @@ export const api = {
   // 产物详情里的 probes 后端可能给 null（探测全失败时），而消费方到处 .find/.map。
   // 在边界统一成数组，别指望每个调用点都记得判空。
   reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`).then(normalizeArtifactDetail),
+  // reverseArtifactFindings 是「按产物看漏洞」：该产物关联的发现（分页）。
+  reverseArtifactFindings: (id: number, opts?: { page?: number; limit?: number }) => {
+    const p = new URLSearchParams({ page: String(opts?.page ?? 1), limit: String(opts?.limit ?? 20) });
+    return get<FindingsPage>(`/reverse/artifacts/${id}/findings?${p.toString()}`);
+  },
   // 探测会真起 REA 子进程，比普通接口慢，别套短超时。
   reverseRegister: (body: { path: string; name?: string; note?: string }) =>
     post<ArtifactDetail>("/reverse/artifacts", body).then(normalizeArtifactDetail),
@@ -1244,6 +1252,16 @@ export const api = {
   },
   // 运行观察会真的把样本当子进程跑起来（LLDB），比普通接口慢得多，别套短超时。
   reverseObserve: (id: number, body: ObserveRequest) => post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
+  // reverseRun 是「受控运行」：不挂调试器，按沙箱策略真实执行一次。
+  reverseRun: (
+    id: number,
+    body: { arguments?: string[]; environment?: Record<string, string>; duration_ms?: number; policy?: string },
+  ) => post<ContainedRunReply>(`/reverse/artifacts/${id}/run`, body),
+  // reverseEmulate 用 Unicorn 在用户态执行一个 PE 函数（可选能力，未安装时返回 unavailable）。
+  reverseEmulate: (
+    id: number,
+    body: { function: string; args?: string[]; max_instructions?: number; timeout_ms?: number },
+  ) => post<EmulateReply>(`/reverse/artifacts/${id}/emulate`, body),
   // 已落库的运行观察。带 staticVA/size 时只取落在该函数地址区间内的命中，
   // 这是「静态函数 → 它运行时做了什么」的桥。
   reverseRuntime: (id: number, opts?: { staticVA?: number; size?: number }) => {

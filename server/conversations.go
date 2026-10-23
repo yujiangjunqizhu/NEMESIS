@@ -574,6 +574,11 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		return
 	}
 	pg := s.m.pg
+	// 对话绑了产物时，把产物 id 放进 ctx：report_finding 的 handler 拿不到
+	// conversation 对象，但拿得到 ctx，于是发现会自动挂到当前产物上。
+	if c.ArtifactID != nil && *c.ArtifactID > 0 {
+		ctx = agent.WithArtifactID(ctx, *c.ArtifactID)
+	}
 	maxTurns := s.agentMaxTurns(c.AgentKey)
 	maxDuration := time.Duration(s.agentRunSeconds(c.AgentKey)) * time.Second
 	webSearch := false

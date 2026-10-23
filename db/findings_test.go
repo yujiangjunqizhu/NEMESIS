@@ -517,3 +517,85 @@ func TestAddFindingFollowUpIntent(t *testing.T) {
 		t.Fatalf("missing source node: want ErrFindingOriginUnavailable, got %v", err)
 	}
 }
+
+// 发现要能"按产物看"：写入 artifact_ids 后，详情、批量读取与列表筛选必须一致。
+// 这条同时钉住空值语义——显式清空后不能再被旧关联命中。
+func TestFindingArtifactsBindAndFilter(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+
+	tk, err := d.CreateTask("发现产物绑定测试", "目标", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.DeleteTask(tk.ID)
+
+	nodeID, err := d.Exploration(tk.ExplorationID).AddNode(KindFinding,
+		map[string]any{"summary": "artifact binding", "severity": "high"}, 5, "confirmed", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid, err := d.AddFinding(tk.ID, nodeID, "栈溢出", "bind-test", "high", "s", "e", "worker", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.DeleteFinding(fid)
+
+	// 两个产物：一个挂上、一个不挂，用来验证筛选不会把未关联的也带出来。
+	mkArtifact := func(name string) int64 {
+		var id int64
+		if err := d.QueryRow(
+			`INSERT INTO artifacts(name,path,sha256) VALUES($1,$2,$3) RETURNING id`,
+			name, "/tmp/"+name, name+"-sha").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	linked := mkArtifact("bind-linked")
+	other := mkArtifact("bind-other")
+	defer d.Exec(`DELETE FROM artifacts WHERE id = ANY($1)`, []int64{linked, other})
+
+	if n, err := d.SetFindingArtifacts(fid, []int64{linked}); err != nil || n != 1 {
+		t.Fatalf("SetFindingArtifacts: want (1,nil), got (%d,%v)", n, err)
+	}
+	f, err := d.GetFinding(fid)
+	if err != nil || f == nil {
+		t.Fatalf("GetFinding: %v %+v", err, f)
+	}
+	if !slices.Equal(f.ArtifactIDs, []int64{linked}) {
+		t.Fatalf("详情里的产物应为 [%d]，实际 %v", linked, f.ArtifactIDs)
+	}
+	batch, err := d.FindingArtifactIDs([]int64{fid})
+	if err != nil || !slices.Equal(batch[fid], []int64{linked}) {
+		t.Fatalf("批量读取产物失败：%v %v", err, batch)
+	}
+
+	fs, total, err := d.ListFindingsPage(FindingFilter{ArtifactID: &linked}, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(fs) != 1 || fs[0].ID != fid {
+		t.Fatalf("按产物筛选应只命中这一条，实际 total=%d rows=%d", total, len(fs))
+	}
+	fs, total, err = d.ListFindingsPage(FindingFilter{ArtifactID: &other}, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 0 || len(fs) != 0 {
+		t.Fatalf("未关联的产物不该命中，实际 total=%d rows=%d", total, len(fs))
+	}
+
+	if _, err := d.SetFindingArtifacts(fid, nil); err != nil {
+		t.Fatal(err)
+	}
+	fs, _, err = d.ListFindingsPage(FindingFilter{ArtifactID: &linked}, 1, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 0 {
+		t.Fatalf("清空关联后不该再命中，实际 %d 条", len(fs))
+	}
+}

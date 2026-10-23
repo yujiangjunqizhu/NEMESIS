@@ -1102,11 +1102,16 @@ CREATE TABLE IF NOT EXISTS findings (
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS name   TEXT NOT NULL DEFAULT '';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS report TEXT NOT NULL DEFAULT '';
+-- 产物关联：一条发现可以来自一个或多个交付产物（逆向工作台）。与 asset_ids 并列，
+-- 而不是合并——资产回答"打到哪"，产物回答"分析了什么"。
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS artifact_ids JSONB NOT NULL DEFAULT '[]';
 CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status, created_at DESC);
 -- 「按资产」视图靠 asset_ids @> '[<id>]' 反查发现,没有这个 GIN 索引就是全表扫。
 CREATE INDEX IF NOT EXISTS idx_findings_asset_ids ON findings USING GIN(asset_ids jsonb_path_ops);
+-- 「按产物看漏洞」同样靠 artifact_ids @> '[<id>]' 反查。
+CREATE INDEX IF NOT EXISTS idx_findings_artifact_ids ON findings USING GIN(artifact_ids jsonb_path_ops);
 
 -- 手动复测属于独立会话；结论与原漏洞处置状态分开保存。
 CREATE TABLE IF NOT EXISTS finding_retests (
