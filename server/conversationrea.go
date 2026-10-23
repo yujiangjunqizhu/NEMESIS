@@ -171,6 +171,11 @@ func (s *Server) pgConversationREA(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case len(normalized) > 0:
 				run.Normalized = normalized
+				// 智能体自己发起的观察也落库：会话文本只是回显，刷新后不可查询，
+				// 也没法和静态函数关联。按载荷摘要去重，轮询不会重复插入。
+				if c.ArtifactID != nil {
+					s.persistObservePayload(*c.ArtifactID, normalized, "")
+				}
 			case len(bare) > 0:
 				run.Result = bare
 			default:

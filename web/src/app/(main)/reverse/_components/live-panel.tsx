@@ -14,7 +14,7 @@ import { DebuggerPanel } from "./debugger-panel";
 import { ListingPanel } from "./listing-panel";
 import { MachoStructure, ReaFanout } from "./macho-panel";
 import { MemoryPanel } from "./memory-panel";
-import { EventRow, ObservePanel } from "./observe-panel";
+import { EventRow, ObservePanel, RuntimeSummary } from "./observe-panel";
 
 // 面板展示的是**智能体实际做了什么**（来自这条会话的 conversation_activities），
 // 不是另跑一套探测。所以「运行事件」和「工具时间线」随对话增长，「结构/符号/反汇编」
@@ -152,6 +152,31 @@ export function LivePanel({
   const [manualTick, setManualTick] = React.useState(0);
   // 用户一旦自己点过页签，就不再替他切——否则每次轮询刷新都把页面跳回去。
   const userChoseTab = React.useRef(false);
+  // 从「结构」页签的符号表点「观察」时，把函数名交给「运行」页签的观察表单。
+  const [pendingObserve, setPendingObserve] = React.useState<string | null>(null);
+  // 「自己跑一次观察」默认折叠；从符号表点「观察」时自动展开，否则用户点了按钮却看不到表单。
+  const [manualOpen, setManualOpen] = React.useState(false);
+  // 已落库的运行时命中数，用于符号表的角标。
+  const [runtimeHits, setRuntimeHits] = React.useState<Record<string, number>>({});
+
+  React.useEffect(() => {
+    if (!detail) {
+      setRuntimeHits({});
+      return;
+    }
+    let cancelled = false;
+    api
+      .reverseRuntime(detail.id)
+      .then((r) => {
+        if (!cancelled) setRuntimeHits(r.hits ?? {});
+      })
+      .catch(() => {
+        if (!cancelled) setRuntimeHits({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail, manualTick, tick]);
 
   React.useEffect(() => {
     if (conversationId == null) {
@@ -227,11 +252,17 @@ export function LivePanel({
             智能体跑过的「运行观察」在这里：每次命中的参数寄存器与调用栈。它没跑过就展开下面
             「自己跑一次观察」，点几个观察点即可，不需要知道函数名。
           </p>
+          {/* 已落库的运行时数据放在最上面：刷新、换会话都不该丢，而且静态/运行时地址
+              要能直接对上，不用回头翻对话。 */}
+          {detail && <RuntimeSummary artifactId={detail.id} refreshKey={`${manualTick}-${tick}`} />}
           {panel && <RunEvents panel={panel} />}
           {/* 手动入口：智能体没跑、或想自己选断点时用。它会真的执行样本，所以组件
               内部有确认弹窗。 */}
           {detail && (
-            <details>
+            <details
+              open={manualOpen}
+              onToggle={(e) => setManualOpen((e.currentTarget as HTMLDetailsElement).open)}
+            >
               <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
                 自己跑一次观察：选观察点 → 看参数寄存器与调用栈
               </summary>
@@ -240,6 +271,8 @@ export function LivePanel({
                   artifactId={detail.id}
                   isMachO={(detail.format ?? "").startsWith("mach-o")}
                   conversationId={conversationId}
+                  pendingName={pendingObserve}
+                  onPendingHandled={() => setPendingObserve(null)}
                   onRecorded={() => {
                     // 手动跑完的观察已经写进会话了。让它直接落到「运行」页签，而不是
                     // 留在「调试」里再渲染一份同样的命中——同一批事件看两遍。
@@ -285,7 +318,19 @@ export function LivePanel({
                   {v === "sections" ? "节表（objdump）" : v === "symbols" ? "符号" : "反汇编"}
                 </summary>
                 <div className="pt-2">
-                  <ListingPanel artifactId={detail.id} view={v} />
+                  <ListingPanel
+                    artifactId={detail.id}
+                    view={v}
+                    hits={runtimeHits}
+                    onObserve={(name) => {
+                      // 静态 → 动态的桥：符号表里点一下，函数名直接进「运行」表单，
+                      // 并把那个页签展开。
+                      setPendingObserve(name);
+                      setManualOpen(true);
+                      userChoseTab.current = true;
+                      setTab("events");
+                    }}
+                  />
                 </div>
               </details>
             ))}

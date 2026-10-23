@@ -110,6 +110,22 @@ func intp(v int) *int { return &v }
 // Deliberately not persisted as a probe: the run is parameterised (which functions
 // to watch), so the newest-row-per-operation collapse would overwrite unrelated
 // observations.
+// normalizeMachOFunctionName 去掉 Mach-O C 符号的前导下划线。
+//
+// LLDB 用不带下划线的名字解析本程序的符号（实测 `b main` 命中 `_main`，`b _main`
+// 得到 pending），而符号表、nm、objdump 显示的都带下划线。用户从「结构」页签复制
+// `_main` 过来必然解析失败，面板只会显示"断点未解析"——这个坑不该让每个用户踩一次。
+// 双下划线（__stack_chk_fail）与 Itanium C++ 修饰名（_Z...）保持原样。
+func normalizeMachOFunctionName(name string) string {
+	if strings.HasPrefix(name, "__") || strings.HasPrefix(name, "_Z") {
+		return name
+	}
+	if len(name) > 1 && strings.HasPrefix(name, "_") {
+		return name[1:]
+	}
+	return name
+}
+
 func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
@@ -144,7 +160,7 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 				continue
 			}
 			bps = append(bps, observeBreakpoint{
-				Kind: "function", Name: strings.TrimSpace(b.Name), Module: strings.TrimSpace(b.Module),
+				Kind: "function", Name: normalizeMachOFunctionName(strings.TrimSpace(b.Name)), Module: strings.TrimSpace(b.Module),
 			})
 		case "objc-method":
 			if strings.TrimSpace(b.Selector) == "" {
@@ -177,6 +193,11 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	got, _ := s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
+	// 结构化落库：静态/运行时地址、寄存器、调用栈都存下来，刷新后可查、可按函数聚合。
+	// 失败也记一行的价值不大（没有事件），所以只存成功的载荷。
+	if got != nil && got.Status == "ok" && len(got.Payload) > 0 {
+		s.persistObservePayload(a.ID, got.Payload, got.EvidenceID)
+	}
 	// 手动观察记回会话：否则面板「运行」页签只列得出智能体自己发起的那几次，用户手动
 	// 跑出来的寄存器一刷新就没了——看着就像"没东西"。
 	if req.ConversationID > 0 {

@@ -1426,6 +1426,53 @@ export interface ObserveReply extends ReaReplyBase {
   payload?: ObserveResult | null;
 }
 
+// 已落库的运行观察：一次会话（进程/参数/基址滑动）与它的断点命中。
+// 与 ObserveResult 的区别是这批数据刷新后可查，且带静态地址（static_va）。
+export interface RuntimeSession {
+  id: number;
+  artifact_id: number;
+  evidence_id: string;
+  payload_digest: string;
+  pid?: number;
+  architecture: string;
+  module_path: string;
+  module_uuid: string;
+  slide: number;
+  arguments: string[];
+  environment: Record<string, string>;
+  working_directory: string;
+  debugger: string;
+  outcome: string;
+  exit_status?: number;
+  elapsed_ms: number;
+  observation_count: number;
+  created_at: string;
+}
+
+export interface StoredObservation {
+  id: number;
+  session_id: number;
+  artifact_id: number;
+  sequence: number;
+  breakpoint_index: number;
+  target_name: string;
+  module: string;
+  static_va?: number;
+  runtime_va?: number;
+  thread_id?: number;
+  elapsed_ms: number;
+  receiver_class?: string;
+  registers: ObserveRegister[];
+  backtrace: ObserveFrame[];
+  created_at: string;
+}
+
+export interface RuntimeReply {
+  sessions: RuntimeSession[];
+  observations: StoredObservation[];
+  hits: Record<string, number>;
+}
+
 export interface DemangledSymbol {
   input: string;
   output: string;

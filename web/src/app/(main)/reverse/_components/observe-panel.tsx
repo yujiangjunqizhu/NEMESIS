@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { AlertTriangleIcon, CheckIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, PlayIcon, PlusIcon, WaypointsIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -23,7 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
-import type { ObserveBreakpoint, ObserveEvent, ObserveReply } from "@/lib/types";
+import type { ObserveBreakpoint, ObserveEvent, ObserveReply, RuntimeReply } from "@/lib/types";
 
 const DEFAULTS = { duration: 10, events: 200, argRegs: 4, frames: 6 };
 
@@ -54,7 +54,14 @@ export function EventRow({ e }: { e: ObserveEvent }) {
             {e.receiver_class}
           </Badge>
         )}
-        <code className="text-muted-foreground ml-auto font-mono text-xs">{e.load_address}</code>
+        {/* 静态地址和运行时地址并排：两个数之间的差就是 slide。只给运行时地址时，
+            用户没法把它和「结构」页签里的符号表对上号。 */}
+        <span className="text-muted-foreground ml-auto flex items-center gap-2 font-mono text-xs">
+          {e.file_address && (
+            <span title="静态地址（文件内）">file {e.file_address}</span>
+          )}
+          <span title="运行时地址（加载后）">load {e.load_address}</span>
+        </span>
       </div>
 
       {e.registers.length > 0 && (
@@ -81,6 +88,102 @@ export function EventRow({ e }: { e: ObserveEvent }) {
         </div>
       )}
     </div>
+  );
+}
+
+// 已落库的运行数据：进程参数、地址映射（slide）、断点命中。
+//
+// 这些原本只活在会话文本和上一次 HTTP 响应里，刷新就没了，也没法和「结构」页签里的
+// 符号对上号。现在每次观察都落库，这里直接把静态地址与运行时地址并排列出来。
+export function RuntimeSummary({
+  artifactId,
+  refreshKey,
+}: {
+  artifactId: number;
+  refreshKey?: unknown;
+}) {
+  const [data, setData] = React.useState<RuntimeReply | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    api
+      .reverseRuntime(artifactId)
+      .then((d) => {
+        if (active) setData(d);
+      })
+      .catch(() => {
+        if (active) setData(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [artifactId, refreshKey]);
+
+  if (!data || !data.sessions?.length) return null;
+  const s = data.sessions[0];
+  const obs = (data.observations ?? []).slice(0, 30);
+
+  const hex = (n?: number | null) => (n === undefined || n === null ? "—" : "0x" + n.toString(16));
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center gap-2 text-sm">
+          <WaypointsIcon className="size-4" />
+          运行时坐标
+        </CardTitle>
+        <CardDescription className="text-xs">
+          最近一次观察的进程与地址映射已落库，刷新不会丢。静态地址和运行时地址并排给出，
+          差值就是 slide——不用再自己解 PIE。
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">进程</span>
+            <span className="font-mono">{s.pid ? `pid ${s.pid}` : "—"} · {s.outcome || "—"}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">时长</span>
+            <span className="font-mono">{s.elapsed_ms} ms</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">地址映射</span>
+            <span className="font-mono" title={s.module_path || ""}>
+              {s.module_path ? s.module_path.split("/").pop() : "—"} · slide {s.slide === 0 ? "0" : hex(s.slide)}
+            </span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span className="text-muted-foreground">参数</span>
+            <span className="max-w-48 truncate font-mono" title={(s.arguments || []).join(" ")}>
+              {(s.arguments || []).join(" ") || "—"}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-xs">
+            断点命中 {(data.observations ?? []).length} 条{(data.observations ?? []).length > obs.length && `（显示最近 ${obs.length} 条）`}
+          </p>
+          {obs.length === 0 ? (
+            <p className="text-muted-foreground text-xs">这次观察没有命中任何断点（断点未解析或样本没执行到）。</p>
+          ) : (
+            obs.map((o) => (
+              <div key={o.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded border px-2 py-1 font-mono text-xs">
+                <span className="text-primary font-medium">{o.target_name || "?"}</span>
+                <span className="text-muted-foreground">static {hex(o.static_va)}</span>
+                <span className="text-muted-foreground">runtime {hex(o.runtime_va)}</span>
+                {o.registers.length > 0 && (
+                  <span className="text-muted-foreground truncate">
+                    {o.registers.map((r) => `${r.name}=${r.value}`).join(" ")}
+                  </span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -149,6 +252,8 @@ export function ObservePanel({
   isMachO,
   conversationId,
   onRecorded,
+  pendingName,
+  onPendingHandled,
 }: {
   artifactId: number;
   isMachO: boolean;
@@ -156,16 +261,33 @@ export function ObservePanel({
   // 并在刷新后保留下来。不传就只在这个组件里显示，一刷新就没了。
   conversationId?: number | null;
   onRecorded?: () => void;
+  // 从「结构」页签点某个符号的「观察」时带过来的函数名：直接加进断点，不用手打。
+  pendingName?: string | null;
+  onPendingHandled?: () => void;
 }) {
   const [bps, setBps] = React.useState<ObserveBreakpoint[]>([]);
   const [kind, setKind] = React.useState<"function" | "objc-method">("function");
   const [name, setName] = React.useState("");
   const [duration, setDuration] = React.useState(DEFAULTS.duration);
   const [events, setEvents] = React.useState(DEFAULTS.events);
+  // 程序参数：不带参数时，很多函数（解析 argv 之后的代码）根本不会被执行，
+  // 断点停在 pending 看着像"观察不到"。空格分隔，不处理引号。
+  const [args, setArgs] = React.useState("");
   const [argRegs, setArgRegs] = React.useState(DEFAULTS.argRegs);
   const [frames, setFrames] = React.useState(DEFAULTS.frames);
   const [busy, setBusy] = React.useState(false);
   const [reply, setReply] = React.useState<ObserveReply | null>(null);
+
+  // 从「结构」页签点某个符号的「观察」时，函数名从这里进来。消费后回调清空，
+  // 否则切回该页签会把同一个断点再加一遍。
+  React.useEffect(() => {
+    const v = (pendingName ?? "").trim();
+    if (!v) return;
+    setBps((prev) =>
+      prev.some((b) => b.kind === "function" && b.name === v) ? prev : [...prev, { kind: "function", name: v }],
+    );
+    onPendingHandled?.();
+  }, [pendingName, onPendingHandled]);
 
   function addBreakpoint() {
     const v = name.trim();
@@ -184,6 +306,7 @@ export function ObservePanel({
     try {
       const r = await api.reverseObserve(artifactId, {
         breakpoints: bps,
+        arguments: args.trim() ? args.trim().split(/\s+/) : [],
         duration_ms: duration * 1000,
         max_events: events,
         argument_registers: argRegs,
@@ -294,7 +417,7 @@ export function ObservePanel({
                   }}
                   placeholder={
                     kind === "function"
-                      ? "Mach-O 符号名，如 _getenv（下划线是必需的）"
+                      ? "符号名，如 getenv、main（不带开头的下划线；从符号表复制的 _main 会自动归一化）"
                       : "如 length、dataTaskWithRequest:completionHandler:"
                   }
                   className="min-w-56 flex-1 font-mono text-xs"
@@ -338,6 +461,18 @@ export function ObservePanel({
           <CardDescription className="text-xs">一般不用动。默认值是实践中够用的。</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
+          <div className="grid gap-1.5">
+            <Label className="text-xs">程序参数</Label>
+            <Input
+              value={args}
+              onChange={(e) => setArgs(e.target.value)}
+              placeholder="空格分隔，例如 AAAA；不填 = 不带参数"
+              className="h-8 font-mono text-xs"
+            />
+            <span className="text-muted-foreground text-[10px]">
+              解析 argv 之后的代码不带参数就不会执行——断点会显示为未解析，看着像观察不到。
+            </span>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {(
               [
@@ -373,7 +508,8 @@ export function ObservePanel({
               <AlertDialogHeader>
                 <AlertDialogTitle>启动这个样本来观察？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  它会在 LLDB 下作为子进程运行最多 {duration} 秒，观察 {bps.length} 个断点。
+                  它会在 LLDB 下作为子进程运行最多 {duration} 秒，观察 {bps.length} 个断点
+                  {args.trim() ? `，参数：${args.trim()}` : "（不带参数）"}。
                   样本自身的网络访问和文件写入都会真实发生。
                 </AlertDialogDescription>
               </AlertDialogHeader>

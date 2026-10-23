@@ -87,6 +87,7 @@ import type {
   NotificationMeta,
   ObserveReply,
   ObserveRequest,
+  RuntimeReply,
   PromptVar,
   PromptVersion,
   ReverseRoot,
@@ -1243,6 +1244,15 @@ export const api = {
   },
   // 运行观察会真的把样本当子进程跑起来（LLDB），比普通接口慢得多，别套短超时。
   reverseObserve: (id: number, body: ObserveRequest) => post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
+  // 已落库的运行观察。带 staticVA/size 时只取落在该函数地址区间内的命中，
+  // 这是「静态函数 → 它运行时做了什么」的桥。
+  reverseRuntime: (id: number, opts?: { staticVA?: number; size?: number }) => {
+    const p = new URLSearchParams();
+    if (opts?.staticVA) p.set("static_va", String(opts.staticVA));
+    if (opts?.size) p.set("size", String(opts.size));
+    const qs = p.toString();
+    return get<RuntimeReply>(`/reverse/artifacts/${id}/runtime${qs ? `?${qs}` : ""}`);
+  },
   reverseDemangle: (id: number, symbols: string[]) =>
     post<DemangleReply>(`/reverse/artifacts/${id}/demangle`, { symbols }),
   // 静态内存读取：分析引擎已初始化的内存镜像（含 loader 重定位），不是进程运行时内存。

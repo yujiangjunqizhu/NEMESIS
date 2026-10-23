@@ -1446,6 +1446,63 @@ CREATE TABLE IF NOT EXISTS task_artifacts (
 );
 CREATE INDEX IF NOT EXISTS idx_task_artifacts_task ON task_artifacts(task_id);
 
+-- 运行时会话：一次 LLDB 观察对应一行。REA 在同一次观察里同时给出 file_address
+-- （静态地址）与 load_address（运行时地址），平台在这里把两者都存下来并算好 slide。
+-- 没有这张表时，每次比较静态/动态都得重新解 PIE——实测智能体在 `b _main` 上反复
+-- 试错十几轮，就是缺这层映射。
+CREATE TABLE IF NOT EXISTS artifact_runtime_sessions (
+    id           BIGSERIAL PRIMARY KEY,
+    artifact_id  BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    evidence_id  TEXT NOT NULL DEFAULT '',
+    -- 同一份观察可能从两个入口进来（手动接口 / 会话面板解析），evidence_id 不一定
+    -- 都拿得到；用载荷摘要去重，两条路径落到同一行。
+    payload_digest TEXT NOT NULL DEFAULT '',
+    pid          INTEGER,
+    architecture TEXT NOT NULL DEFAULT '',
+    module_path  TEXT NOT NULL DEFAULT '',
+    module_uuid  TEXT NOT NULL DEFAULT '',
+    slide        BIGINT NOT NULL DEFAULT 0,
+    arguments    JSONB NOT NULL DEFAULT '[]'::jsonb,
+    environment  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    working_dir  TEXT NOT NULL DEFAULT '',
+    debugger     TEXT NOT NULL DEFAULT '',
+    outcome      TEXT NOT NULL DEFAULT '',
+    exit_status  INTEGER,
+    elapsed_ms   BIGINT NOT NULL DEFAULT 0,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_runtime_sessions_artifact
+    ON artifact_runtime_sessions(artifact_id, id DESC);
+-- 同一份 evidence 会被面板轮询反复解析；只留一行。
+CREATE UNIQUE INDEX IF NOT EXISTS uq_runtime_sessions_digest
+    ON artifact_runtime_sessions(artifact_id, payload_digest) WHERE payload_digest <> '';
+
+-- 一次断点命中的结构化记录：目标符号/方法、静态与运行时地址、寄存器、调用栈。
+-- 之前这些只存在于会话文本里，刷新后不可查询，也没法按函数聚合。
+CREATE TABLE IF NOT EXISTS artifact_observations (
+    id               BIGSERIAL PRIMARY KEY,
+    session_id       BIGINT NOT NULL REFERENCES artifact_runtime_sessions(id) ON DELETE CASCADE,
+    artifact_id      BIGINT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+    sequence         INTEGER NOT NULL,
+    breakpoint_index INTEGER NOT NULL DEFAULT 0,
+    target_name      TEXT NOT NULL DEFAULT '',
+    module           TEXT NOT NULL DEFAULT '',
+    static_va        BIGINT,
+    runtime_va       BIGINT,
+    thread_id        INTEGER,
+    elapsed_ms       BIGINT NOT NULL DEFAULT 0,
+    receiver_class   TEXT NOT NULL DEFAULT '',
+    registers        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    backtrace        JSONB NOT NULL DEFAULT '[]'::jsonb,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_observations_session_seq
+    ON artifact_observations(session_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_observations_artifact_target
+    ON artifact_observations(artifact_id, target_name);
+CREATE INDEX IF NOT EXISTS idx_observations_artifact_va
+    ON artifact_observations(artifact_id, static_va);
+
 -- 会话可以绑定一个交付产物——这是「对话式逆向」的入口：选一个产物、用自然语言
 -- 说需求，智能体自己去调 REA。
 --

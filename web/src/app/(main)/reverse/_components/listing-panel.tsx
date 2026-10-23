@@ -86,7 +86,15 @@ function SectionsTable({ rows }: { rows: ListingSection[] }) {
   );
 }
 
-function SymbolsTable({ rows }: { rows: ListingSymbol[] }) {
+function SymbolsTable({
+  rows,
+  hits,
+  onObserve,
+}: {
+  rows: ListingSymbol[];
+  hits?: Record<string, number>;
+  onObserve?: (name: string) => void;
+}) {
   return (
     <div className="overflow-auto rounded-md border">
       <Table className="font-mono text-xs">
@@ -96,17 +104,50 @@ function SymbolsTable({ rows }: { rows: ListingSymbol[] }) {
             <TableHead className="w-16">标志</TableHead>
             <TableHead className="w-40">节</TableHead>
             <TableHead>名称</TableHead>
+            {onObserve && <TableHead className="w-20 text-right">运行时</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((s, i) => (
-            <TableRow key={`${s.address}-${s.name}-${i}`}>
-              <TableCell className="text-muted-foreground">{s.address}</TableCell>
-              <TableCell className="text-chart-4">{s.kind || "—"}</TableCell>
-              <TableCell className="text-chart-3">{s.section || "—"}</TableCell>
-              <TableCell className="text-primary">{s.name}</TableCell>
-            </TableRow>
-          ))}
+          {rows.map((s, i) => {
+            const hit =
+              hits?.[s.name] ??
+              // 观察结果里的符号名是 LLDB 口径（main），符号表是 Mach-O 口径（_main）。
+              // 两个都查一次，否则命中角标永远不出现。
+              hits?.[s.name.replace(/^_(?!_)/, "")] ??
+              0;
+            return (
+              <TableRow key={`${s.address}-${s.name}-${i}`}>
+                <TableCell className="text-muted-foreground">{s.address}</TableCell>
+                <TableCell className="text-chart-4">{s.kind || "—"}</TableCell>
+                <TableCell className="text-chart-3">{s.section || "—"}</TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-2">
+                    <span className="text-primary">{s.name}</span>
+                    {/* 命中次数把静态符号和运行时观察连起来：有数字就说明这个函数被
+                        真正执行过，没数字则可能是死代码或尚未覆盖的路径。 */}
+                    {hit > 0 && (
+                      <Badge variant="outline" className="text-[10px]">
+                        {hit} 次命中
+                      </Badge>
+                    )}
+                  </div>
+                </TableCell>
+                {onObserve && (
+                  <TableCell className="text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-xs"
+                      title={`在运行时观察 ${s.name}`}
+                      onClick={() => onObserve(s.name)}
+                    >
+                      观察
+                    </Button>
+                  </TableCell>
+                )}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </div>
@@ -215,7 +256,19 @@ function SwiftDemangle({ artifactId, rows }: { artifactId: number; rows: Listing
 }
 
 // ListingPanel 负责取数、搜索与分页；具体表格由上面的三个组件渲染。
-export function ListingPanel({ artifactId, view }: { artifactId: number; view: ListingView }) {
+export function ListingPanel({
+  artifactId,
+  view,
+  hits,
+  onObserve,
+}: {
+  artifactId: number;
+  view: ListingView;
+  // 运行观察命中的符号 → 次数。给了就在符号表里标出来。
+  hits?: Record<string, number>;
+  // 给符号表加「观察」按钮：点一下把这个函数名交给「运行」页签当断点。
+  onObserve?: (name: string) => void;
+}) {
   const [raw, setRaw] = React.useState("");
   const [q, setQ] = React.useState("");
   const [offset, setOffset] = React.useState(0);
@@ -319,7 +372,11 @@ export function ListingPanel({ artifactId, view }: { artifactId: number; view: L
         ) : view === "symbols" ? (
           <div className="flex flex-col gap-3">
             <SwiftDemangle artifactId={artifactId} rows={rows as unknown as ListingSymbol[]} />
-            <SymbolsTable rows={rows as unknown as ListingSymbol[]} />
+            <SymbolsTable
+              rows={rows as unknown as ListingSymbol[]}
+              hits={hits}
+              onObserve={onObserve}
+            />
           </div>
         ) : (
           <Disassembly rows={rows as unknown as ListingInsn[]} />

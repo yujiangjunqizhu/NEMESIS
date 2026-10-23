@@ -909,6 +909,8 @@ func (s *Server) Handler() http.Handler {
 	// 需要审批（见下）。
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
+	// 已落库的运行时会话与断点命中（静态/运行时地址、寄存器、调用栈）。
+	mux.HandleFunc("GET /api/reverse/artifacts/{id}/runtime", s.reverseRuntimeArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/memory", s.reverseReadMemory)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/finding", s.reverseReportFinding)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/demangle", s.reverseDemangleArtifact)
