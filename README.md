@@ -430,6 +430,7 @@ server {
   密码默认 `nemesis`，本仓库的 docker-compose 用的是 `nemesisdev`，用环境变量覆盖。
 
 - Mock 预览（无后端）：`cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
+- 技能自检：`node scripts/skillcheck.mjs`（frontmatter、相对链接、体积预算、本机路径）
 
 #### PostgreSQL 容器的重启策略
 

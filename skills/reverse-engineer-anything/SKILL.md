@@ -355,6 +355,14 @@ as complete while required questions remain open.
   [references/runtime-observation.md](references/runtime-observation.md)
 - Evidence paging, comparisons, residual unknowns, and verification:
   [references/evidence-workflows.md](references/evidence-workflows.md)
+- Address mismatches between listing, decompiler, memory and runtime
+  observations (file offset / RVA / VA / slide):
+  [references/address-space.md](references/address-space.md)
+- Recovering a struct layout from repeated memory accesses:
+  [references/struct-recovery.md](references/struct-recovery.md)
+- Anti-analysis signs, and what a detected debugger changes about runtime
+  evidence:
+  [references/anti-analysis.md](references/anti-analysis.md)
 
 ## Finish the task
 

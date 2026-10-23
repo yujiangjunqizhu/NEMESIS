@@ -61,6 +61,18 @@ jobs:
               go test "./${rel:-.}/"
           done
 
+  skills:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # 技能是平台的一部分：frontmatter/引用/体积写坏了，agent 会在运行时才发现。
+      # 纯静态检查，不执行技能里的任何命令。
+      - name: skill check
+        run: node scripts/skillcheck.mjs
+
   frontend:
     runs-on: ubuntu-latest
     steps:
