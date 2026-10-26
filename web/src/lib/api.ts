@@ -1260,7 +1260,14 @@ export const api = {
   // reverseEmulate 用 Unicorn 在用户态执行一个 PE 函数（可选能力，未安装时返回 unavailable）。
   reverseEmulate: (
     id: number,
-    body: { function: string; args?: string[]; max_instructions?: number; timeout_ms?: number },
+    body: {
+      function: string;
+      args?: string[];
+      max_instructions?: number;
+      timeout_ms?: number;
+      base?: string;
+      stubs?: Record<string, string>;
+    },
   ) => post<EmulateReply>(`/reverse/artifacts/${id}/emulate`, body),
   // 已落库的运行观察。带 staticVA/size 时只取落在该函数地址区间内的命中，
   // 这是「静态函数 → 它运行时做了什么」的桥。

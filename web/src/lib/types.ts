@@ -1445,14 +1445,23 @@ export interface EmulateReply {
   code?: string;
   remediation?: string;
   architecture?: string;
+  elf_type?: string;
   image_base?: string;
+  preferred_base?: string;
+  relocated?: boolean;
+  relocations_applied?: number;
+  exit_code?: number | null;
   function?: string;
   function_address?: string;
   arguments?: string[];
   return_value?: string | null;
   stop_reason?: string;
   fault_address?: string;
-  import_calls?: { name: string; argument_registers: Record<string, string> }[];
+  import_calls?: {
+    name: string;
+    argument_registers: Record<string, string>;
+    return_value?: string;
+  }[];
   registers?: Record<string, string>;
   limitations?: string[];
 }

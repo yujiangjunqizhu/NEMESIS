@@ -88,7 +88,7 @@ REA 不内置反编译器，也**不会替你安装引擎**——它只负责"�
 | .NET 反编译 | `REA_ILSPY_CMD_PATH` | 注意是 `_CMD_PATH` |
 | WABT（WASM） | `REA_WABT_BIN_DIRECTORY` | |
 | adb（设备） | `REA_ADB_PATH` | |
-| PE 函数模拟执行 | `PYTHONPATH`（可选依赖） | 需要 `python3` + `pip install --user unicorn pefile capstone`；未安装时接口返回「能力未安装」，不影响静态分析 |
+| PE / ELF 函数模拟执行 | `PYTHONPATH`（可选依赖） | 需要 `python3` + `pip install --user unicorn pefile capstone`；未安装时接口返回「能力未安装」，不影响静态分析 |
 | tshark / sigrok | `REA_TSHARK_COMMAND` / `REA_SIGROK_COMMAND` | 抓包 / 信号 |
 
 **怎么确认配对了**：改完点该卡片的「**环境自检**」——它直接跑 REA 的 `doctor`，逐项给出"缺哪个引擎 /
@@ -162,9 +162,17 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 `artifact_ids`）；漏洞详情的「涉及产物」可直接跳回逆向工作台，工作台的「相关发现」反过来只列该产物的
 漏洞，发现列表也支持 `?artifact=<id>` 筛选。
 
-**PE 也有动态答案**：对 Windows PE，面板提供**模拟执行（Unicorn）**——把镜像映射到用户态、按微软
-调用约定跑一个导出函数或指定地址，返回寄存器与返回值；导入函数返回 0、不联网、不碰真机。它不是
-真机执行（不做重定位/TLS/SEH），但足以回答"这个校验函数返回什么 / 这段解析代码怎么处理输入"。
+**Linux 也有真机动态**：在 Linux 主机上运行时，ELF 的「运行观察」改走平台内置的 GDB
+（`scripts/gdb_observe.py`），事件结构与 macOS 的 LLDB 完全同形——静态/运行时地址、slide、
+参数寄存器（SysV：rdi/rsi/rdx/rcx/r8/r9 或 ARM64 的 x0–x7）、调用栈都照常落库。需要主机装有
+`gdb`（Docker 镜像已内置）；没有时面板会返回「找不到 gdb」并给出安装命令，而不是空白。
+
+**PE 与 ELF 也有动态答案**：面板提供**模拟执行（Unicorn）**——PE 按微软调用约定、ELF（包括
+Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或指定地址，返回寄存器与返回值。
+常用导入有内置桩（分配、内存/字符串函数、`GetTickCount`、`ExitProcess` 等），也可以用
+`stubs` 覆盖任意导入的返回值；PE 还支持指定加载基址并应用 `.reloc`。它不是真机执行（不建 TLS、
+不跑构造器、不做 JNIEnv），但足以回答"这个校验函数返回什么 / 这段解析代码怎么处理输入"。
+详细边界见 [mobile-native](skills/reverse-engineer-anything/references/mobile-native.md)。
 
 **静态与动态是同一套坐标**：结构页签的符号表会标出每个函数的运行时命中次数，点「观察」
 就把该函数送进观察表单；命中结果（静态地址、运行时地址、参数寄存器、调用栈）落库后可在

@@ -162,8 +162,19 @@ func observeSandboxProfile(policy string) (string, string, error) {
 	if _, err := exec.LookPath("sandbox-exec"); err != nil {
 		return "", "", fmt.Errorf("系统缺少 sandbox-exec，无法启用沙箱；如确需关闭请显式选择 off")
 	}
+	profile, err := darwinSandboxProfile(policy)
+	if err != nil {
+		return "", "", err
+	}
+	return policy, profile, nil
+}
+
+// darwinSandboxProfile builds the SBPL text for a valid non-off policy. It is
+// pure so tests (and the Linux host) can verify the generated profile without
+// running on macOS.
+func darwinSandboxProfile(policy string) (string, error) {
 	if policy == observeSandboxNetworkOff {
-		return policy, `(version 1)(allow default)(deny network*)`, nil
+		return `(version 1)(allow default)(deny network*)`, nil
 	}
 	// 只读：写操作只放行临时目录与标准设备。REA 的 LLDB 运行根目录在 TMPDIR 下，
 	// 样本的 stdout/stderr 也是重定向到那里的文件，所以这两类必须可写。
@@ -179,9 +190,8 @@ func observeSandboxProfile(policy string) (string, string, error) {
 	for _, dev := range []string{"/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/tty"} {
 		allow = append(allow, "(literal "+strconv.Quote(dev)+")")
 	}
-	profile := `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* ` +
-		strings.Join(allow, " ") + `)`
-	return policy, profile, nil
+	return `(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* ` +
+		strings.Join(allow, " ") + `)`, nil
 }
 
 func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +260,12 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 
-	got, _ := s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
+	var got *db.ArtifactProbe
+	if runtime.GOOS == "linux" {
+		got = s.runGDBObservation(ctx, a, &req, req.Breakpoints)
+	} else {
+		got, _ = s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
+	}
 	// 结构化落库：静态/运行时地址、寄存器、调用栈都存下来，刷新后可查、可按函数聚合。
 	// 失败也记一行的价值不大（没有事件），所以只存成功的载荷。
 	if got != nil && got.Status == "ok" && len(got.Payload) > 0 {

@@ -185,8 +185,10 @@ server {
   对外开放前请确认这是你想要的；关掉后每次调用会进入「拦截审批」。
 - **样本会被真实执行**：「运行观察」与动态调试会把样本作为子进程启动，样本的外联与写文件都会
   真实发生。只在可接受副作用的样本上使用。同一面板的**受控运行**默认采用 `read-only`（断网 + 只读，
-  写入只放行临时目录），由 macOS 内核强制执行；LLDB 观察因 REA 的进程归属跟踪依赖 setuid `ps`，
-  无法套同一沙箱，需要强制约束时请用受控运行。
+  写入只放行临时目录）：macOS 由 `sandbox-exec` 强制执行，Linux 由 `bubblewrap`（`bwrap`）执行；
+  LLDB/GDB 观察本身不套沙箱，需要强制约束时请用受控运行。Linux 容器要启用 bwrap 需要允许用户
+  命名空间：Docker 默认 seccomp 会拦下 `unshare`，可在 compose 里加
+  `security_opt: ["seccomp=unconfined"]`（会放宽隔离，自行权衡）或使用 privileged 容器。
 - **流量录制**会解密 HTTPS（需信任 `data/traffic/_ca/`），不要把代理端口暴露到公网。
 - **许可证**：AGPL-3.0。以网络服务形式提供给他人使用时，必须向这些用户公开对应的完整源码。
 
@@ -197,9 +199,13 @@ server {
 **托管程序集**：REA 要求把整个 PE 常驻内存，硬上限 128 MiB。另外超过 512 MiB 的文件仍需拆包。
 拆包后逐个登记组件，每个组件都能跑满全部探测。
 
-**Q：PE 模拟执行显示「能力未安装」**
-它依赖可选的 Python 组件：`pip install --user unicorn pefile capstone`（Docker 镜像已内置）。
-未安装时只有这一项不可用，静态分析与其它探测不受影响。
+**Q：模拟执行显示「能力未安装」**
+PE 与 ELF 模拟都依赖可选的 Python 组件：`pip install --user unicorn pefile capstone`
+（Docker 镜像已内置；ELF 只用 unicorn）。未安装时只有这一项不可用，静态分析与其它探测不受影响。
+
+**Q：Linux 上受控运行报「需要 bubblewrap」**
+安装 `bubblewrap`（Debian/Ubuntu: `apt-get install bubblewrap`）。容器里还需要允许用户命名空间，
+默认 seccomp 下 `bwrap` 会失败；见上文 compose 的 `security_opt` 说明。
 
 **Q：开箱的私有 HTTPS 站点抓不到包**
 在客户端信任 `data/traffic/_ca/mitmproxy-ca-cert.pem`；或在设置里确认流量捕获已开启。

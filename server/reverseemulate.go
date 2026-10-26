@@ -41,10 +41,20 @@ type emulateRequest struct {
 	Args            []string `json:"args"`
 	MaxInstructions int      `json:"max_instructions"`
 	TimeoutMS       int      `json:"timeout_ms"`
+	// Base 非空时把镜像加载到该基址并应用 .reloc（默认用 PE 的首选基址）。
+	Base string `json:"base"`
+	// Stubs 覆盖/补充导入函数的返回值，键可以是 "dll!Func" 或 "Func"。
+	Stubs map[string]string `json:"stubs"`
 }
 
 func emulateScriptPath() string {
 	return filepath.Join(config.BaseDir(), "scripts", "pe_emu.py")
+}
+
+// elfEmulateScriptPath is the mobile/native counterpart: Android .so files are
+// ELF, and the same Unicorn approach answers function-level questions offline.
+func elfEmulateScriptPath() string {
+	return filepath.Join(config.BaseDir(), "scripts", "elf_emu.py")
 }
 
 // pythonForEmulation finds an interpreter that can import the emulator's
@@ -78,9 +88,29 @@ func (s *Server) reverseEmulateArtifact(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 400, "产物路径已不在允许分析的目录内")
 		return
 	}
-	if a.Format != "" && a.Format != "pe" {
-		writeErr(w, 400, "模拟执行只支持 Windows PE，当前格式："+a.Format)
+	isELF := strings.HasPrefix(a.Format, "elf")
+	isPE := a.Format == "" || a.Format == "pe"
+	if a.Format == "" {
+		// 探测还没跑完时格式为空，用文件头兜底，避免把 ELF 送进 PE 模拟器。
+		if fh, err := os.Open(a.Path); err == nil {
+			head := make([]byte, 4)
+			_, _ = fh.Read(head)
+			_ = fh.Close()
+			switch {
+			case strings.HasPrefix(string(head), "\x7fELF"):
+				isELF, isPE = true, false
+			case strings.HasPrefix(string(head), "MZ"):
+				isELF, isPE = false, true
+			}
+		}
+	}
+	if !isELF && !isPE {
+		writeErr(w, 400, "模拟执行只支持 PE 与 ELF，当前格式："+a.Format)
 		return
+	}
+	scriptPath := emulateScriptPath()
+	if isELF {
+		scriptPath = elfEmulateScriptPath()
 	}
 
 	var req emulateRequest
@@ -102,12 +132,12 @@ func (s *Server) reverseEmulateArtifact(w http.ResponseWriter, r *http.Request) 
 	}
 	req.TimeoutMS = clampInt(req.TimeoutMS, 100, emulateMaxTimeoutMS)
 
-	if _, statErr := os.Stat(emulateScriptPath()); statErr != nil {
+	if _, statErr := os.Stat(scriptPath); statErr != nil {
 		writeJSON(w, 200, map[string]any{
 			"status":      "unavailable",
 			"code":        "emulator_missing",
-			"message":     "模拟脚本不在安装目录里：" + emulateScriptPath(),
-			"remediation": "确认部署包含 scripts/pe_emu.py",
+			"message":     "模拟脚本不在安装目录里：" + scriptPath,
+			"remediation": "确认部署包含 scripts/pe_emu.py 与 scripts/elf_emu.py",
 		})
 		return
 	}
@@ -126,14 +156,24 @@ func (s *Server) reverseEmulateArtifact(w http.ResponseWriter, r *http.Request) 
 	}
 	argsJSON, _ := json.Marshal(req.Args)
 
+	extra := []string{}
+	if isPE && strings.TrimSpace(req.Base) != "" {
+		extra = append(extra, "--base", strings.TrimSpace(req.Base))
+	}
+	if len(req.Stubs) > 0 {
+		stubsJSON, _ := json.Marshal(req.Stubs)
+		extra = append(extra, "--stubs", string(stubsJSON))
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(req.TimeoutMS)*time.Millisecond+10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, python, "-E", emulateScriptPath(),
+	argv := append([]string{"-E", scriptPath,
 		"--path", a.Path,
 		"--function", req.Function,
 		"--args", string(argsJSON),
 		"--max-instructions", strconv.Itoa(req.MaxInstructions),
-		"--timeout-ms", strconv.Itoa(req.TimeoutMS))
+		"--timeout-ms", strconv.Itoa(req.TimeoutMS)}, extra...)
+	cmd := exec.CommandContext(ctx, python, argv...)
 	isolateProcessGroup(cmd)
 	cmd.Env = os.Environ()
 	stdout, runErr := cmd.Output()

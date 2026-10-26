@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,13 +19,13 @@ import (
 )
 
 // =====================================================================
-// 逆向工作台：受控运行（sandbox-exec）
+// 逆向工作台：受控运行（macOS sandbox-exec / Linux bubblewrap）
 // =====================================================================
 //
 // observe-native-calls 会把样本真的跑起来，而且 REA 的观察进程依赖 `ps` 做进程归属
 // 跟踪——沙箱里 `ps`（setuid 平台二进制）连 exec 都不被允许，所以整条 LLDB 观察
 // 没法套 sandbox-exec。这个端点补上另一半能力：不挂调试器，只按策略把样本跑一次，
-// 断网/只读由 macOS 内核强制执行，输出与退出码照常回传。
+// 断网/只读由内核强制执行，输出与退出码照常回传。
 
 const (
 	containedRunDefaultMS    = 5_000
@@ -38,6 +40,64 @@ type containedRunRequest struct {
 	DurationMS  int               `json:"duration_ms"`
 	// Policy: off | network-off | read-only。空 = read-only。
 	Policy string `json:"policy"`
+}
+
+// containedSandboxCommand resolves a policy into the argv prefix that wraps the
+// target. macOS uses sandbox-exec; Linux uses bubblewrap (bwrap), which enforces
+// the same two properties through namespaces: an unshared network namespace and a
+// read-only root with only the per-run directory writable.
+func containedSandboxCommand(policy, workdir string) (string, []string, error) {
+	return containedSandboxCommandFor(runtime.GOOS, policy, workdir)
+}
+
+func containedSandboxCommandFor(goos, policy, workdir string) (string, []string, error) {
+	policy = strings.ToLower(strings.TrimSpace(policy))
+	if policy == "" {
+		policy = observeSandboxReadOnly
+	}
+	switch policy {
+	case observeSandboxOff, observeSandboxNetworkOff, observeSandboxReadOnly:
+	default:
+		return "", nil, fmt.Errorf("未知的沙箱策略 %q（可选 off / network-off / read-only）", policy)
+	}
+	if policy == observeSandboxOff {
+		return policy, nil, nil
+	}
+
+	switch goos {
+	case "darwin":
+		profile, err := darwinSandboxProfile(policy)
+		if err != nil {
+			return "", nil, err
+		}
+		return policy, []string{"sandbox-exec", "-p", profile}, nil
+	case "linux":
+		bwrap, err := exec.LookPath("bwrap")
+		if err != nil {
+			return "", nil, fmt.Errorf("Linux 受控运行需要 bubblewrap（bwrap）：" +
+				"Debian/Ubuntu 执行 apt-get install bubblewrap；" +
+				"容器还需允许用户命名空间（--security-opt seccomp=unconfined 或 privileged）")
+		}
+		prefix := []string{bwrap}
+		if policy == observeSandboxReadOnly {
+			prefix = append(prefix, "--ro-bind", "/", "/")
+		} else {
+			prefix = append(prefix, "--bind", "/", "/")
+		}
+		prefix = append(prefix,
+			"--dev", "/dev",
+			"--proc", "/proc",
+			"--tmpfs", "/tmp",
+			"--bind", workdir, workdir,
+			"--chdir", workdir,
+			"--unshare-net",
+			"--die-with-parent",
+			"--",
+		)
+		return policy, prefix, nil
+	default:
+		return "", nil, fmt.Errorf("当前平台不支持受控运行沙箱（支持 macOS 与 Linux）")
+	}
 }
 
 // cappedBuffer keeps at most limit bytes and remembers that it dropped the rest.
@@ -96,12 +156,6 @@ func (s *Server) reverseRunArtifact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "无效的请求体")
 		return
 	}
-	policy, profile, err := observeSandboxProfile(req.Policy)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-
 	durationMS := req.DurationMS
 	if durationMS <= 0 {
 		durationMS = containedRunDefaultMS
@@ -117,14 +171,21 @@ func (s *Server) reverseRunArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.RemoveAll(workdir)
 
+	policy, prefix, err := containedSandboxCommand(req.Policy, workdir)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(durationMS)*time.Millisecond+2*time.Second)
 	defer cancel()
 
 	args := append([]string{}, req.Arguments...)
 	name, cmdArgs := a.Path, args
-	if profile != "" {
-		name = "sandbox-exec"
-		cmdArgs = append([]string{"-p", profile, a.Path}, args...)
+	if len(prefix) > 0 {
+		name = prefix[0]
+		cmdArgs = append(append([]string{}, prefix[1:]...), a.Path)
+		cmdArgs = append(cmdArgs, args...)
 	}
 	cmd := exec.CommandContext(ctx, name, cmdArgs...)
 	isolateProcessGroup(cmd)
@@ -169,16 +230,21 @@ func (s *Server) reverseRunArtifact(w http.ResponseWriter, r *http.Request) {
 		"stderr":           stderr.String(),
 		"stdout_truncated": stdout.truncated,
 		"stderr_truncated": stderr.truncated,
-		"sandbox_denied":   profile != "" && sandboxDeniedHint(stderr.String()),
+		"sandbox_denied":   len(prefix) > 0 && sandboxDeniedHint(stderr.String()),
 		"message":          message,
 	}
 	body, _ := json.Marshal(payload)
 	probe := &db.ArtifactProbe{
 		ArtifactID: a.ID, Operation: containedRunLabel, Status: status,
-		Message: message, Provider: "sandbox-exec", Payload: body,
+		Message: message, Provider: "direct", Payload: body,
 	}
-	if profile == "" {
+	if len(prefix) > 0 {
+		probe.Provider = filepath.Base(prefix[0])
+	}
+	if len(prefix) == 0 {
 		probe.Provider = "direct"
+	} else {
+		probe.Provider = filepath.Base(prefix[0])
 	}
 	if err := pg.SaveArtifactProbe(probe); err != nil {
 		// 落库失败不该吞掉这次运行的结果：用户要的是输出。

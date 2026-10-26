@@ -37,6 +37,8 @@ services:
     # 都依赖 ptrace。现代 Docker 的默认 seccomp 在授予 SYS_PTRACE 后即放行 ptrace；
     # 若宿主机 Docker/内核较老仍拦截 ptrace，再放开下面 security_opt（会放弃默认
     # seccomp 白名单，隔离性变弱，自行权衡）。
+    # 受控运行的 Linux 沙箱用 bwrap，需要用户命名空间；默认 seccomp 会拦下。要启用它，
+    # 同样放开 security_opt（镜像已安装 bubblewrap）。
     cap_add:
       - SYS_PTRACE
     # security_opt:

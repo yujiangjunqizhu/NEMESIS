@@ -285,6 +285,38 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
       },
     ];
   }
+  if (f.startsWith("elf")) {
+    return [
+      first,
+      dangerous,
+      {
+        label: "JNI 入口与可达性",
+        prompt:
+          "列出这个 ELF/.so 的 JNI 入口（Java_* 导出或 RegisterNatives），说明每个入口接收什么参数、被哪些 Java 方法调用；然后按可达性排序，指出最值得先审的 native 函数并给证据。",
+      },
+      {
+        label: "离线跑一个校验函数",
+        prompt:
+          "挑一个自包含、不需要 JNIEnv 的函数（例如校验、解密或哈希），在逆向工作台的模拟执行里用代表性输入跑一次，报告返回值、寄存器与导入调用；说明哪些结论是模拟得到的、哪些仍需真机验证。",
+      },
+    ];
+  }
+  if (f.includes("apk") || f.includes("android")) {
+    return [
+      first,
+      {
+        label: "攻击面：导出组件与 WebView",
+        prompt:
+          "从 Manifest 枚举导出组件（activity/service/receiver/provider）、intent filter 与深链，指出哪些能由外部触发；再检查 WebView 的 JS 桥、文件访问与 SSL 处理，各给证据。",
+      },
+      {
+        label: "native 库与 JNI 入口",
+        prompt:
+          "找出 APK 里的 native 库与 loadLibrary 调用点，列出 JNI 入口并映射回 Java/Kotlin 调用方；指出哪些 native 函数处理外部输入或敏感数据，给文件偏移/地址。",
+      },
+      dangerous,
+    ];
+  }
   if (f === "pe") {
     return [
       first,

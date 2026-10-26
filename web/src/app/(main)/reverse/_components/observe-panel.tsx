@@ -259,6 +259,7 @@ export function ObservePanel({
   artifactId,
   isMachO,
   isPE,
+  isELF,
   conversationId,
   onRecorded,
   pendingName,
@@ -268,6 +269,8 @@ export function ObservePanel({
   isMachO: boolean;
   // PE 产物走 Unicorn 模拟执行，与 macOS 的 LLDB 观察并列。
   isPE: boolean;
+  // Linux ELF：服务端在 Linux 主机上时走 GDB，payload 与 macOS 的 LLDB 同形。
+  isELF: boolean;
   // 传会话 id 时，后端会把这次观察记回该会话，于是它会出现在「运行」页签的列表里
   // 并在刷新后保留下来。不传就只在这个组件里显示，一刷新就没了。
   conversationId?: number | null;
@@ -299,6 +302,8 @@ export function ObservePanel({
   // PE 模拟执行：Unicorn 在用户态跑一个函数，不依赖 Windows 主机。
   const [emuFn, setEmuFn] = React.useState("");
   const [emuArgs, setEmuArgs] = React.useState("");
+  const [emuBase, setEmuBase] = React.useState("");
+  const [emuStubs, setEmuStubs] = React.useState("");
   const [emuBusy, setEmuBusy] = React.useState(false);
   const [emuReply, setEmuReply] = React.useState<EmulateReply | null>(null);
 
@@ -315,10 +320,21 @@ export function ObservePanel({
         .split(/[,\s]+/)
         .map((v) => v.trim())
         .filter(Boolean);
+      let stubs: Record<string, string> | undefined;
+      if (emuStubs.trim()) {
+        try {
+          stubs = JSON.parse(emuStubs) as Record<string, string>;
+        } catch {
+          toast.error("导入返回值必须是 JSON，例如 {\"GetTickCount\":\"0x1234\"}");
+          return;
+        }
+      }
       const r = await api.reverseEmulate(artifactId, {
         function: fn,
         args: values,
         timeout_ms: Math.max(1, duration) * 1000,
+        ...(emuBase.trim() ? { base: emuBase.trim() } : {}),
+        ...(stubs ? { stubs } : {}),
       });
       setEmuReply(r);
       if (r.status !== "ok") toast.error(r.message || "模拟未成功");
@@ -405,6 +421,8 @@ export function ObservePanel({
   // REA 在 status:"ok" 时也可能省略这两个数组（例如断点解析失败、进程没跑到）。
   // live-panel 对同一份 payload 是用 `res.events ?? []` 兜的，这里当初漏了——两边对
   // 同一个形状的处理必须一致，否则换个入口进来就白屏。
+  const observeSupported = isMachO || isELF;
+  const emulateSupported = isPE || isELF;
   const hitEvents = result?.events ?? [];
   const resolvedBps = result?.breakpoints ?? [];
   const capturedText = result?.captured_output?.text ?? "";
@@ -568,7 +586,7 @@ export function ObservePanel({
 
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button disabled={busy || bps.length === 0 || !isMachO}>
+              <Button disabled={busy || bps.length === 0 || !observeSupported}>
                 <PlayIcon className={busy ? "animate-pulse" : ""} />
                 {busy ? "观察中…（进程在跑）" : "开始观察"}
               </Button>
@@ -577,7 +595,7 @@ export function ObservePanel({
               <AlertDialogHeader>
                 <AlertDialogTitle>启动这个样本来观察？</AlertDialogTitle>
                 <AlertDialogDescription>
-                  它会在 LLDB 下作为子进程运行最多 {duration} 秒，观察 {bps.length} 个断点
+                  它会在调试器下作为子进程运行最多 {duration} 秒（macOS 用 LLDB，Linux 用 GDB），观察 {bps.length} 个断点
                   {args.trim() ? `，参数：${args.trim()}` : "（不带参数）"}。
                   样本自身的网络访问和文件写入都会真实发生。
                 </AlertDialogDescription>
@@ -589,8 +607,10 @@ export function ObservePanel({
             </AlertDialogContent>
           </AlertDialog>
 
-          {!isMachO && (
-            <p className="text-muted-foreground text-xs">当前产物不是 Mach-O，运行观察只支持 macOS 可执行文件。</p>
+          {!observeSupported && (
+            <p className="text-muted-foreground text-xs">
+              运行观察支持 macOS Mach-O 与 Linux ELF；PE 请用下面的模拟执行。
+            </p>
           )}
         </CardContent>
       </Card>
@@ -664,12 +684,14 @@ export function ObservePanel({
         </CardContent>
       </Card>
 
-      {isPE && (
+      {emulateSupported && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">模拟执行（PE / Unicorn）</CardTitle>
+            <CardTitle className="text-base">模拟执行（Unicorn）</CardTitle>
             <CardDescription className="text-xs">
-              在用户态把镜像映射起来跑一个函数；导入函数返回 0，不联网、不碰真机。
+              {isELF
+                ? "在用户态映射 ELF（Android .so 也是 ELF）并跑一个函数；导入函数返回 0，可用高级选项覆盖。"
+                : "在用户态把 PE 映射起来跑一个函数；导入函数返回 0，不联网、不碰真机。"}
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3">
@@ -678,7 +700,7 @@ export function ObservePanel({
               <Input
                 value={emuFn}
                 onChange={(e) => setEmuFn(e.target.value)}
-                placeholder="导出名或 0x401000（file address）"
+                placeholder="导出名、0x401000（file address）或 entry"
                 className="h-8 font-mono text-xs"
               />
             </div>
@@ -694,6 +716,25 @@ export function ObservePanel({
                 x64 前四个参数走 rcx/rdx/r8/r9；x86 按 cdecl 压栈。
               </span>
             </div>
+            <details className="rounded-md border px-3 py-2">
+              <summary className="text-muted-foreground cursor-pointer text-xs">
+                高级：重定位基址 / 导入返回值
+              </summary>
+              <div className="mt-2 grid gap-2">
+                <Input
+                  value={emuBase}
+                  onChange={(e) => setEmuBase(e.target.value)}
+                  placeholder="加载基址（仅 PE，可选），例如 0x150000000；会应用 .reloc"
+                  className="h-8 font-mono text-xs"
+                />
+                <Input
+                  value={emuStubs}
+                  onChange={(e) => setEmuStubs(e.target.value)}
+                  placeholder='导入返回值 JSON，例如 {"GetTickCount":"0x1234"}'
+                  className="h-8 font-mono text-xs"
+                />
+              </div>
+            </details>
             <Button variant="outline" onClick={() => void runEmulation()} disabled={emuBusy}>
               <PlayIcon className={emuBusy ? "animate-pulse" : ""} />
               {emuBusy ? "模拟中…" : "模拟执行"}
@@ -719,11 +760,16 @@ export function ObservePanel({
                   <span className="text-muted-foreground">
                     {emuReply.stop_reason === "returned" ? "已返回" : `停止：${emuReply.stop_reason}`}
                   </span>
-                  {emuReply.return_value != null && (
+                  {emuReply.relocations_applied ? (
+                    <Badge variant="outline">重定位 {emuReply.relocations_applied} 处</Badge>
+                  ) : null}
+                  {emuReply.exit_code != null ? (
+                    <span className="font-mono">exit {emuReply.exit_code}</span>
+                  ) : emuReply.return_value != null ? (
                     <span className="ml-auto font-mono">
                       返回值 <span className="text-chart-2">{emuReply.return_value}</span>
                     </span>
-                  )}
+                  ) : null}
                 </div>
                 {(emuReply.import_calls?.length ?? 0) > 0 && (
                   <div className="text-muted-foreground font-mono text-[11px]">

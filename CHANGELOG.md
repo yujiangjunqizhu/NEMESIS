@@ -27,6 +27,17 @@
 
 ### 新增
 
+- **非 macOS 沙箱**：受控运行在 Linux 上改用 `bubblewrap`（`bwrap`）：`read-only` 以只读根目录 +
+  单独可写工作目录落地，`network-off` 以可写根目录 + 独立网络命名空间落地；缺少 `bwrap` 时
+  返回可执行的补救说明，不会静默降级成直接运行。macOS 仍走 `sandbox-exec`。
+- **ELF / Android `.so` 模拟执行**：新增 `scripts/elf_emu.py`，支持 AArch64/x86_64 ELF 的单个
+  函数离线执行（`PT_LOAD` 映射、平台调用约定、`.rela.plt` 导入陷阱页与 `stubs` 覆盖、寄存器/
+  返回值/导入调用回传）；与 PE 共用 `/emulate` 端点与前端卡片。吸收 MobileRE-Skill 的
+  Android/native 审计与离线仿真思路，配套新增 `references/mobile-native.md`。
+- **Linux 真机动态观察（GDB）**：Linux 主机上的 ELF 复用现有「运行观察」入口，由
+  `scripts/gdb_observe.py` 在 GDB 批处理模式下采集断点命中、参数寄存器（SysV/ARM64）、
+  调用栈与静态/运行时地址，输出与 REA/LLDB 同形 payload，因此落库、slide 计算、静态符号
+  对齐与前端面板全部复用。缺少 gdb 时返回 `unavailable` 与安装建议。
 - **漏洞 ↔ 产物绑定**：`findings.artifact_ids`（GIN 索引）记录每条发现来自哪些交付产物，
   `report_finding` 接受 `artifact_ids`，对话绑定的产物会自动挂上。漏洞详情显示「涉及产物」并
   可跳回工作台；`GET /api/reverse/artifacts/{id}/findings` 与发现列表的 `?artifact=` 筛选

@@ -16,7 +16,7 @@ ARG TARGETARCH
 # Node 从 NodeSource 装 22.x：bookworm 自带的 apt nodejs 是 18，Playwright 要求 >=20，
 # 内置的 REA 要求 ^22.19 || ^24.11 || >=26，故取 22 系列的下限之上。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates ripgrep curl wget vim git jq unzip \
+      ca-certificates ripgrep curl wget vim git jq unzip gdb bubblewrap \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
@@ -51,6 +51,8 @@ RUN chmod +x /app/nemesis /app/start.sh
 COPY skills/ /app/skills/
 # 平台自带的 PE 模拟脚本（<BaseDir>/scripts/pe_emu.py）。
 COPY scripts/pe_emu.py /app/scripts/pe_emu.py
+COPY scripts/gdb_observe.py /app/scripts/gdb_observe.py
+COPY scripts/elf_emu.py /app/scripts/elf_emu.py
 # data/（SQLite + jwt.key）持久化点
 VOLUME ["/app/data"]
 EXPOSE 8787 8788

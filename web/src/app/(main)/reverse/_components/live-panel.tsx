@@ -271,6 +271,7 @@ export function LivePanel({
                   artifactId={detail.id}
                   isMachO={(detail.format ?? "").startsWith("mach-o")}
                   isPE={(detail.format ?? "") === "pe"}
+                  isELF={(detail.format ?? "").startsWith("elf")}
                   conversationId={conversationId}
                   pendingName={pendingObserve}
                   onPendingHandled={() => setPendingObserve(null)}

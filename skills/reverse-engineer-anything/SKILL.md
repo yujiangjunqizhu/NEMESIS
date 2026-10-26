@@ -350,6 +350,9 @@ as complete while required questions remain open.
   [references/javascript-applications.md](references/javascript-applications.md)
 - Android APK declarations, classes, methods, and static references:
   [references/android-applications.md](references/android-applications.md)
+- Android attack-surface triage, native `.so` audit and naming, and offline
+  emulation of one native function:
+  [references/mobile-native.md](references/mobile-native.md)
 - Browser/Electron observation (passive and scenario) and static/runtime
   reconciliation:
   [references/runtime-observation.md](references/runtime-observation.md)

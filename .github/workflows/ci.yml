@@ -34,6 +34,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Linux 真机观察（server/observelinux.go）的集成测试需要 gdb；没有时测试会跳过，
+      # 跳过就等于这条能力在 CI 里没人验，所以显式装。
+      - name: gdb
+        run: sudo apt-get update && sudo apt-get install -y gdb
+
       - name: build + vet
         run: |
           go build ./...
@@ -72,6 +77,22 @@ jobs:
       # 纯静态检查，不执行技能里的任何命令。
       - name: skill check
         run: node scripts/skillcheck.mjs
+
+  emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # PE 模拟执行是可选能力，但脚本本身必须可验证：夹具在临时目录里现生成，
+      # 不往仓库塞二进制。
+      - name: install
+        run: pip install unicorn pefile capstone
+      - name: emulator tests
+        run: |
+          python3 -E scripts/test_pe_emu.py
+          python3 -E scripts/test_elf_emu.py
 
   frontend:
     runs-on: ubuntu-latest
