@@ -188,7 +188,9 @@ dwebp 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的 **SIGABRT 真崩溃**
 请求包含 `artifact_path`、`artifact_sha256`、`arguments`、`environment`、
 `breakpoints`、`duration_ms`、`max_events`。`scripts/windows/cdb_observe.ps1` 给出了
 Windows 侧骨架。没有 wrapper 时，PE 的运行观察返回 `windows_debugger_unconfigured`，
-并提示如何配置；不要把它当成“已验证”。
+并提示如何配置；不要把它当成“已验证”。没有 Windows 机器时，CI 的 `windows-debugger`
+作业会在 `windows-latest` 上找到/安装 CDB、用该脚本观察 `notepad.exe` 并断言拿到断点事件——
+这验证的是脚本与 CDB 协议，不是你的目标样本。
 
 ## 7. 对话转任务与报告
 
