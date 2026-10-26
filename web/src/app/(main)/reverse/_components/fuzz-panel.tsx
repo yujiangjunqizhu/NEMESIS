@@ -36,6 +36,9 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
   const [seeds, setSeeds] = React.useState("");
   const [dictionary, setDictionary] = React.useState("");
   const [source, setSource] = React.useState("");
+  const [harnessFn, setHarnessFn] = React.useState("");
+  const [harnessMode, setHarnessMode] = React.useState("bytes");
+  const [harnessBusy, setHarnessBusy] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [reply, setReply] = React.useState<FuzzReply | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -91,6 +94,25 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
 
   function stop() {
     abortRef.current?.abort();
+  }
+
+  async function generateHarness() {
+    const fn = harnessFn.trim();
+    if (!fn) {
+      toast.error("先填一个导出函数名，例如 parse_packet。");
+      return;
+    }
+    setHarnessBusy(true);
+    try {
+      const r = await api.reverseHarness(artifactId, { function: fn, mode: harnessMode });
+      setSource(r.code);
+      if (r.warning) toast.warning(r.warning);
+      else toast.success(`已生成 ${r.mode} 模式 harness`);
+    } catch (e) {
+      toast.error("生成失败：" + (e as Error).message);
+    } finally {
+      setHarnessBusy(false);
+    }
   }
 
   return (
@@ -167,6 +189,37 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
             </>
           ) : (
             <div className="flex flex-col gap-1.5">
+              <div className="grid items-end gap-2 sm:grid-cols-[1fr_190px_auto]">
+                <div className="flex flex-col gap-1.5">
+                  <Label>从符号生成 harness</Label>
+                  <Input
+                    value={harnessFn}
+                    onChange={(e) => setHarnessFn(e.target.value)}
+                    placeholder="例如 parse_packet"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>入参形态</Label>
+                  <Select value={harnessMode} onValueChange={setHarnessMode}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="bytes">bytes（buffer, size）</SelectItem>
+                      <SelectItem value="cstring">cstring（NUL 结尾）</SelectItem>
+                      <SelectItem value="file">file（临时文件路径）</SelectItem>
+                      <SelectItem value="none">none（无输入）</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button variant="outline" onClick={generateHarness} disabled={harnessBusy}>
+                  {harnessBusy ? <Spinner className="size-4" /> : null}
+                  生成
+                </Button>
+              </div>
+              <p className="text-muted-foreground text-[11px]">
+                生成的是调用骨架，不是类型推断；编译前按真实签名核对 extern 声明。
+              </p>
               <Label>靶子源码（必须含 LLVMFuzzerTestOneInput）</Label>
               <Textarea
                 className="min-h-40 font-mono text-xs"
@@ -227,6 +280,14 @@ function FuzzResult({ reply }: { reply: FuzzReply }) {
       : reply.status === "clean"
         ? "text-muted-foreground"
         : "text-destructive";
+  const engineLabel =
+    reply.engine === "afl-qemu"
+      ? "AFL++ QEMU（覆盖率）"
+      : reply.engine === "afl-dumb"
+        ? "AFL++ dumb（无覆盖率）"
+        : reply.engine === "libfuzzer"
+          ? "libFuzzer + ASan"
+          : "";
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -235,6 +296,7 @@ function FuzzResult({ reply }: { reply: FuzzReply }) {
           <Badge variant="outline" className={tone}>
             {reply.status === "ok" ? "发现崩溃" : reply.status === "clean" ? "未观察到崩溃" : "未完成"}
           </Badge>
+          {engineLabel && <span className="text-muted-foreground text-xs font-normal">{engineLabel}</span>}
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">

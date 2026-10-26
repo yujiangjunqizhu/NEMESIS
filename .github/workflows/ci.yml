@@ -108,3 +108,59 @@ jobs:
       - name: typecheck
         run: npx tsc --noEmit
         working-directory: web
+
+  windows-debugger:
+    # 没有 Windows 开发机时，用 GitHub hosted runner 做一次真机自检：
+    # 找到/安装 cdb.exe，用 scripts/windows/cdb_observe.ps1 观察一个系统 PE，
+    # 并校验输出确实是观察 payload（process + events）。这不是完整的功能测试，
+    # 但能证明 CDB 协议与解析骨架在真实 Windows 上能跑通。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: locate cdb
+        id: cdb
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe",
+            "$env:ProgramFiles\Windows Kits\10\Debuggers\x64\cdb.exe"
+          )
+          $cdb = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $cdb) {
+            $found = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers" -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $cdb = $found.FullName }
+          }
+          if (-not $cdb) {
+            choco install windbg -y --no-progress
+            $found = Get-ChildItem 'C:\Program Files*' -Recurse -Filter cdb.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($found) { $cdb = $found.FullName }
+          }
+          if (-not $cdb) { throw 'cdb.exe not found on the runner' }
+          "path=$cdb" >> $env:GITHUB_OUTPUT
+          & $cdb -version
+
+      - name: observe a PE with the adapter
+        shell: pwsh
+        env:
+          NEMESIS_CDB: ${{ steps.cdb.outputs.path }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $req = @{
+            artifact_path     = "$env:SystemRoot\System32\notepad.exe"
+            artifact_sha256   = ''
+            arguments         = @()
+            environment       = @{}
+            breakpoints       = @('ntdll!RtlUserThreadStart')
+            duration_ms       = 20000
+            max_events        = 5
+            working_directory = $env:TEMP
+          }
+          $reqPath = Join-Path $env:TEMP 'nemesis-win-request.json'
+          $req | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reqPath -Encoding UTF8
+          $out = & .\scripts\windows\cdb_observe.ps1 -RequestPath $reqPath
+          $payload = $out | ConvertFrom-Json
+          if (-not $payload.process) { throw 'payload missing process' }
+          if (-not $payload.events -or $payload.events.Count -lt 1) { throw 'no breakpoint events captured' }
+          Write-Host "outcome=$($payload.process.outcome) events=$($payload.events.Count) top=$($payload.events[0].symbol)"

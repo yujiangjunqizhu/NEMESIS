@@ -38,6 +38,7 @@ STATE = {
     "arg_regs": 4,
     "frames": 0,
     "stop_reason": None,
+    "last_signal": None,
     "breakpoints": [],
     "target": "",
     "args": [],
@@ -47,6 +48,27 @@ STATE = {
     "stdout_path": "",
     "stderr_path": "",
 }
+
+
+# GDB 在致命信号上会停下来而不是让进程退出；`run` 正常返回后 `$_exitsignal`
+# 不一定已设置。记录最近一次信号事件，收口时才能把 SIGABRT/SIGSEGV 报成
+# "signaled"，而不是含糊的 "stopped"。
+_SIGNAL_NUMBERS = {
+    "SIGABRT": 6, "SIGALRM": 14, "SIGBUS": 7, "SIGFPE": 8, "SIGHUP": 1,
+    "SIGILL": 4, "SIGINT": 2, "SIGKILL": 9, "SIGPIPE": 13, "SIGQUIT": 3,
+    "SIGSEGV": 11, "SIGSYS": 31, "SIGTERM": 15, "SIGTRAP": 5,
+}
+
+
+def _record_signal(event):
+    if isinstance(event, gdb.SignalEvent):
+        STATE["last_signal"] = event.stop_signal
+
+
+try:
+    gdb.events.stop.connect(_record_signal)
+except (AttributeError, RuntimeError):
+    pass
 
 
 def parse_cli():
@@ -345,7 +367,12 @@ def run():
                 outcome = "signaled"
                 exit_status = sig
             except (gdb.error, ValueError):
-                outcome = "stopped"
+                sig_name = STATE.get("last_signal")
+                if sig_name:
+                    outcome = "signaled"
+                    exit_status = _SIGNAL_NUMBERS.get(sig_name)
+                else:
+                    outcome = "stopped"
 
     if pid:
         try:

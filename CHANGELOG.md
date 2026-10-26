@@ -13,16 +13,22 @@
 - **补丁对比增加函数级差异**：`/api/reverse/compare` 在段/节表之外，按 `objdump` 的符号块
   对指令序列做规范化后哈希，返回新增/删除/修改的函数，把 1-day 的审查范围从整段代码缩到
   几个函数；地址整体平移不会被误判为修改。
-- **Fuzzing 支持纯二进制与源码两种模式**：新增 `mode=binary`（AFL++ dumb mode 直接跑 ELF，
-  种子/字典/argv 模板/stdin）与工作台「Fuzz」页签；source 模式接入种子与字典。
-  崩溃用 gdb 复现，按“信号 + 崩溃点”去重并把取证副本写入 `/var/crash/fuzz/`。
+- **Fuzzing 支持纯二进制与源码两种模式**：新增 `mode=binary`（AFL++ 直接跑 ELF；执行器
+  有 qemu_mode 时自动走 `-Q` 覆盖率引导，否则退回 `-n`，种子/字典/argv 模板/stdin）与
+  工作台「Fuzz」页签；source 模式接入种子与字典。新增 `scripts/install_afl_qemu.sh`
+  可在执行器内构建 QEMU 模式。崩溃用 gdb 复现，按“信号 + 崩溃点”去重并把取证副本写入
+  `/var/crash/fuzz/`。source 模式新增 `POST /api/reverse/artifacts/{id}/harness` 与
+  「从符号生成 harness」：按 bytes/cstring/file/none 生成可编译骨架（模板，不猜类型）。
 - **macOS 上可观察 Linux ELF**：ELF 的 GDB 观察不再要求平台跑在 Linux；样本与
-  `gdb_observe.py` 会送进 `nemesis-executor`，结果按原 payload 形状落库。PE 观察改走
+  `gdb_observe.py` 会送进 `nemesis-executor`，结果按原 payload 形状落库；暂存时保留
+  文件名，确保 sudo/sudoedit 这类依赖 argv[0] 的程序行为不变。PE 观察改走
   外部 CDB wrapper（`NEMESIS_WIN_OBSERVE_CMD`，协议与 PowerShell 骨架见 `scripts/windows/`），
-  未配置时返回 `windows_debugger_unconfigured`。
+  未配置时返回 `windows_debugger_unconfigured`。没有 Windows 机器时可用 CI 的
+  `windows-latest` 作业做 CDB 真机自检。
 - **新增已知 CVE 基准集**：`benchmarks/` 收录 12 个真实上游版本（bash/sudo/pkexec/libwebp/
   OpenSSL 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 7 个已实测构建、
-  7/7 静态通过，bash 与 dwebp 动态通过。二进制不入库。
+  7/7 静态通过，动态 3 个通过（bash 命中、dwebp 启动、sudo 1.9.5p1 **SIGABRT 真崩溃**）。
+  二进制不入库。
 
 - **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
   工具面未变（MCP 207 个、CLI 153 个命令），因此拦截规则的 `mcp__rea_*` 前缀通配无需调整。

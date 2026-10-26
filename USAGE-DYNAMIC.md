@@ -46,11 +46,22 @@ pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、�
 
 两种模式：
 
-- **binary**：AFL++ `-n` 直接跑 ELF 本体。不需要源码，闭源样本也能用；但无插桩目标没有
-  覆盖率反馈，变异是“盲”的，能走到哪里取决于种子和字典。非 ELF（PE/Mach-O）会被拒绝，
-  并提示需要对应平台执行器。
+- **binary**：AFL++ 直接跑 ELF 本体。不需要源码，闭源样本也能用。执行器里有
+  `afl-qemu-trace` 时自动用 `-Q`（QEMU 覆盖率引导）；没有时退回 `-n`（dumb mode，
+  无覆盖率反馈，变异是“盲”的，能走到哪里取决于种子和字典）。非 ELF（PE/Mach-O）
+  会被拒绝，并提示需要对应平台执行器。装 QEMU 模式：
+
+  ```bash
+  ./scripts/install_afl_qemu.sh
+  ```
+
+  它只在执行器容器里构建一次（约十分钟），装到 `/opt/afl-qemu`；容器重建后需重跑。
 - **source**：把含 `LLVMFuzzerTestOneInput` 的靶子源码编译成 libFuzzer + ASan，覆盖率反馈
   完整，适合从样本里逆出格式后做定向挖掘。源码由分析者/智能体提供，平台不代写。
+  不想手写入口时，用面板里的「从符号生成 harness」：填导出函数名，选
+  `bytes` / `cstring` / `file` / `none` 四种入参形态之一，平台生成可编译的骨架并填入源码框。
+  它是**模板而非类型推断**——平台不知道真实签名，编译前必须按头文件/反编译结果核对
+  `extern` 声明；符号表里找不到该函数时会给出提示。
 
 参数：
 
@@ -155,8 +166,9 @@ python3 -I benchmarks/run.py --json           # 机器可读
 `<root>/nemesis-bench/`，按 SHA-256 登记，重复运行不会产生重复产物。
 
 当前 12 个 case 中已实测构建 7 个（bash 4.3 / sudo 1.9.5p1 / sudo 1.8.30 / pkexec 0.105 /
-dwebp 1.3.1 / openssl 1.1.1k / openssl 1.1.1m），静态符号 7/7 通过；bash 与 dwebp 还通过了
-执行器内 GDB 动态检查。其余 case 的 recipe 保留，构建失败会输出编译器尾部而不是记为通过。
+dwebp 1.3.1 / openssl 1.1.1k / openssl 1.1.1m），静态符号 7/7 通过；动态 3 个通过：bash 与
+dwebp 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的 **SIGABRT 真崩溃**。其余 case 的 recipe
+保留，构建失败会输出编译器尾部而不是记为通过。
 详见 `benchmarks/README.md`。
 
 ## 6. 外部执行器：Windows 与 Android

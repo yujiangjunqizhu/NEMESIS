@@ -147,7 +147,12 @@ def check_dynamic(api, token, artifact_id, spec, timeout):
     want_symbol = spec.get("expect_symbol")
     if want_symbol and want_symbol not in symbols:
         return False, f"没有命中 {want_symbol}（命中：{symbols[:8]}）"
-    return True, f"进程 {process.get('outcome', '?')}，命中 {symbols[:5]}"
+    want_outcome = spec.get("expect_outcome")
+    if want_outcome and process.get("outcome") != want_outcome:
+        return False, f"进程结果应为 {want_outcome}，实际 {process.get('outcome')}（exit={process.get('exit_status')}）"
+    if spec.get("expect_exit_status_nonzero") and not (process.get("exit_status") or 0):
+        return False, f"进程应异常退出，实际 exit={process.get('exit_status')}"
+    return True, f"进程 {process.get('outcome', '?')} exit={process.get('exit_status')}，命中 {symbols[:5]}"
 
 
 def main():

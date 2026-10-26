@@ -53,6 +53,48 @@ type fuzzDirs struct {
 	target string
 }
 
+// fuzzToolchain is what the executor actually has. AFL++ built from source with
+// qemu_mode gives coverage-guided binary fuzzing (-Q); the distro package often
+// ships only dumb mode (-n). Detect once per session and say which one ran.
+type fuzzToolchain struct {
+	AFLPath string
+	AFLDir  string
+	QEMU    bool
+}
+
+func (s *Server) detectFuzzToolchain(ctx context.Context) fuzzToolchain {
+	tc := fuzzToolchain{}
+	out, _ := s.executorRun(ctx, "for p in /tmp/AFLplusplus/afl-fuzz /opt/afl-qemu/afl-fuzz /usr/local/bin/afl-fuzz /usr/bin/afl-fuzz; do [ -x \"$p\" ] && { echo \"$p\"; break; }; done")
+	tc.AFLPath = firstLine(strings.TrimSpace(out), 300)
+	if tc.AFLPath == "" {
+		if p, err := s.executorRun(ctx, "command -v afl-fuzz 2>/dev/null"); err == nil {
+			tc.AFLPath = firstLine(strings.TrimSpace(p), 300)
+		}
+	}
+	if tc.AFLPath == "" {
+		tc.AFLPath = "afl-fuzz"
+	}
+	dirs := []string{}
+	if filepath.IsAbs(tc.AFLPath) {
+		dirs = append(dirs, filepath.Dir(tc.AFLPath))
+	}
+	dirs = append(dirs, "/opt/afl-qemu", "/usr/local/lib/afl", "/usr/lib/afl")
+	var probe strings.Builder
+	probe.WriteString("for d in")
+	for _, d := range dirs {
+		probe.WriteString(" ")
+		probe.WriteString(shellQuote(d))
+	}
+	probe.WriteString("; do [ -x \"$d/afl-qemu-trace\" ] && { echo \"$d\"; break; }; done")
+	qemuDir, _ := s.executorRun(ctx, probe.String())
+	qemuDir = strings.TrimSpace(qemuDir)
+	if qemuDir != "" {
+		tc.QEMU = true
+		tc.AFLDir = qemuDir
+	}
+	return tc
+}
+
 func defaultFuzzDirs() fuzzDirs {
 	return fuzzDirs{
 		root:   binFuzzRoot,
@@ -64,7 +106,7 @@ func defaultFuzzDirs() fuzzDirs {
 
 // buildBinaryFuzzCommand assembles the AFL++ invocation. It is pure so the
 // argument/placeholder rules can be tested without Docker.
-func buildBinaryFuzzCommand(target string, req *fuzzRequest, seconds int, d fuzzDirs, dictPath string) (string, string) {
+func buildBinaryFuzzCommand(target string, req *fuzzRequest, seconds int, d fuzzDirs, dictPath string, tc fuzzToolchain) (string, string) {
 	timeoutMS := req.TimeoutMS
 	if timeoutMS <= 0 {
 		timeoutMS = 1000
@@ -99,13 +141,31 @@ func buildBinaryFuzzCommand(target string, req *fuzzRequest, seconds int, d fuzz
 	if err := writeFuzzEnv(&b, req.Env); err != nil {
 		return "", err.Error()
 	}
-	// AFL 在无插桩目标下要求显式 -n；关闭 UI/亲和性，容器里没有 cpufreq 可管，
-	// core_pattern 也可能指向容器外的处理程序，这些都只影响 fuzzer 自检而非结果。
+	// 有 qemu_mode 时用 -Q 拿覆盖率反馈；没有就退回 -n（无覆盖率）。关闭
+	// UI/亲和性，容器里没有 cpufreq 可管，core_pattern 也可能指向容器外的
+	// 处理程序，这些都只影响 fuzzer 自检而非结果。
 	b.WriteString("AFL_NO_UI=1 AFL_SKIP_CPUFREQ=1 AFL_NO_AFFINITY=1 ")
 	b.WriteString("AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 ")
+	aflPath := tc.AFLPath
+	if aflPath == "" {
+		aflPath = "afl-fuzz"
+	}
+	// AFL_PATH 必须在 timeout 之前：`timeout N AFL_PATH=...` 会把赋值当成要执行的命令。
+	if tc.QEMU && tc.AFLDir != "" {
+		b.WriteString("AFL_PATH=")
+		b.WriteString(shellQuote(tc.AFLDir))
+		b.WriteString(" ")
+	}
 	b.WriteString("timeout ")
 	b.WriteString(strconv.Itoa(seconds + 30))
-	b.WriteString(" afl-fuzz -n -i ")
+	b.WriteString(" ")
+	if tc.QEMU && tc.AFLDir != "" {
+		b.WriteString(shellQuote(aflPath))
+		b.WriteString(" -Q -i ")
+	} else {
+		b.WriteString(shellQuote(aflPath))
+		b.WriteString(" -n -i ")
+	}
 	b.WriteString(shellQuote(d.in))
 	b.WriteString(" -o ")
 	b.WriteString(shellQuote(d.out))
@@ -291,11 +351,20 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 		return res
 	}
 
-	cmd, msg := buildBinaryFuzzCommand(containerTarget, req, seconds, d, dictPath)
+	tc := s.detectFuzzToolchain(ctx)
+	cmd, msg := buildBinaryFuzzCommand(containerTarget, req, seconds, d, dictPath, tc)
 	if msg != "" {
 		res.Message = msg
 		return res
 	}
+	coverage := "无覆盖率（AFL++ dumb mode）"
+	if tc.QEMU {
+		coverage = "覆盖率引导（AFL++ QEMU）"
+		res.Engine = "afl-qemu"
+	} else {
+		res.Engine = "afl-dumb"
+	}
+	res.Message = "fuzz 引擎：" + coverage
 	fout, ferr := s.executorRun(ctx, cmd)
 	if ferr != nil && strings.TrimSpace(fout) == "" {
 		res.Message = "AFL++ 启动失败：" + ferr.Error()
@@ -320,11 +389,18 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 		candidates, _ := s.executorRun(ctx, "find "+shellQuote(d.in)+" -maxdepth 1 -type f | sort | head -"+strconv.Itoa(binFuzzReported))
 		res.Crashes = s.triageBinaryCrashes(ctx, req, containerTarget, splitLines(candidates))
 		res.Status = "ok"
-		res.Message = fmt.Sprintf("种子本身就能让目标崩溃；已复现 %d 个。", len(res.Crashes))
+		res.Message = fmt.Sprintf("种子本身就能让目标崩溃；已复现 %d 个（%s）。", len(res.Crashes), coverage)
 		if len(res.Crashes) == 0 {
 			res.Status = "clean"
 			res.Message = "AFL 认为种子会让目标崩溃，但复现时没有拿到稳定的失败信号；请检查种子与目标参数。"
 		}
+		return res
+	}
+
+	// 没有 stats 也没有“种子崩溃”提示，说明 AFL 没真正跑起来（参数错、QEMU
+	// 缺库、输出目录不可写等）。不能把这种情况当成 clean。
+	if len(stats) == 0 {
+		res.Message = "AFL++ 没有产出 fuzzer_stats，可能启动失败：" + firstLine(fout, 500)
 		return res
 	}
 
@@ -336,8 +412,8 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 		if saved == "" {
 			saved = "0"
 		}
-		res.Message = fmt.Sprintf("跑完 %d 秒未观察到崩溃（saved_crashes=%s）。纯二进制模式没有覆盖率反馈，"+
-			"能走到哪里取决于种子与字典；有源码时应改用源码模式生成插桩靶子。", seconds, saved)
+		res.Message = fmt.Sprintf("跑完 %d 秒未观察到崩溃（saved_crashes=%s，%s）。"+
+			"能走到哪里取决于种子与字典；有源码时应改用源码模式生成插桩靶子。", seconds, saved, coverage)
 		return res
 	}
 
@@ -349,12 +425,12 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 	if len(res.Crashes) == 0 {
 		res.Status = "clean"
 		res.Message = fmt.Sprintf("AFL 保存了 %s 个候选，但逐个复现时没有拿到稳定的失败信号；"+
-			"可能是超时/环境相关崩溃，或运行环境与登记时不同。", saved)
+			"可能是超时/环境相关崩溃，或运行环境与登记时不同（%s）。", saved, coverage)
 		return res
 	}
 	res.Status = "ok"
-	res.Message = fmt.Sprintf("AFL 保存了 %s 个崩溃样本，按栈回溯去重后展示 %d 个。"+
-		"纯二进制模式无覆盖率反馈，重复样本会很多；种子与字典决定能覆盖到哪些解析路径。", saved, len(res.Crashes))
+	res.Message = fmt.Sprintf("AFL 保存了 %s 个崩溃样本，按栈回溯去重后展示 %d 个（%s）。"+
+		"种子与字典决定能覆盖到哪些解析路径。", saved, len(res.Crashes), coverage)
 	return res
 }
 

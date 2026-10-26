@@ -187,12 +187,13 @@ Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或�
 不跑构造器、不做 JNIEnv），但足以回答"这个校验函数返回什么 / 这段解析代码怎么处理输入"。
 详细边界见 [mobile-native](skills/reverse-engineer-anything/references/mobile-native.md)。
 
-**Fuzzing 回答「到底能不能打崩」**：binary 模式用 AFL++ 的 dumb mode 直接跑 ELF 本体，
-不需要源码；没有覆盖率反馈，所以种子与字典决定它走到哪。source 模式把含
-`LLVMFuzzerTestOneInput` 的靶子编译成 libFuzzer+ASan 靶子，有完整覆盖率。两种模式都只在
-Linux 执行器里跑，有硬上限（时长/内存/事件），崩溃输入会用 gdb 复现并按“信号 + 崩溃点”
-去重，取证副本留在 `data/executor/`。它不是“跑几分钟就一定有结论”的按钮：`clean` 只代表
-这组输入没打到。
+**Fuzzing 回答「到底能不能打崩」**：binary 模式用 AFL++ 直接跑 ELF 本体，不需要源码；
+执行器装了 QEMU 模式时自动走 `-Q`（覆盖率引导），否则退回 `-n`（无覆盖率，种子与字典
+决定能走到哪）。source 模式把含 `LLVMFuzzerTestOneInput` 的靶子编译成 libFuzzer+ASan
+靶子，有完整覆盖率。source 模式还能从导出符号一键生成 `bytes/cstring/file/none` 四种
+harness 骨架（模板，编译前需核对真实签名）。两种模式都只在 Linux 执行器里跑，有硬上限
+（时长/内存/事件），崩溃输入会用 gdb 复现并按“信号 + 崩溃点”去重，取证副本留在
+`data/executor/`。
 
 **有已知 CVE 基准集**：`benchmarks/` 用真实上游发布版本（bash 4.3、sudo 1.9.5p1/1.8.30、
 pkexec 0.105、libwebp 1.3.1、OpenSSL 1.1.1k/1.1.1m 等 12 个 case）评估“构建 → 静态符号 →

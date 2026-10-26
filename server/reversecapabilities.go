@@ -168,13 +168,21 @@ func (s *Server) fuzzCapability() reverseCapability {
 	text := string(out)
 	hasAFL := strings.Contains(text, "afl-fuzz")
 	hasClang := strings.Contains(text, "clang")
+	tc := s.detectFuzzToolchain(ctx)
+	qemu := "无覆盖率（-n）"
+	if tc.QEMU {
+		qemu = "覆盖率引导（-Q QEMU）"
+	}
 	switch {
 	case hasAFL && hasClang:
 		item.Available = true
-		item.Detail = "Linux 执行器 · AFL++（无插桩）· libFuzzer（源码模式）"
+		item.Detail = "Linux 执行器 · AFL++ " + qemu + " · libFuzzer（源码模式）"
+		if !tc.QEMU {
+			item.Hint = "可选：在执行器里装 AFL++ qemu_mode 以获得二进制覆盖率，见 scripts/install_afl_qemu.sh"
+		}
 	case hasAFL:
 		item.Available = true
-		item.Detail = "Linux 执行器 · AFL++（无插桩）；源码模式需要 clang"
+		item.Detail = "Linux 执行器 · AFL++ " + qemu + "；源码模式需要 clang"
 		item.Hint = "镜像缺少 clang，source 模式不可用"
 	default:
 		item.Hint = "执行器镜像需要安装 afl++ 与 clang"

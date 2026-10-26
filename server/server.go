@@ -910,6 +910,7 @@ func (s *Server) Handler() http.Handler {
 	// 有界 fuzzing + 崩溃归因：在 Linux 执行器容器里跑，会执行生成代码，所以同样
 	// 需要审批（见下）。
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
+	mux.HandleFunc("POST /api/reverse/artifacts/{id}/harness", s.reverseGenerateHarness)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/run", s.reverseRunArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/emulate", s.reverseEmulateArtifact)

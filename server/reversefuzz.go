@@ -69,6 +69,8 @@ type fuzzRequest struct {
 type fuzzResult struct {
 	Status  string `json:"status"` // ok(有崩溃) | clean(无崩溃) | error
 	Message string `json:"message,omitempty"`
+	// Engine 记录实际跑的引擎：libfuzzer / afl-qemu / afl-dumb。
+	Engine string `json:"engine,omitempty"`
 	// Crashes 是崩溃输入的复现摘要：栈回溯首行、崩溃类型。
 	Crashes []fuzzCrash `json:"crashes,omitempty"`
 	// Stats 是 libFuzzer 的末次统计（execs、coverage 等），照原文带出。
@@ -175,7 +177,7 @@ func (s *Server) reverseFuzzArtifact(w http.ResponseWriter, r *http.Request) {
 // 函数整个消除（objdump 里 LLVMFuzzerTestOneInput 只剩 5 条指令），fuzzer 永远
 // 打不中。平台不修智能体的代码，但把这条写进编译失败的提示里。
 func (s *Server) runFuzzSession(ctx context.Context, a *db.Artifact, req *fuzzRequest, seconds int) *fuzzResult {
-	res := &fuzzResult{Status: "error"}
+	res := &fuzzResult{Status: "error", Engine: "libfuzzer"}
 
 	if !s.executorReachable(ctx) {
 		res.Message = "Linux 执行器不可用。fuzzing 只在执行器容器里跑（GDB/Rizin 调试会话同为 Linux 专属），" +

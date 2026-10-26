@@ -16,11 +16,12 @@ can reach it without a custom harness — a dynamic check.
 | Static | Does the platform recover the functions the CVE lives in? | `inspect-with-objdump symbols` probe |
 | Dynamic | Does the platform actually run it and reach the code? | GDB observation (executor-routed on macOS) |
 
-The dynamic column intentionally stops at *reachability*: hitting
-`parse_and_execute` with a crafted environment variable proves the analysis path
-works end to end. It does not claim exploitation; cases whose trigger needs a
-custom launcher, a specific config or a crafted network peer say so in their
-`note` and leave the dynamic column as `skip`.
+The dynamic column checks what the platform can reach. Most cases stop at
+*reachability*: hitting `parse_and_execute` with a crafted environment variable
+proves the analysis path works end to end. Cases marked **crash** go further —
+they assert the observed process ends with a signal (for example sudo 1.9.5p1
+aborts with `SIGABRT` on the sudoedit overflow). It is still not an exploit:
+the platform records the crash and its evidence, not code execution.
 
 ## Usage
 
@@ -60,7 +61,7 @@ Run on 2026-10-26 with the recipes in `manifest.json`:
 | case | build | static | dynamic |
 | --- | --- | --- | --- |
 | bash-4.3-shellshock | verified | pass | pass (`parse_and_execute`, Shellshock env) |
-| sudo-1.9.5p1-baron-samedit | verified | pass | skip (needs `argv[0]=sudoedit` launcher) |
+| sudo-1.9.5p1-baron-samedit | verified | pass | **crash**：`SIGABRT` (exit 6), `malloc(): corrupted top size` |
 | sudo-1.8.30-pwfeedback | verified | pass | skip (needs interactive tty) |
 | polkit-0.105-pwnkit | verified | pass | skip (needs in-tree libpolkit + `argc=0`) |
 | libwebp-1.3.1-cve-2023-4863 | verified | pass | pass (`main`, usage output) |
@@ -76,6 +77,9 @@ Run on 2026-10-26 with the recipes in `manifest.json`:
 are kept for reproducibility but may need an older toolchain (the executor is
 OpenSSL 3 / aarch64); the build column will report `build-failed` with the tail
 of the compiler output instead of pretending the case ran.
+
+Latest local result: **7/12 built, 7/7 static, 3 dynamic** — bash (Shellshock
+stdout + breakpoint), sudo 1.9.5p1 (SIGABRT crash), dwebp (startup + `main`).
 
 ## Adding a case
 

@@ -55,6 +55,7 @@ import type {
   EmulateReply,
   FuzzReply,
   FuzzRequest,
+  HarnessReply,
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
@@ -1289,14 +1290,18 @@ export const api = {
       stubs?: Record<string, string>;
     },
   ) => post<EmulateReply>(`/reverse/artifacts/${id}/emulate`, body),
-  // reverseFuzz 是有界 fuzzing：source 模式让 libFuzzer 跑智能体生成的靶子，
-  // binary 模式用 AFL++ 直接跑 ELF 本体（无覆盖率反馈）。两种情况都会真实执行样本。
+  // reverseFuzz 是有界 fuzzing：source 模式让 libFuzzer 跑生成的靶子，
+  // binary 模式用 AFL++ 跑 ELF 本体（有 QEMU 时覆盖率引导，否则 dumb mode）。
   reverseFuzz: (id: number, body: FuzzRequest, opts?: { signal?: AbortSignal }) =>
     http<FuzzReply>(`/reverse/artifacts/${id}/fuzz`, {
       method: "POST",
       body: JSON.stringify(body),
       signal: opts?.signal,
     }),
+  // reverseHarness 从产物符号生成 libFuzzer 靶子骨架（bytes/cstring/file/none）。
+  // 生成的是模板，调用前仍要按真实签名核对。
+  reverseHarness: (id: number, body: { function: string; mode?: string }) =>
+    post<HarnessReply>(`/reverse/artifacts/${id}/harness`, body),
   // 已落库的运行观察。带 staticVA/size 时只取落在该函数地址区间内的命中，
   // 这是「静态函数 → 它运行时做了什么」的桥。
   reverseRuntime: (id: number, opts?: { staticVA?: number; size?: number }) => {

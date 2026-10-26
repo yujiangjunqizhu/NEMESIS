@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +84,13 @@ func (s *Server) runGDBObservationInExecutor(ctx context.Context, a *db.Artifact
 	}
 	defer cleanup()
 
-	target, msg := s.stageBinaryTarget(ctx, a, a.Path, dir+"/target")
+	// argv[0] 的 basename 会决定程序行为（sudo/sudoedit、busybox 等）。
+	// 不能一律复制成 target，否则本来能触发的路径会被改成另一个程序名。
+	targetName := filepath.Base(strings.TrimRight(a.Path, `/\`))
+	if targetName == "" || targetName == "." || targetName == string(filepath.Separator) {
+		targetName = "target"
+	}
+	target, msg := s.stageBinaryTarget(ctx, a, a.Path, filepath.Join(dir, targetName))
 	if msg != "" {
 		probe.Status = "error"
 		probe.Message = msg

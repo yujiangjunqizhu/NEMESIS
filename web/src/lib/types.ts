@@ -1477,6 +1477,7 @@ export interface FuzzCrash {
 export interface FuzzReply {
   status: "ok" | "clean" | "error";
   message?: string;
+  engine?: "libfuzzer" | "afl-qemu" | "afl-dumb" | string;
   crashes?: FuzzCrash[];
   stats?: string;
   log?: string;
@@ -1496,6 +1497,15 @@ export interface FuzzRequest {
   seconds?: number;
   dictionary?: string[];
   note?: string;
+}
+
+export interface HarnessReply {
+  function: string;
+  mode: string;
+  language: string;
+  code: string;
+  found: boolean;
+  warning?: string;
 }
 
 // 受控运行：不挂调试器，按沙箱策略把样本真实跑一次。

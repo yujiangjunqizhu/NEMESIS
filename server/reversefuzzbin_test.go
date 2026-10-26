@@ -7,12 +7,12 @@ import (
 
 func TestBuildBinaryFuzzCommandDefaultsToFileInput(t *testing.T) {
 	d := defaultFuzzDirs()
-	cmd, errMsg := buildBinaryFuzzCommand("/tmp/nemesis-fuzzbin/target", &fuzzRequest{}, 30, d, "")
+	cmd, errMsg := buildBinaryFuzzCommand("/tmp/nemesis-fuzzbin/target", &fuzzRequest{}, 30, d, "", fuzzToolchain{AFLPath: "afl-fuzz"})
 	if errMsg != "" {
 		t.Fatalf("unexpected error: %s", errMsg)
 	}
 	for _, want := range []string{
-		"afl-fuzz -n",
+		"'afl-fuzz' -n",
 		"-i '/tmp/nemesis-fuzzbin/in'",
 		"-o '/tmp/nemesis-fuzzbin/out'",
 		"-m none -t 1000 -V 30",
@@ -25,16 +25,38 @@ func TestBuildBinaryFuzzCommandDefaultsToFileInput(t *testing.T) {
 	}
 }
 
+func TestBuildBinaryFuzzCommandQEMU(t *testing.T) {
+	tc := fuzzToolchain{AFLPath: "/opt/afl-qemu/afl-fuzz", AFLDir: "/opt/afl-qemu", QEMU: true}
+	cmd, errMsg := buildBinaryFuzzCommand("/tmp/nemesis-fuzzbin/target", &fuzzRequest{}, 30, defaultFuzzDirs(), "", tc)
+	if errMsg != "" {
+		t.Fatalf("unexpected error: %s", errMsg)
+	}
+	for _, want := range []string{
+		"AFL_PATH='/opt/afl-qemu' timeout 60 '/opt/afl-qemu/afl-fuzz' -Q",
+		"-- '/tmp/nemesis-fuzzbin/target' '@@'",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("command missing %q:\n%s", want, cmd)
+		}
+	}
+	if strings.Contains(cmd, " -n ") {
+		t.Errorf("QEMU command should not use -n: %s", cmd)
+	}
+	if strings.Index(cmd, "AFL_PATH=") > strings.Index(cmd, "timeout ") {
+		t.Errorf("AFL_PATH must precede timeout: %s", cmd)
+	}
+}
+
 func TestBuildBinaryFuzzCommandRejectsMissingPlaceholder(t *testing.T) {
 	req := &fuzzRequest{Args: []string{"--parse"}}
-	if _, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), ""); errMsg == "" {
+	if _, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), "", fuzzToolchain{AFLPath: "afl-fuzz"}); errMsg == "" {
 		t.Fatal("expected an error when argv has no @@")
 	}
 }
 
 func TestBuildBinaryFuzzCommandStdinRules(t *testing.T) {
 	req := &fuzzRequest{Stdin: true}
-	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), "")
+	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), "", fuzzToolchain{AFLPath: "afl-fuzz"})
 	if errMsg != "" {
 		t.Fatalf("stdin mode should not need @@: %s", errMsg)
 	}
@@ -42,13 +64,13 @@ func TestBuildBinaryFuzzCommandStdinRules(t *testing.T) {
 		t.Errorf("stdin mode should not pass @@: %s", cmd)
 	}
 	req.Args = []string{"--file", "@@"}
-	if _, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), ""); errMsg == "" {
+	if _, errMsg := buildBinaryFuzzCommand("/bin/target", req, 10, defaultFuzzDirs(), "", fuzzToolchain{AFLPath: "afl-fuzz"}); errMsg == "" {
 		t.Fatal("stdin mode with @@ should be rejected")
 	}
 }
 
 func TestBuildBinaryFuzzCommandClampsTimeout(t *testing.T) {
-	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{TimeoutMS: 900000}, 10, defaultFuzzDirs(), "/tmp/dict")
+	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{TimeoutMS: 900000}, 10, defaultFuzzDirs(), "/tmp/dict", fuzzToolchain{AFLPath: "afl-fuzz"})
 	if errMsg != "" {
 		t.Fatalf("unexpected error: %s", errMsg)
 	}
@@ -66,11 +88,11 @@ func TestBuildBinaryFuzzCommandRejectsBadEnv(t *testing.T) {
 		{"OK": "line\nbreak"},
 		{"": "x"},
 	} {
-		if _, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{Env: env}, 10, defaultFuzzDirs(), ""); errMsg == "" {
+		if _, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{Env: env}, 10, defaultFuzzDirs(), "", fuzzToolchain{AFLPath: "afl-fuzz"}); errMsg == "" {
 			t.Errorf("env %v should be rejected", env)
 		}
 	}
-	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{Env: map[string]string{"ASAN_OPTIONS": "abort_on_error=1"}}, 10, defaultFuzzDirs(), "")
+	cmd, errMsg := buildBinaryFuzzCommand("/bin/target", &fuzzRequest{Env: map[string]string{"ASAN_OPTIONS": "abort_on_error=1"}}, 10, defaultFuzzDirs(), "", fuzzToolchain{AFLPath: "afl-fuzz"})
 	if errMsg != "" {
 		t.Fatalf("valid env rejected: %s", errMsg)
 	}
