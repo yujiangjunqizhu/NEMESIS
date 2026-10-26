@@ -200,7 +200,7 @@ export function ChatLane({
           setInput(typed);
           return;
         }
-        // 懒创建：绑定产物、用选定的智能体（默认 reverse——它的 REA 工具由技能门控解锁）。
+        // 懒创建：绑定产物、用选定的智能体（默认 reverse——REA 工具通过 MCP 可见性直接授予）。
         const conv = await api.createConversation(
           agentKey || "reverse",
           (typed || "带附件的提问").slice(0, 40),

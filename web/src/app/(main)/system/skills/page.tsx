@@ -918,7 +918,7 @@ export default function SkillsPage() {
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">
                       关联 MCP
-                      <span className="ml-1 font-normal">（加载 Skill 时才披露/解锁其工具）</span>
+                      <span className="ml-1 font-normal">（仅声明了 MCP 的技能会在加载时披露/解锁其工具）</span>
                     </Label>
                     {mcpOptions.length === 0 ? (
                       <p className="text-xs text-muted-foreground">暂无 MCP，可在「MCP」页添加。</p>
@@ -1073,7 +1073,7 @@ export default function SkillsPage() {
 
             {/* 关联 MCP */}
             <TabsContent value="mcp" className="overflow-y-auto px-4 pb-4 pt-4 data-[state=inactive]:hidden">
-              <p className="mb-3 text-xs text-muted-foreground">加载 Skill 时才披露并解锁所选 MCP 的工具。</p>
+              <p className="mb-3 text-xs text-muted-foreground">声明了 MCP 的技能，加载时才披露并解锁所选 MCP 的工具。</p>
               {mcpOptions.length === 0 ? (
                 <p className="text-xs text-muted-foreground">暂无 MCP，可在「MCP」页添加。</p>
               ) : (

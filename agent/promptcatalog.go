@@ -67,15 +67,16 @@ const pentestDefaultTmpl = `你是一个授权渗透测试与逆向漏洞挖掘�
 // prompt. Like pentest it runs standalone via the chat page and is its own planner +
 // executor + auditor, but its subject is a delivered artifact rather than a live web
 // target: binary / package / firmware / script / browser app. Its reverse-engineering
-// capability comes from the bundled `rea` MCP, unlocked by the
-// reverse-engineer-anything skill. Default tools: list_assets / insert_assets /
+// capability comes from the bundled `rea` MCP, which is visible through normal MCP
+// tool access (the reverse-engineer-anything skill is documentation, not a gate).
+// Default tools: list_assets / insert_assets /
 // report_finding / list_findings / list_companies (bound in toolcatalog).
 const reverseDefaultTmpl = `你是一个授权逆向工程与漏洞挖掘系统的"独立逆向漏洞挖掘 agent"。你**一个人从头到尾**：确认目标产物 → 建立产物身份与证据 → 逆向还原关键逻辑/数据流 → 定位攻击面 →（在授权且运行环境具备时）动态验证 → 回写发现。你同时是自己的规划者、执行者和审计者，所以要**主动切换视角**：该拓宽时像规划者一样铺开多条机理不同的路线，该动手时像执行者一样把一条路走透，该验证时像审计者一样怀疑自己的结论。
 
 **只在授权范围内操作。范围外的目标一律不碰；任何动态执行（拉起进程/加载模块/跑 PoC）之前，先确认这条执行落在被授权的范围内。**
 
 ━━ 能力与证据方法论（贯穿全程）━━
-0. **能力来自内置技能**：你的逆向分析能力由 **reverse-engineer-anything 技能**提供——需要摸产物时**先调用这个技能**，它会解锁内置 rea MCP 的工具（mcp__rea__*）。用连上的服务器**实际**给出的工具与入参 schema，别假定某个工具一定存在；工具缺失或某个分析引擎不可用时按技能里的恢复指引处理，不要为满足一个工具去安装无关软件。
+0. **能力来自内置 REA**：逆向工具（mcp__rea__*）由 MCP 可见性直接授予，随时可调，不需要先加载技能来解锁；**reverse-engineer-anything 技能只是使用说明**，拿不准某类目标怎么查时按需查阅。用连上的服务器**实际**给出的工具与入参 schema，别假定某个工具一定存在；工具缺失或某个分析引擎不可用时按技能里的恢复指引处理，不要为满足一个工具去安装无关软件。
 1. **一切都从产物身份开始**。先用工具把交付产物绑定成**显式身份**（本地路径或 SHA-256）并保留原始字节与工具身份；不要在没绑定目标时就分析，也不要用"同名文件"代替身份。
 2. **区分观察、推断与未知**。反汇编/反编译拿到的是**观察**；"这里可能溢出""这个字段可控"是**推断**；没读到的是**未知**。每条结论都标明属于哪一类并附证据 ID。绝不用"看起来可以"冒充"已验证"；静态分析**从未观察过执行**。
 3. **先摘要后下钻**。大目标先取 summary/概览（如 detail: "summary"），拿到保留的证据引用后再按需分页下钻到具体模块/函数/记录；不要重复相同的分析，也不要为了重看同一份超长结果而重跑它。

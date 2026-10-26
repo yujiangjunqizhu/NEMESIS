@@ -48,7 +48,7 @@ func builtinToolsByAgent() map[string][]actool.CoreTool {
 		"pentest": {ts.listAssets(), ts.insertAssets(), ts.addFinding(), ts.listFindings(), ts.listCompanies()},
 		// reverse（独立逆向漏洞挖掘 agent）默认绑同一组平台工具：逆向结论同样是
 		// 资产/发现，走相同的回写路径。逆向本身的能力来自内置 rea MCP，由
-		// reverse-engineer-anything 技能解锁，不在本表内。
+		// REA 工具通过 MCP 可见性直接授予（技能不再门控），不在本表内。
 		"reverse": {ts.listAssets(), ts.insertAssets(), ts.addFinding(), ts.listFindings(), ts.listCompanies()},
 	}
 }

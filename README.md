@@ -88,8 +88,10 @@ REA 不内置反编译器，也**不会替你安装引擎**——它只负责"�
 | .NET 反编译 | `REA_ILSPY_CMD_PATH` | 注意是 `_CMD_PATH` |
 | WABT（WASM） | `REA_WABT_BIN_DIRECTORY` | |
 | adb（设备） | `REA_ADB_PATH` | |
-| PE / ELF 函数模拟执行 | `PYTHONPATH`（可选依赖） | 需要 `python3` + `pip install --user unicorn pefile capstone`；未安装时接口返回「能力未安装」，不影响静态分析 |
 | tshark / sigrok | `REA_TSHARK_COMMAND` / `REA_SIGROK_COMMAND` | 抓包 / 信号 |
+
+PE/ELF 模拟执行与受控运行是**平台自身**的能力（Unicorn / sandbox-exec / bubblewrap），
+不通过 REA 环境变量配置，见「逆向工作台」与 [USAGE-DYNAMIC.md](USAGE-DYNAMIC.md)。
 
 **怎么确认配对了**：改完点该卡片的「**环境自检**」——它直接跑 REA 的 `doctor`，逐项给出"缺哪个引擎 /
 怎么补"；工具调不通时返回的也是同一份结构化结论（不是一句"失败"）。`/reverse` 工作台的探测结果同源。
@@ -122,8 +124,8 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 - SSH 必须免交互：`BatchMode=yes` + 预置密钥；远端**不能往 stdout 打横幅/MOTD**（会污染
   JSON-RPC 帧），`-T` 与 `LogLevel=ERROR` 就是为此。
 - 远端也要有自己的 REA 与引擎（`rea doctor` 可查），版本不必与主容器一致——**别假定工具集相同**。
-- 把新执行器的名字加进 `skills/reverse-engineer-anything/SKILL.md` 的 `mcps:` 列表才会被技能解锁，
-  例如 `mcps: [rea, rea_win, rea_android]`。
+- 不需要改技能或 `mcps:`：工具通过 MCP 可见性直接授予，新执行器的工具会以
+  `mcp__rea_win__*` 出现；如果给 agent 配了工具白名单，记得把这个前缀加进去。
 - **同一次分析不要跨执行器混用**：会话、句柄、证据 ID 各自独立，不通用。
 
 **③ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
@@ -267,7 +269,7 @@ docker compose up -d          # 拉取 ghcr.io/yujiangjunqizhu/nemesis 镜像 + 
 
 ### 方式三：下载预编译二进制（Releases）
 
-到 [Releases](https://github.com/yujiangjunqizhu/NEMESIS/releases) 下载对应平台的 zip，解压后得到 `nemesis` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `rea/`（源码）+ `config.example.json`：
+到 [Releases](https://github.com/yujiangjunqizhu/NEMESIS/releases) 下载对应平台的 zip，解压后得到 `nemesis` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `scripts/`（GDB/PE/ELF 辅助脚本）+ `rea/`（源码）+ `config.example.json`：
 
 ```bash
 cd rea && npm ci && npm run compile && cd ..   # 一次性：编译内置的逆向能力（需 Node ≥ 22）
@@ -300,7 +302,7 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 
 ```bash
 ./build.sh --release
-# 产物：dist/nemesis-0.3.3-*.zip
+# 产物：dist/nemesis-<版本>-*.zip
 ```
 
 UPX 自解压二进制可能与部分 Linux 内核、虚拟化环境或安全策略不兼容，因此默认不启用。可用 `NEMESIS_TARGETS` 自定义目标；确认目标运行环境兼容时，可显式传入 `--upx` 进一步缩小二进制：
@@ -661,7 +663,8 @@ flowchart TB
 
 ## 来源与致谢
 
-本项目的实现参考了两个开源项目，在此一并致谢：
+本项目的实现参考了以下开源项目，在此一并致谢（逆向技能的方法来源与许可见
+[`skills/THIRD_PARTY.md`](skills/THIRD_PARTY.md)）：
 
 - **[ARTEX](https://github.com/Autumn-27/ARTEX)**（AGPL-3.0）——自主渗透测试平台底座。该项目上游
   仓库现已不可访问，本项目在其基础上重写品牌与文案、调整默认主题与信息架构，并新增了逆向分析能力。
