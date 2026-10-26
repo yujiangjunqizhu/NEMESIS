@@ -122,11 +122,37 @@ Without running the app, you can still record indicators:
 
 These are **claims about the bytes**, not proof of runtime behaviour. Say
 "contains ptrace-based anti-debug strings and a native loader" rather than
-"bypasses Frida". If the task requires actual unpacking or runtime hooking, that
-needs a device/emulator and a separate authorized setup; this platform does not
-do it.
+"bypasses Frida". If the task requires actual unpacking or runtime hooking,
+move to the device path below — but only with an authorized device and a
+sample you are allowed to run.
 
-## 6. Evidence and reporting
+## 6. Optional: device runtime with ADB + Frida
+
+REA exposes a separate Android runtime family (`list_frida_devices`,
+`list_frida_processes`, `start_frida_session`, `load_frida_script`,
+`resume_frida_session`, `frida_session_status`, `close_frida_session`, plus the
+ADB helpers). It is usable only when the host has `adb`, an authorized
+device/emulator, and a matching `frida-server` on the device. The workbench's
+capability card reports this as **Android 真机/模拟器（ADB + Frida）**; when it
+is unavailable, do not pretend a static conclusion is runtime-verified.
+
+Operating rules:
+
+- Confirm the device first: `adb devices -l` must show `device`, not
+  `unauthorized`. Record the serial and the `frida-server` version.
+- Match versions. `frida` on the host and `frida-server` on the device must be
+  the same major/minor; a mismatch fails at session start, not at script load.
+- Stay inside the authorized app. Prefer `spawn` + a script that logs one
+  function's arguments over broad `Interceptor.attach` sweeps; attach to system
+  processes only when the engagement explicitly covers them.
+- Treat hook output as evidence, not as proof of exploitability. Record the
+  script text/hash, the device build fingerprint, and the exact call sequence.
+- Clean up: `close_frida_session`, then remove pushed scripts. Do not leave a
+  `frida-server` running on a shared device.
+- If the device path is unavailable, fall back to the static sections above and
+  label the runtime questions as "unknown without a device".
+
+## 7. Evidence and reporting
 
 - Bind each finding to the artifact and, when applicable, the APK component or
   native function address.

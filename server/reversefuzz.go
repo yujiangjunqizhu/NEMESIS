@@ -38,12 +38,27 @@ const (
 )
 
 type fuzzRequest struct {
+	// Mode 选择被测对象：source（默认，libFuzzer 源码靶子）或 binary
+	// （AFL++ -n 直接跑 ELF 本体，无覆盖率反馈）。
+	Mode string `json:"mode,omitempty"`
 	// Source 是被测目标的 C/C++ 源码（含 libFuzzer 入口 LLVMFuzzerTestOneInput）。
 	// 平台不写代码——智能体从对产物的理解里生成。
 	Source string `json:"source"`
+	// Target 是 binary 模式的目标路径；缺省用产物登记的 path。
+	Target string `json:"target,omitempty"`
+	// Args 是 binary 模式的 argv；@@ 会被替换成输入文件路径。默认 ["@@"]。
+	Args []string `json:"args,omitempty"`
+	// Stdin=true 时把输入喂给 stdin（argv 里不能有 @@）。
+	Stdin bool `json:"stdin,omitempty"`
+	// TimeoutMS 是 binary 模式单次执行的超时，默认 1000ms，上限 30000ms。
+	TimeoutMS int `json:"timeout_ms,omitempty"`
+	// Env 是跑目标时的额外环境变量（如 ASAN_OPTIONS）。
+	Env map[string]string `json:"env,omitempty"`
 	// SeedInputs 是可选的种子（智能体从产物里提取的格式样本等）。
 	SeedInputs []string `json:"seed_inputs,omitempty"`
-	// Engine 目前只支持 "libfuzzer"（AFL++ 留作扩展点）。
+	// SeedInputsB64 用 base64 携带任意字节的种子。
+	SeedInputsB64 []string `json:"seed_inputs_base64,omitempty"`
+	// Engine 目前只支持 "libfuzzer"（source 模式）。
 	Engine  string `json:"engine,omitempty"`
 	Seconds int    `json:"seconds,omitempty"` // 默认 120，上限 600
 	// Dict 是可选的 fuzzer 字典行（token 提示，例如 {"type":"dir","value":"/etc/"}）。
@@ -66,6 +81,8 @@ type fuzzCrash struct {
 	Summary string `json:"summary"` // sanitizer 报告的 ERROR 头两行
 	// Backtrace 是 gdb 复现出的调用栈（若有）。
 	Backtrace string `json:"backtrace,omitempty"`
+	// SavedPath 是二进制模式里复制到 /var/crash 的取证路径（容器内）。
+	SavedPath string `json:"saved_path,omitempty"`
 }
 
 // clampedFuzzSeconds 把请求的时长夹进边界。
@@ -106,21 +123,31 @@ func (s *Server) reverseFuzzArtifact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "无效的请求体")
 		return
 	}
-	if strings.TrimSpace(req.Source) == "" {
-		writeErr(w, 400, "缺少被测目标源码（source）")
+	req.Mode = strings.ToLower(strings.TrimSpace(req.Mode))
+	if req.Mode == "" {
+		req.Mode = "source"
+	}
+	if req.Mode != "source" && req.Mode != "binary" {
+		writeErr(w, 400, "mode 只支持 source 或 binary")
 		return
 	}
-	if !strings.Contains(req.Source, "LLVMFuzzerTestOneInput") {
-		writeErr(w, 400, "源码必须包含 libFuzzer 入口 LLVMFuzzerTestOneInput")
-		return
-	}
-	req.Engine = strings.TrimSpace(req.Engine)
-	if req.Engine == "" {
-		req.Engine = "libfuzzer"
-	}
-	if req.Engine != "libfuzzer" {
-		writeErr(w, 400, "暂只支持 engine=libfuzzer")
-		return
+	if req.Mode == "source" {
+		if strings.TrimSpace(req.Source) == "" {
+			writeErr(w, 400, "缺少被测目标源码（source）")
+			return
+		}
+		if !strings.Contains(req.Source, "LLVMFuzzerTestOneInput") {
+			writeErr(w, 400, "源码必须包含 libFuzzer 入口 LLVMFuzzerTestOneInput")
+			return
+		}
+		req.Engine = strings.TrimSpace(req.Engine)
+		if req.Engine == "" {
+			req.Engine = "libfuzzer"
+		}
+		if req.Engine != "libfuzzer" {
+			writeErr(w, 400, "source 模式暂只支持 engine=libfuzzer")
+			return
+		}
 	}
 	seconds := clampedFuzzSeconds(req.Seconds)
 
@@ -128,7 +155,12 @@ func (s *Server) reverseFuzzArtifact(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), fuzzMaxDuration+2*time.Minute)
 	defer cancel()
 
-	res := s.runFuzzSession(ctx, a, &req, seconds)
+	var res *fuzzResult
+	if req.Mode == "binary" {
+		res = s.runBinaryFuzzSession(ctx, a, &req, seconds)
+	} else {
+		res = s.runFuzzSession(ctx, a, &req, seconds)
+	}
 	writeJSON(w, 200, res)
 }
 
@@ -180,11 +212,29 @@ func (s *Server) runFuzzSession(ctx context.Context, a *db.Artifact, req *fuzzRe
 		return res
 	}
 
+	// 种子与字典：智能体从样本里提取的格式样本能显著缩短打到解析路径的时间。
+	if out, err := s.executorRun(ctx, "rm -rf /tmp/fz_art /tmp/fz_corpus && mkdir -p /tmp/fz_art /tmp/fz_corpus"); err != nil && strings.TrimSpace(out) == "" {
+		res.Message = "无法准备 fuzz 工作目录：" + err.Error()
+		return res
+	}
+	if _, msg := s.writeFuzzSeeds(ctx, req, "/tmp/fz_corpus"); msg != "" {
+		res.Message = msg
+		return res
+	}
+	dictPath, msg := s.writeFuzzDict(ctx, req, "/tmp/fz_dict.txt")
+	if msg != "" {
+		res.Message = msg
+		return res
+	}
+	dictArg := ""
+	if dictPath != "" {
+		dictArg = " -dict=" + dictPath
+	}
+
 	// 有界 fuzz：timeout 比声明时长多 15 秒余量，防 libFuzzer 收尾被砍。
 	fcmd := fmt.Sprintf(
-		"rm -rf /tmp/fz_art && mkdir -p /tmp/fz_art /tmp/fz_corpus && cd /tmp && "+
-			"timeout %d ./fz_target -max_total_time=%d -artifact_prefix=/tmp/fz_art/ -rss_limit_mb=%d /tmp/fz_corpus 2>&1",
-		seconds+15, seconds, fuzzMaxMemMB)
+		"cd /tmp && timeout %d ./fz_target -max_total_time=%d -artifact_prefix=/tmp/fz_art/ -rss_limit_mb=%d%s /tmp/fz_corpus 2>&1",
+		seconds+15, seconds, fuzzMaxMemMB, dictArg)
 	fout, ferr := s.executorRun(ctx, fcmd)
 	// libFuzzer 找到崩溃时会以非零退出（timeout 也会转述它）——那不是失败，
 	// 是发现。真正的失败是命令起不来（输出为空且有 err）。

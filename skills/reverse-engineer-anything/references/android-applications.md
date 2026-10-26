@@ -34,3 +34,11 @@ policy enforcement. Incoming references are recovered static relationships;
 reflection, dynamic loading, and unresolved calls remain unknown. Preserve
 artifact digests, locations, diagnostics, and incomplete coverage. For archive
 members rather than code analysis, use `open_binary` and `inspect_artifact`.
+
+This JADX provider never launches the APK and needs no emulator. Runtime work is
+a different path: REA's Frida family can attach to an authorized device that
+already runs a matching `frida-server`. See
+[mobile-native.md](mobile-native.md#6-optional-device-runtime-with-adb--frida)
+for prerequisites and cleanup; the workbench capability card reports whether
+the host currently satisfies them. Do not describe JADX output as a runtime
+observation.

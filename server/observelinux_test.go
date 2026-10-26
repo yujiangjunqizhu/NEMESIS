@@ -24,19 +24,23 @@ func TestGDBBreakpointSpec(t *testing.T) {
 	}
 }
 
-// 非 Linux 主机不能假装能跑 GDB：能力缺失要变成一条明确的 unavailable，
-// 而不是执行失败或者空白面板。
-func TestGDBObservationOffLinux(t *testing.T) {
+// 非 Linux 主机不再直接拒绝：能连上执行器时应把观察路由进去。这里用不存在的
+// 路径确保无论执行器是否在线都不会真的跑起来，只验证不再返回旧的
+// unsupported_platform。
+func TestGDBObservationOffLinuxRoutesToExecutor(t *testing.T) {
 	if runtime.GOOS == "linux" {
 		t.Skip("linux 上走真实观察")
 	}
 	s := &Server{}
 	got := s.runGDBObservation(context.Background(),
-		&db.Artifact{ID: 1, Path: "/bin/true", Format: "elf"},
+		&db.Artifact{ID: 1, Path: "/nonexistent/nemesis-observe-probe", Format: "elf"},
 		&observeRequest{},
 		[]observeBreakpoint{{Kind: "function", Name: "main"}})
-	if got.Status != "unavailable" || got.Code != "unsupported_platform" {
-		t.Fatalf("非 Linux 应为 unsupported_platform，实际 %+v", got)
+	if got.Code == "unsupported_platform" {
+		t.Fatalf("非 Linux 应尝试路由到执行器，实际 %+v", got)
+	}
+	if got.Status == "ok" {
+		t.Fatalf("不存在的样本不应观察成功：%+v", got)
 	}
 }
 

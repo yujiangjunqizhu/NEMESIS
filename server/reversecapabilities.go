@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -54,6 +55,7 @@ func (s *Server) reverseCapabilities(w http.ResponseWriter, r *http.Request) {
 
 	reply := reverseCapabilitiesReply{Platform: runtime.GOOS + "/" + runtime.GOARCH, Items: []reverseCapability{}}
 	reply.Items = append(reply.Items, observeCapability(), emulateCapability(), sandboxCapability())
+	reply.Items = append(reply.Items, s.fuzzCapability(), androidCapability(), windowsObserveCapability())
 	reply.Items = append(reply.Items, s.engineCapabilities()...)
 
 	capCacheMu.Lock()
@@ -141,6 +143,81 @@ func sandboxCapability() reverseCapability {
 		return reverseCapability{Key: "sandbox", Label: "受控运行（bubblewrap）", Available: true, Detail: bwrap}
 	}
 	return reverseCapability{Key: "sandbox", Label: "受控运行", Hint: "目前支持 macOS 与 Linux"}
+}
+
+// fuzzCapability reports whether the Linux executor can actually fuzz. 源码靶子
+// 依赖 clang/libFuzzer，闭源样本依赖 AFL++ 的 dumb mode；两者都在同一镜像里。
+func (s *Server) fuzzCapability() reverseCapability {
+	item := reverseCapability{Key: "fuzz", Label: "有界 fuzzing（AFL++ / libFuzzer）"}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		item.Hint = "目前通过 Linux 执行器容器运行"
+		return item
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if !s.executorReachable(ctx) {
+		item.Hint = "启动 Linux 执行器：docker compose -f docker-compose.executor.yml up -d --build executor"
+		return item
+	}
+	out, err := exec.CommandContext(ctx, "docker", "exec", "nemesis-executor", "sh", "-c",
+		"command -v afl-fuzz; command -v clang").Output()
+	if err != nil {
+		item.Hint = "执行器里查不到 AFL++/clang：" + firstLine(err.Error(), 120)
+		return item
+	}
+	text := string(out)
+	hasAFL := strings.Contains(text, "afl-fuzz")
+	hasClang := strings.Contains(text, "clang")
+	switch {
+	case hasAFL && hasClang:
+		item.Available = true
+		item.Detail = "Linux 执行器 · AFL++（无插桩）· libFuzzer（源码模式）"
+	case hasAFL:
+		item.Available = true
+		item.Detail = "Linux 执行器 · AFL++（无插桩）；源码模式需要 clang"
+		item.Hint = "镜像缺少 clang，source 模式不可用"
+	default:
+		item.Hint = "执行器镜像需要安装 afl++ 与 clang"
+	}
+	return item
+}
+
+// androidCapability 只回答"这台机器现在能不能连上设备并跑 Frida"。真正的
+// Frida 工具由 REA 暴露（frida_*）；这里不重复实现一套设备协议。
+func androidCapability() reverseCapability {
+	item := reverseCapability{Key: "android", Label: "Android 真机/模拟器（ADB + Frida）"}
+	adb, err := exec.LookPath("adb")
+	if err != nil {
+		item.Hint = "安装 android-platform-tools，并连接设备或启动模拟器"
+		return item
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, adb, "devices", "-l").Output()
+	if err != nil {
+		item.Hint = "adb 存在但无法列出设备：" + firstLine(err.Error(), 120)
+		return item
+	}
+	devices := 0
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == "device" {
+			devices++
+		}
+	}
+	item.Detail = adb
+	if devices == 0 {
+		item.Hint = "ADB 已安装，但没有已授权设备（adb devices 里没有 device 状态）"
+		return item
+	}
+	item.Detail = fmt.Sprintf("%s · %d 台已授权设备", adb, devices)
+	if frida, ferr := exec.LookPath("frida"); ferr == nil {
+		item.Available = true
+		item.Detail += " · " + frida
+		return item
+	}
+	item.Hint = "设备已连接，但缺少 frida-tools：pip install frida-tools，并在设备上运行匹配版本的 frida-server"
+	return item
 }
 
 // engineCapabilities reports optional REA engines from the same env the MCP

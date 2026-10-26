@@ -59,17 +59,15 @@ type gdbObserveResult struct {
 // reported as `unavailable` with a remediation.
 func (s *Server) runGDBObservation(ctx context.Context, a *db.Artifact, req *observeRequest, bps []observeBreakpoint) *db.ArtifactProbe {
 	probe := &db.ArtifactProbe{ArtifactID: a.ID, Operation: "observe-native-calls", Provider: "gdb"}
-	if runtime.GOOS != "linux" {
-		probe.Status = "unavailable"
-		probe.Code = "unsupported_platform"
-		probe.Message = "Linux 观察需要平台运行在 Linux 主机上"
-		return probe
-	}
 	if a.Format != "" && !strings.HasPrefix(a.Format, "elf") {
 		probe.Status = "unavailable"
 		probe.Code = "unsupported_format"
 		probe.Message = "GDB 观察只支持 ELF，当前格式：" + a.Format
 		return probe
+	}
+	if runtime.GOOS != "linux" {
+		// macOS 宿主没有 GDB/proc，但 Linux 执行器里有；能力允许时自动路由过去。
+		return s.runGDBObservationInExecutor(ctx, a, req, bps, probe)
 	}
 	gdbPath, err := exec.LookPath("gdb")
 	if err != nil {

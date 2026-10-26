@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { BugIcon, CircleSlashIcon, CpuIcon, LayersIcon, MemoryStickIcon } from "lucide-react";
+import { BugIcon, CircleSlashIcon, CpuIcon, FlaskConicalIcon, LayersIcon, MemoryStickIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import type { ArtifactDetail, ConvREAPanel, ListingView } from "@/lib/types";
 
 import { DebuggerPanel } from "./debugger-panel";
+import { FuzzPanel } from "./fuzz-panel";
 import { ListingPanel } from "./listing-panel";
 import { MachoStructure, ReaFanout } from "./macho-panel";
 import { MemoryPanel } from "./memory-panel";
@@ -223,7 +224,7 @@ export function LivePanel({
       }}
       className="flex h-full min-h-0 flex-col gap-3"
     >
-      <TabsList className="grid w-full shrink-0 grid-cols-4">
+      <TabsList className="grid w-full shrink-0 grid-cols-5">
         <TabsTrigger value="events" title="运行事件：寄存器与调用栈">
           <CpuIcon className="size-3.5" />
           <span className="ml-1 hidden xl:inline">运行</span>
@@ -238,10 +239,14 @@ export function LivePanel({
           <span className="ml-1 hidden xl:inline">内存</span>
         </TabsTrigger>
         {/* 调试页签把上面三个面并排：反汇编、寄存器、转储一眼同屏，省掉来回切。
-            文字沿用 hidden xl:inline——四个页签平摊宽度，窄屏只留图标才不挤崩。 */}
+            文字沿用 hidden xl:inline——五个页签平摊宽度，窄屏只留图标才不挤崩。 */}
         <TabsTrigger value="debug" title="调试：反汇编 / 寄存器 / 转储同屏">
           <BugIcon className="size-3.5" />
           <span className="ml-1 hidden xl:inline">调试</span>
+        </TabsTrigger>
+        <TabsTrigger value="fuzz" title="Fuzzing：把畸形输入喂给样本，观察是否崩溃">
+          <FlaskConicalIcon className="size-3.5" />
+          <span className="ml-1 hidden xl:inline">Fuzz</span>
         </TabsTrigger>
       </TabsList>
 
@@ -355,6 +360,14 @@ export function LivePanel({
           auto——若让整页滚，反汇编往下翻时寄存器与转储会被滚出视野，同屏就没意义了。 */}
       <TabsContent value="debug" className="min-h-0 flex-1 overflow-hidden">
         <DebuggerPanel detail={detail} panel={panel} />
+      </TabsContent>
+
+      <TabsContent value="fuzz" className="min-h-0 flex-1 overflow-auto">
+        {detail == null ? (
+          <Empty text="还没有选中产物，没法 fuzz。" />
+        ) : (
+          <FuzzPanel artifactId={detail.id} format={detail.format} />
+        )}
       </TabsContent>
     </Tabs>
   );

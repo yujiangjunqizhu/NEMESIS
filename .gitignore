@@ -58,5 +58,7 @@ Thumbs.db
 /bench/
 /Dockerfile.bench
 /Dockerfile.bench.v2
+# 已知 CVE 基准集构建出的真实二进制（按 benchmarks/manifest.json 现编，不入库）
+/benchmarks/bin/
 # 逆向工作台的样本投放目录（本地文件，绝不入库）
 /samples/

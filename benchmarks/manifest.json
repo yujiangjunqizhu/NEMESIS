@@ -1,0 +1,283 @@
+{
+  "version": 1,
+  "description": "已知 CVE 的真实二进制基准集。二进制不入库：按 build 步骤在 Linux 执行器里从上游源码构建，或由 operator 提供同版本二进制。verified=true 表示本机已按 recipe 构建成功并跑过静态/动态检查。",
+  "cases": [
+    {
+      "id": "bash-4.3-shellshock",
+      "cve": "CVE-2014-6271",
+      "title": "GNU Bash 环境变量函数注入（Shellshock）",
+      "product": "GNU Bash",
+      "version": "4.3.0",
+      "class": "command injection",
+      "source": "https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz",
+      "license": "GPL-3.0-or-later",
+      "artifact": "bash-4.3",
+      "build": {
+        "verified": true,
+        "apt": [],
+        "steps": [
+          "cd /tmp && rm -rf bash-4.3 bash-4.3.tar.gz && curl -fsSL --max-time 120 https://ftp.gnu.org/gnu/bash/bash-4.3.tar.gz -o bash-4.3.tar.gz && tar xzf bash-4.3.tar.gz",
+          "cd /tmp/bash-4.3 && ./configure --without-bash-malloc --disable-nls && make -j4"
+        ],
+        "artifact_container": "/tmp/bash-4.3/bash"
+      },
+      "static_symbols": ["parse_and_execute", "initialize_shell_variables"],
+      "observe": {
+        "breakpoints": [{"kind": "function", "name": "parse_and_execute"}],
+        "arguments": ["-c", "echo BENCH_OK"],
+        "environment": {"x": "() { :;}; echo VULN_SHELLSHOCK"},
+        "expect_stdout_contains": ["VULN_SHELLSHOCK", "BENCH_OK"],
+        "expect_symbol": "parse_and_execute"
+      },
+      "note": "动态检查直接验证环境变量注入是否到达命令执行；不依赖利用链。"
+    },
+    {
+      "id": "sudo-1.9.5p1-baron-samedit",
+      "cve": "CVE-2021-3156",
+      "title": "sudo sudoedit 堆溢出（Baron Samedit）",
+      "product": "sudo",
+      "version": "1.9.5p1",
+      "class": "heap buffer overflow",
+      "source": "https://www.sudo.ws/dist/sudo-1.9.5p1.tar.gz",
+      "license": "ISC",
+      "artifact": "sudo-1.9.5p1",
+      "build": {
+        "verified": true,
+        "apt": ["zlib1g-dev", "libpam0g-dev"],
+        "steps": [
+          "cd /tmp && rm -rf sudo-1.9.5p1 sudo-1.9.5p1.tar.gz && curl -fsSL --max-time 120 https://www.sudo.ws/dist/sudo-1.9.5p1.tar.gz -o sudo-1.9.5p1.tar.gz && tar xzf sudo-1.9.5p1.tar.gz",
+          "cd /tmp/sudo-1.9.5p1 && ./configure --without-pam --disable-nls --disable-shared && make -j4"
+        ],
+        "artifact_container": "/tmp/sudo-1.9.5p1/src/sudo"
+      },
+      "static_symbols": ["sudoers_lookup", "sudoers_policy_main"],
+      "note": "已知 PoC 需要 argv[0]=sudoedit 与长参数；动态复现需要专用启动器，当前只做静态基准。"
+    },
+    {
+      "id": "sudo-1.8.30-pwfeedback",
+      "cve": "CVE-2019-18634",
+      "title": "sudo pwfeedback 栈缓冲区溢出",
+      "product": "sudo",
+      "version": "1.8.30",
+      "class": "stack buffer overflow",
+      "source": "https://www.sudo.ws/dist/sudo-1.8.30.tar.gz",
+      "license": "ISC",
+      "artifact": "sudo-1.8.30",
+      "build": {
+        "verified": true,
+        "apt": ["zlib1g-dev", "libpam0g-dev"],
+        "steps": [
+          "cd /tmp && rm -rf sudo-1.8.30 sudo-1.8.30.tar.gz && curl -fsSL --max-time 120 https://www.sudo.ws/dist/sudo-1.8.30.tar.gz -o sudo-1.8.30.tar.gz && tar xzf sudo-1.8.30.tar.gz",
+          "cd /tmp/sudo-1.8.30 && ./configure --without-pam --disable-nls --disable-shared && make -j4"
+        ],
+        "artifact_container": "/tmp/sudo-1.8.30/src/sudo"
+      },
+      "static_symbols": ["sudoers_lookup", "tgetpass"],
+      "note": "触发需要 pwfeedback 配置与交互式 tty；当前只做静态基准。"
+    },
+    {
+      "id": "polkit-0.105-pwnkit",
+      "cve": "CVE-2021-4034",
+      "title": "polkit pkexec 参数越界（PwnKit）",
+      "product": "polkit",
+      "version": "0.105",
+      "class": "out-of-bounds write",
+      "source": "https://www.freedesktop.org/software/polkit/releases/polkit-0.105.tar.gz",
+      "license": "LGPL-2.0-or-later",
+      "artifact": "pkexec-0.105",
+      "build": {
+        "verified": true,
+        "apt": ["libglib2.0-dev", "libexpat1-dev", "libpam0g-dev", "intltool"],
+        "steps": [
+          "cd /tmp && rm -rf polkit-0.105 polkit-0.105.tar.gz && curl -fsSL --max-time 120 https://www.freedesktop.org/software/polkit/releases/polkit-0.105.tar.gz -o polkit-0.105.tar.gz && tar xzf polkit-0.105.tar.gz",
+          "cd /tmp/polkit-0.105 && ./configure --build=aarch64-unknown-linux-gnu --with-os-type=redhat --prefix=/tmp/nemesis-polkit --disable-polkitd --disable-gtk-doc --disable-man-pages --disable-nls --enable-introspection=no && make -j4"
+        ],
+        "artifact_container": "/tmp/polkit-0.105/src/programs/.libs/pkexec"
+      },
+      "static_symbols": ["log_message", "main"],
+      "note": "动态运行需要 in-tree libpolkit 共享库（LD_LIBRARY_PATH），且触发需要 argc=0 启动器；当前只做静态基准。"
+    },
+    {
+      "id": "libwebp-1.3.1-cve-2023-4863",
+      "cve": "CVE-2023-4863",
+      "title": "libwebp Huffman 表堆溢出",
+      "product": "libwebp",
+      "version": "1.3.1",
+      "class": "heap buffer overflow",
+      "source": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.3.1.tar.gz",
+      "license": "BSD-3-Clause",
+      "artifact": "dwebp-1.3.1",
+      "build": {
+        "verified": true,
+        "apt": [],
+        "steps": [
+          "cd /tmp && rm -rf libwebp-1.3.1 libwebp-1.3.1.tar.gz && curl -fsSL --max-time 120 https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.3.1.tar.gz -o libwebp-1.3.1.tar.gz && tar xzf libwebp-1.3.1.tar.gz",
+          "cd /tmp/libwebp-1.3.1 && ./configure --prefix=/tmp/nemesis-webp --disable-shared --enable-static --disable-everything --enable-libwebpdecoder --enable-libwebpdemux --enable-libwebpmux && make -j4"
+        ],
+        "artifact_container": "/tmp/libwebp-1.3.1/examples/dwebp"
+      },
+      "static_symbols": ["BuildHuffmanTable", "VP8LDecodeImage"],
+      "observe": {
+        "breakpoints": [{"kind": "function", "name": "main"}],
+        "arguments": ["-h"],
+        "expect_stdout_contains": ["Usage: dwebp"],
+        "expect_symbol": "main"
+      },
+      "note": "动态检查只验证解码器可启动；CVE 触发需要专门构造的 lossless WebP 样本。"
+    },
+    {
+      "id": "openssl-1.0.1f-heartbleed",
+      "cve": "CVE-2014-0160",
+      "title": "OpenSSL TLS 心跳越界读（Heartbleed）",
+      "product": "OpenSSL",
+      "version": "1.0.1f",
+      "class": "out-of-bounds read",
+      "source": "https://www.openssl.org/source/old/1.0.1/openssl-1.0.1f.tar.gz",
+      "license": "OpenSSL/SSLeay",
+      "artifact": "openssl-1.0.1f",
+      "build": {
+        "verified": false,
+        "apt": ["perl"],
+        "steps": [
+          "cd /tmp && rm -rf openssl-1.0.1f openssl-1.0.1f.tar.gz && curl -fsSL --max-time 120 https://www.openssl.org/source/old/1.0.1/openssl-1.0.1f.tar.gz -o openssl-1.0.1f.tar.gz && tar xzf openssl-1.0.1f.tar.gz",
+          "cd /tmp/openssl-1.0.1f && ./Configure linux-generic64 no-shared no-asm && make -j4"
+        ],
+        "artifact_container": "/tmp/openssl-1.0.1f/apps/openssl"
+      },
+      "static_symbols": ["tls1_process_heartbeat"],
+      "note": "1.0.1 的 Configure 早于 aarch64 支持；linux-generic64 是否可构建取决于当前工具链。动态验证需要 TLS 心跳客户端。"
+    },
+    {
+      "id": "openssl-1.1.1k-sm2",
+      "cve": "CVE-2021-3711",
+      "title": "OpenSSL SM2 解密缓冲区溢出",
+      "product": "OpenSSL",
+      "version": "1.1.1k",
+      "class": "buffer overflow",
+      "source": "https://www.openssl.org/source/old/1.1.1/openssl-1.1.1k.tar.gz",
+      "license": "OpenSSL/SSLeay",
+      "artifact": "openssl-1.1.1k",
+      "build": {
+        "verified": true,
+        "apt": ["perl"],
+        "steps": [
+          "cd /tmp && rm -rf openssl-1.1.1k openssl-1.1.1k.tar.gz && curl -fsSL --max-time 120 https://www.openssl.org/source/old/1.1.1/openssl-1.1.1k.tar.gz -o openssl-1.1.1k.tar.gz && tar xzf openssl-1.1.1k.tar.gz",
+          "cd /tmp/openssl-1.1.1k && ./config no-shared no-tests && make -j4"
+        ],
+        "artifact_container": "/tmp/openssl-1.1.1k/apps/openssl"
+      },
+      "static_symbols": ["sm2_decrypt", "EVP_PKEY_decrypt"],
+      "note": "静态符号名随版本；若 stripped 或内联，符号检查会失败，属预期。"
+    },
+    {
+      "id": "openssl-1.1.1m-bn-mod-sqrt",
+      "cve": "CVE-2022-0778",
+      "title": "OpenSSL BN_mod_sqrt 无限循环",
+      "product": "OpenSSL",
+      "version": "1.1.1m",
+      "class": "denial of service",
+      "source": "https://www.openssl.org/source/old/1.1.1/openssl-1.1.1m.tar.gz",
+      "license": "OpenSSL/SSLeay",
+      "artifact": "openssl-1.1.1m",
+      "build": {
+        "verified": true,
+        "apt": ["perl"],
+        "steps": [
+          "cd /tmp && rm -rf openssl-1.1.1m openssl-1.1.1m.tar.gz && curl -fsSL --max-time 120 https://www.openssl.org/source/old/1.1.1/openssl-1.1.1m.tar.gz -o openssl-1.1.1m.tar.gz && tar xzf openssl-1.1.1m.tar.gz",
+          "cd /tmp/openssl-1.1.1m && ./config no-shared no-tests && make -j4"
+        ],
+        "artifact_container": "/tmp/openssl-1.1.1m/apps/openssl"
+      },
+      "static_symbols": ["BN_mod_sqrt"],
+      "note": "该 CVE 是可达性极低的无限循环；动态检查需要畸形证书，当前只做静态基准。"
+    },
+    {
+      "id": "openssh-7.7p1-user-enum",
+      "cve": "CVE-2018-15473",
+      "title": "OpenSSH 用户名枚举",
+      "product": "OpenSSH",
+      "version": "7.7p1",
+      "class": "information disclosure",
+      "source": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.7p1.tar.gz",
+      "license": "BSD",
+      "artifact": "sshd-7.7p1",
+      "build": {
+        "verified": false,
+        "apt": ["zlib1g-dev", "libssl-dev"],
+        "steps": [
+          "cd /tmp && rm -rf openssh-7.7p1 openssh-7.7p1.tar.gz && curl -fsSL --max-time 120 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.7p1.tar.gz -o openssh-7.7p1.tar.gz && tar xzf openssh-7.7p1.tar.gz",
+          "cd /tmp/openssh-7.7p1 && ./configure --without-pam --with-privsep-path=/tmp/nemesis-ssh/var/empty && make -j4"
+        ],
+        "artifact_container": "/tmp/openssh-7.7p1/sshd"
+      },
+      "static_symbols": ["auth_password", "auth2_password"],
+      "build_note": "7.7p1 不支持 OpenSSL 3 头文件；执行器当前是 OpenSSL 3，构建需先准备 1.1.1 工具链。"
+    },
+    {
+      "id": "openssh-7.1p2-roaming",
+      "cve": "CVE-2016-0777",
+      "title": "OpenSSH 客户端 roaming 信息泄露",
+      "product": "OpenSSH",
+      "version": "7.1p2",
+      "class": "information disclosure",
+      "source": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.1p2.tar.gz",
+      "license": "BSD",
+      "artifact": "ssh-7.1p2",
+      "build": {
+        "verified": false,
+        "apt": ["zlib1g-dev", "libssl-dev"],
+        "steps": [
+          "cd /tmp && rm -rf openssh-7.1p2 openssh-7.1p2.tar.gz && curl -fsSL --max-time 120 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.1p2.tar.gz -o openssh-7.1p2.tar.gz && tar xzf openssh-7.1p2.tar.gz",
+          "cd /tmp/openssh-7.1p2 && ./configure --without-pam --with-privsep-path=/tmp/nemesis-ssh/var/empty && make -j4"
+        ],
+        "artifact_container": "/tmp/openssh-7.1p2/ssh"
+      },
+      "static_symbols": ["ssh_packet_read", "roaming"],
+      "build_note": "与 7.7p1 相同，旧版客户端需要旧 OpenSSL 头文件。"
+    },
+    {
+      "id": "glibc-2.17-ghost",
+      "cve": "CVE-2015-0235",
+      "title": "glibc gethostbyname 堆溢出（GHOST）",
+      "product": "glibc",
+      "version": "2.17",
+      "class": "heap buffer overflow",
+      "source": "https://ftp.gnu.org/gnu/glibc/glibc-2.17.tar.gz",
+      "license": "LGPL-2.1-or-later",
+      "artifact": "libc-2.17",
+      "build": {
+        "verified": false,
+        "apt": ["gawk", "bison", "make", "gcc", "g++"],
+        "steps": [
+          "cd /tmp && rm -rf glibc-2.17 glibc-2.17.tar.gz && curl -fsSL --max-time 180 https://ftp.gnu.org/gnu/glibc/glibc-2.17.tar.gz -o glibc-2.17.tar.gz && tar xzf glibc-2.17.tar.gz",
+          "mkdir -p /tmp/glibc-2.17/build && cd /tmp/glibc-2.17/build && ../configure --prefix=/tmp/nemesis-glibc --disable-profile --without-gd --without-cvs && make -j4"
+        ],
+        "artifact_container": "/tmp/glibc-2.17/build/libc.so"
+      },
+      "static_symbols": ["__gethostbyname_r", "__nss_hostname_digits_dots"],
+      "build_note": "完整 glibc 构建在 aarch64 + 新工具链上通常失败；建议用对应发行版的旧包。"
+    },
+    {
+      "id": "glibc-2.26-realpath",
+      "cve": "CVE-2018-1000001",
+      "title": "glibc realpath 越权（getcwd 失败）",
+      "product": "glibc",
+      "version": "2.26",
+      "class": "privilege escalation",
+      "source": "https://ftp.gnu.org/gnu/glibc/glibc-2.26.tar.gz",
+      "license": "LGPL-2.1-or-later",
+      "artifact": "libc-2.26",
+      "build": {
+        "verified": false,
+        "apt": ["gawk", "bison", "make", "gcc", "g++"],
+        "steps": [
+          "cd /tmp && rm -rf glibc-2.26 glibc-2.26.tar.gz && curl -fsSL --max-time 180 https://ftp.gnu.org/gnu/glibc/glibc-2.26.tar.gz -o glibc-2.26.tar.gz && tar xzf glibc-2.26.tar.gz",
+          "mkdir -p /tmp/glibc-2.26/build && cd /tmp/glibc-2.26/build && ../configure --prefix=/tmp/nemesis-glibc26 --disable-profile --without-gd --without-cvs && make -j4"
+        ],
+        "artifact_container": "/tmp/glibc-2.26/build/libc.so"
+      },
+      "static_symbols": ["__realpath", "getcwd"],
+      "build_note": "完整 glibc 构建在 aarch64 + 新工具链上通常失败；建议用对应发行版的旧包。"
+    }
+  ]
+}

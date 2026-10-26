@@ -5,7 +5,7 @@ import "testing"
 // 能力卡的信息必须始终有 key/label；不可用时也要给出可执行的 hint，否则前端只能
 // 显示一个没有解释的红点。
 func TestReverseCapabilityProbes(t *testing.T) {
-	for _, item := range []reverseCapability{observeCapability(), emulateCapability(), sandboxCapability()} {
+	for _, item := range []reverseCapability{observeCapability(), emulateCapability(), sandboxCapability(), androidCapability(), windowsObserveCapability()} {
 		if item.Key == "" || item.Label == "" {
 			t.Fatalf("能力项缺少标识：%+v", item)
 		}

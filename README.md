@@ -151,7 +151,7 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 一个产物可以有多条会话（不同智能体各一条），按 tab 排列。空态给出**按产物格式**的一键任务
 （Mach-O / PE / ELF / APK 该问的东西不一样），点一下直接开工，不需要先想清楚该问什么。
 
-**右栏 · 实时面板**，四个页签：
+**右栏 · 实时面板**，五个页签：
 
 | 页签 | 内容 |
 |---|---|
@@ -159,9 +159,11 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 | **结构** | 段表（加载视图）、节表（objdump）、符号、反汇编 |
 | **内存** | 按地址读原始字节，标准 hex dump（偏移 / 十六进制 / ASCII） |
 | **调试** | 仿 x64dbg 的同屏视图：反汇编 + 寄存器 + 转储，点反汇编的地址即跳转转储 |
+| **Fuzz** | 有界 fuzzing：binary 模式用 AFL++ 直接跑 ELF（闭源可用、无覆盖率反馈），source 模式编译 libFuzzer+ASan 靶子；崩溃自动复现、去重并留取证副本 |
 
-**本机能力一眼可见**：左栏「本机能力」列出运行观察、模拟执行、受控运行与 Ghidra/IDA/JADX
-的实际可用性；不可用项直接给出补救命令，不用等某个按钮报错才发现缺依赖。
+**本机能力一眼可见**：左栏「本机能力」列出运行观察、模拟执行、受控运行、有界 fuzzing、
+Android 设备（ADB + Frida）、Windows 外部 CDB 以及 Ghidra/IDA/JADX 的实际可用性；
+不可用项直接给出补救命令，不用等某个按钮报错才发现缺依赖。
 
 **逆向对话可以升级为任务**：工作台顶栏的「转为任务」会保留当前会话作为分析记录，另建一个
 挂同一产物的任务，从而获得 planner/worker、探索图和 reporter 自动报告；适合从"边聊边看"
@@ -171,10 +173,12 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 `artifact_ids`）；漏洞详情的「涉及产物」可直接跳回逆向工作台，工作台的「相关发现」反过来只列该产物的
 漏洞，发现列表也支持 `?artifact=<id>` 筛选。
 
-**Linux 也有真机动态**：在 Linux 主机上运行时，ELF 的「运行观察」改走平台内置的 GDB
-（`scripts/gdb_observe.py`），事件结构与 macOS 的 LLDB 完全同形——静态/运行时地址、slide、
-参数寄存器（SysV：rdi/rsi/rdx/rcx/r8/r9 或 ARM64 的 x0–x7）、调用栈都照常落库。需要主机装有
-`gdb`（Docker 镜像已内置）；没有时面板会返回「找不到 gdb」并给出安装命令，而不是空白。
+**Linux 也有真机动态**：在 Linux 主机上运行时，ELF 的「运行观察」走平台内置的 GDB
+（`scripts/gdb_observe.py`）；**在 macOS 上分析 Linux ELF 时，平台会把样本和观察脚本送进
+`nemesis-executor` 容器跑 GDB**，再把同形 JSON 取回。事件结构与 macOS 的 LLDB 完全同形——
+静态/运行时地址、slide、参数寄存器（SysV：rdi/rsi/rdx/rcx/r8/r9 或 ARM64 的 x0–x7）、
+调用栈都照常落库。需要主机装有 `gdb` 或执行器在运行；不可用时面板会返回明确的
+`debugger_missing` / `executor_unavailable` 并给出补救命令，而不是空白。
 
 **PE 与 ELF 也有动态答案**：面板提供**模拟执行（Unicorn）**——PE 按微软调用约定、ELF（包括
 Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或指定地址，返回寄存器与返回值。
@@ -183,7 +187,22 @@ Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或�
 不跑构造器、不做 JNIEnv），但足以回答"这个校验函数返回什么 / 这段解析代码怎么处理输入"。
 详细边界见 [mobile-native](skills/reverse-engineer-anything/references/mobile-native.md)。
 
-**静态与动态是同一套坐标**：结构页签的符号表会标出每个函数的运行时命中次数，点「观察」
+**Fuzzing 回答「到底能不能打崩」**：binary 模式用 AFL++ 的 dumb mode 直接跑 ELF 本体，
+不需要源码；没有覆盖率反馈，所以种子与字典决定它走到哪。source 模式把含
+`LLVMFuzzerTestOneInput` 的靶子编译成 libFuzzer+ASan 靶子，有完整覆盖率。两种模式都只在
+Linux 执行器里跑，有硬上限（时长/内存/事件），崩溃输入会用 gdb 复现并按“信号 + 崩溃点”
+去重，取证副本留在 `data/executor/`。它不是“跑几分钟就一定有结论”的按钮：`clean` 只代表
+这组输入没打到。
+
+**有已知 CVE 基准集**：`benchmarks/` 用真实上游发布版本（bash 4.3、sudo 1.9.5p1/1.8.30、
+pkexec 0.105、libwebp 1.3.1、OpenSSL 1.1.1k/1.1.1m 等 12 个 case）评估“构建 → 静态符号 →
+执行器内动态命中”这条链路。二进制不入库，按 manifest 现编；当前 7/12 已实测构建、7/7 静态
+通过，bash 与 dwebp 还通过了 GDB 动态检查。用法见 `benchmarks/README.md`。
+
+**Windows 与 Android 走外部执行器**：PE 的「运行观察」需要操作者提供
+`NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
+没配置时明确报 `windows_debugger_unconfigured`；Android 运行时走 REA 的 Frida 工具族，
+能力卡会在 `adb` / 设备 / `frida-server` 不满足时直接说明，而不是把静态结论冒充成运行时证据。
 就把该函数送进观察表单；命中结果（静态地址、运行时地址、参数寄存器、调用栈）落库后可在
 「运行」页签回看，刷新不丢。地址换算由平台完成（REA 同时给出 `file_address` 与
 `load_address`），不需要自己解 PIE。

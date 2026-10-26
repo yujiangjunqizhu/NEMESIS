@@ -1466,6 +1466,38 @@ export interface EmulateReply {
   limitations?: string[];
 }
 
+export interface FuzzCrash {
+  input: string;
+  summary: string;
+  backtrace?: string;
+  // 已复制到执行器 /var/crash 的取证路径（宿主机见 data/executor/...）。
+  saved_path?: string;
+}
+
+export interface FuzzReply {
+  status: "ok" | "clean" | "error";
+  message?: string;
+  crashes?: FuzzCrash[];
+  stats?: string;
+  log?: string;
+}
+
+export interface FuzzRequest {
+  mode?: "source" | "binary";
+  source?: string;
+  target?: string;
+  args?: string[];
+  stdin?: boolean;
+  timeout_ms?: number;
+  env?: Record<string, string>;
+  seed_inputs?: string[];
+  seed_inputs_base64?: string[];
+  engine?: "libfuzzer";
+  seconds?: number;
+  dictionary?: string[];
+  note?: string;
+}
+
 // 受控运行：不挂调试器，按沙箱策略把样本真实跑一次。
 export interface ContainedRunReply {
   policy: "off" | "network-off" | "read-only";

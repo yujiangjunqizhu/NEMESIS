@@ -1,17 +1,19 @@
-# 动态能力使用说明（运行观察 / 模拟执行 / 受控运行）
+# 动态能力使用说明（运行观察 / 模拟执行 / 受控运行 / fuzzing）
 
-本文覆盖逆向工作台里三条会**真正执行样本**的路径。三条路径解决的问题不同，不要混用：
+本文覆盖逆向工作台里会**真正执行样本**的路径。它们解决的问题不同，不要混用：
 
 | 能力 | 什么时候用 | 在哪 | 依赖 |
 |---|---|---|---|
-| 运行观察 | 要知道某个函数被调用时参数/返回/调用栈是什么（真机） | 右栏「运行」→「开始观察」 | macOS: LLDB + 开发者工具权限；Linux: `gdb` |
+| 运行观察 | 要知道某个函数被调用时参数/返回/调用栈是什么（真机） | 右栏「运行」→「开始观察」 | macOS: LLDB；Linux ELF: GDB（macOS 上自动路由进 Linux 执行器） |
 | 模拟执行 | 只要一个纯函数的结果（校验/解密/解析），不想跑整程序 | 右栏「模拟执行（Unicorn）」 | `python3` + `unicorn`（PE 还需 `pefile`） |
 | 受控运行 | 想看样本启动后做了什么，但要求断网/只读 | 右栏「受控运行（沙箱）」 | macOS: `sandbox-exec`；Linux: `bubblewrap` + 用户命名空间 |
+| Fuzzing | 要确认畸形输入能不能把样本打崩 | 右栏「Fuzz」 | Linux 执行器（AFL++ / clang） |
 
 ## 0. 先看「本机能力」
 
 工作台左栏的能力卡会探测：运行观察（LLDB/GDB）、模拟执行（Python + Unicorn，PE 还需
-pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、Ghidra/IDA/JADX 配置。
+pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、有界 fuzzing（Linux
+执行器 + AFL++/clang）、Android 设备（adb + frida）、Ghidra/IDA/JADX 配置。
 红点会附一条可执行的补救提示；IDA 是可选 provider，需要 `REA_IDA_MCP_CONFIG` 指向
 已有的 IDA MCP 注册文件。
 
@@ -32,9 +34,48 @@ pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、G
 
 - 样本是**真实子进程**，网络访问与文件写入都会发生。需要强制约束时改用受控运行。
 - macOS 需要 `DevToolsSecurity -enable`；Linux 需要 `gdb`（官方镜像已内置）。
+- **macOS 上观察 Linux ELF**：本机没有 GDB/proc，平台会把样本和 `scripts/gdb_observe.py`
+  送进 `nemesis-executor` 容器跑 GDB，再把同形 JSON 取回。需要先启动执行器
+  （见 `docker-compose.executor.yml`）；执行器不可用时接口明确返回 `executor_unavailable`，
+  不会假装本机观察成功。Mach-O 仍走 LLDB。
 - 观察本身不套沙箱：LLDB 的进程归属跟踪依赖 setuid `ps`，沙箱里无法 exec。
 
-## 2. 模拟执行（PE / ELF）
+## 2. 有界 fuzzing（源码 / 纯二进制）
+
+路径：`/reverse` → 选中产物 → 右栏「Fuzz」。
+
+两种模式：
+
+- **binary**：AFL++ `-n` 直接跑 ELF 本体。不需要源码，闭源样本也能用；但无插桩目标没有
+  覆盖率反馈，变异是“盲”的，能走到哪里取决于种子和字典。非 ELF（PE/Mach-O）会被拒绝，
+  并提示需要对应平台执行器。
+- **source**：把含 `LLVMFuzzerTestOneInput` 的靶子源码编译成 libFuzzer + ASan，覆盖率反馈
+  完整，适合从样本里逆出格式后做定向挖掘。源码由分析者/智能体提供，平台不代写。
+
+参数：
+
+- `argv`：binary 模式的命令行，`@@` 是输入文件占位符（默认 `@@`）；勾选 stdin 后不能含 `@@`。
+- 种子：每行一个。binary 模式强依赖种子；没有合法文件头时很难打进解析路径。
+- 字典：每行一个 token（`GET `、`../` 等）；会同时用于 AFL++ 和 libFuzzer。
+- 单次超时、总时长：上限分别 30s / 600s；平台最多每轮归因 5 个崩溃。
+
+结果：
+
+- `ok`：AFL/libFuzzer 保存了崩溃；平台用 gdb 复现，按“信号 + 崩溃点”去重后展示，
+  并把输入复制到执行器 `/var/crash/fuzz/...`（宿主机 `data/executor/...` 可见）。
+- `clean`：到时间没观察到崩溃——不是“没有漏洞”，只说明这组种子/字典没打到。
+- 纯二进制模式会有大量重复崩溃样本；去重后仍可能把栈被踩坏的不同位置分开列。
+
+API 也可以直接调；`seed_inputs_base64` 用来携带任意字节，`env` 可传 `ASAN_OPTIONS` 等：
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"mode":"binary","seconds":60,"seed_inputs":["RIFF....WEBP"],"args":["@@"],
+       "env":{"ASAN_OPTIONS":"abort_on_error=1"}}' \
+  http://127.0.0.1:8787/api/reverse/artifacts/<artifact-id>/fuzz
+```
+
+## 3. 模拟执行（PE / ELF）
 
 路径：`/reverse` → 选中产物 → 右栏「模拟执行（Unicorn）」。
 
@@ -78,7 +119,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   http://127.0.0.1:8787/api/reverse/artifacts/<artifact-id>/emulate
 ```
 
-## 3. 受控运行（沙箱）
+## 4. 受控运行（沙箱）
 
 路径：`/reverse` → 选中产物 → 右栏「受控运行（沙箱）」→ 选策略 →「受控运行」。
 
@@ -98,7 +139,46 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   seccomp 会拦下 `unshare`，需要 `security_opt: ["seccomp=unconfined"]` 或 privileged 容器。
   没有 bwrap 时接口明确报错，不会降级成“直接运行”。
 
-## 4. 对话转任务与报告
+## 5. 已知 CVE 基准集
+
+`benchmarks/` 用**真实上游发布版本**评估平台链路，而不是只看合成样本。每个 case 记录
+源码 URL、构建步骤、漏洞所在函数和一个可选的动态检查；二进制不入库，按需在执行器里
+构建。
+
+```bash
+export NEMESIS_TOKEN="..."   # 与 Web 登录同一个 JWT
+python3 -I benchmarks/run.py --build          # 缺的产物先编，再登记并检查
+python3 -I benchmarks/run.py --json           # 机器可读
+```
+
+`--root` 必须是平台的 `reverse.root_dir`（开发环境默认 `~/Downloads`）。构建产物落在
+`<root>/nemesis-bench/`，按 SHA-256 登记，重复运行不会产生重复产物。
+
+当前 12 个 case 中已实测构建 7 个（bash 4.3 / sudo 1.9.5p1 / sudo 1.8.30 / pkexec 0.105 /
+dwebp 1.3.1 / openssl 1.1.1k / openssl 1.1.1m），静态符号 7/7 通过；bash 与 dwebp 还通过了
+执行器内 GDB 动态检查。其余 case 的 recipe 保留，构建失败会输出编译器尾部而不是记为通过。
+详见 `benchmarks/README.md`。
+
+## 6. 外部执行器：Windows 与 Android
+
+这两类目标无法只靠 macOS 本机完成，能力卡会明确显示“未就绪”，不会在按钮点下去之后
+才报一个含糊的错误。
+
+**Android（ADB + Frida）**：REA 已提供 `list_frida_devices` /
+`start_frida_session` / `load_frida_script` 等工具，前提是宿主机有 `adb`、有已授权设备、
+设备上运行匹配版本的 `frida-server`。能力卡显示 `Android 真机/模拟器（ADB + Frida）`
+可用时才走运行时路径；否则静态 JADX 结论必须标注“未经设备验证”。
+
+**Windows（外部 CDB/wrapper）**：平台提供外部观察协议，操作者用
+`NEMESIS_WIN_OBSERVE_CMD` 指向一个本机可执行 wrapper。平台把请求 JSON 写入临时文件并
+调用 wrapper，wrapper 负责把样本送到 Windows 主机、用 CDB/WinDbg 跑一次观察，并按
+`server/reversewin.go` 注释里的同形 JSON 返回（`process` / `breakpoints` / `events`）。
+请求包含 `artifact_path`、`artifact_sha256`、`arguments`、`environment`、
+`breakpoints`、`duration_ms`、`max_events`。`scripts/windows/cdb_observe.ps1` 给出了
+Windows 侧骨架。没有 wrapper 时，PE 的运行观察返回 `windows_debugger_unconfigured`，
+并提示如何配置；不要把它当成“已验证”。
+
+## 7. 对话转任务与报告
 
 - 逆向对话顶栏「转为任务」：保留会话、新建挂同一产物的任务，后续走 planner/worker 与
   reporter 自动报告。对话历史不会自动导入任务，但产物和已有发现都还在。
@@ -106,14 +186,14 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   产物身份自动整理一份 Markdown；详情页「生成报告 / 重新生成」可同步重做。
 - `list_findings` 在对话里按当前产物列出已登记漏洞；传 `artifact_id` 可看其它产物。
 
-## 5. 按产物看漏洞
+## 8. 按产物看漏洞
 
 - 对话里登记的漏洞会自动绑定当前产物；`report_finding` 也接受显式 `artifact_ids`。
 - 漏洞详情「涉及产物」可跳回工作台。
 - 工作台顶栏「相关发现 N」直接进入 `发现 → ?artifact=<id>`。
 - 发现列表按产物筛选时，左下角会出现可清除的「产物 #id」标记。
 
-## 6. 常见问题
+## 9. 常见问题
 
 **观察结果显示 0 次命中**
 断点未解析或进程没跑到。检查函数名、程序参数、二进制是否 PIE；Linux 用 `0x` 地址时确认是文件 vaddr。
