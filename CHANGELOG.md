@@ -27,6 +27,14 @@
 
 ### 新增
 
+- **逆向对话可转为任务**：`POST /api/conversations/{id}/promote` 与工作台顶栏「转为任务」。
+  会话保留为分析记录，新建一个挂同一产物的任务，后续获得 planner/worker、探索图与
+  reporter 自动报告链；已在运行的任务会立即启动。
+- **独立漏洞报告自动整理**：没有任务上下文的漏洞（逆向对话登记）不再永远停在「暂无详细
+  报告」。`report_finding` 未交 `report` 时，平台按已落库的摘要、证据、产物身份与通用修复
+  方向生成 Markdown；发现详情页的「生成报告/重新生成」对这类漏洞同步生成并保存。
+- **`list_findings` 在逆向对话可用**：无探索图时按当前绑定产物读独立 findings 表，支持
+  `artifact_id` 与 `limit`，不再直接返回「需要任务上下文」。
 - **使用说明**：新增 [USAGE-DYNAMIC.md](USAGE-DYNAMIC.md)，覆盖运行观察（LLDB/GDB）、
   PE/ELF 模拟执行、受控运行沙箱与「按产物看漏洞」的 UI 步骤、API 示例、前置依赖和排错；
   README/DEPLOY 同步修正了「产物不能筛选」「沙箱仅 macOS」等过期描述。

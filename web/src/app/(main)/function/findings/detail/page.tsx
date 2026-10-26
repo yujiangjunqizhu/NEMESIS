@@ -119,7 +119,15 @@ function FindingDetailInner() {
     const before = finding.report ?? "";
     setRegenerating(true);
     try {
-      await api.regenerateFindingReport(id);
+      const res = await api.regenerateFindingReport(id);
+      if (res.status === "generated") {
+        // 独立漏洞（无任务上下文）由平台按已落库的摘要/证据立即整理，不需要轮询。
+        const f = await api.getFinding(id, contextTaskId || undefined);
+        setFinding(f);
+        setRegenerating(false);
+        toast.success("详细报告已生成");
+        return;
+      }
       toast.message("已交给 reporter 生成，通常几十秒内完成");
     } catch (e) {
       setRegenerating(false);
@@ -232,18 +240,22 @@ function FindingDetailInner() {
                 <CardHeader className="flex-row items-center justify-between">
                   <CardTitle className="text-sm">详细报告</CardTitle>
                   <div className="flex items-center gap-2">
-                    {/* 独立漏洞（逆向工作台对话里登记的）没有探索节点，reporter 无从取证；
-                        继承来的漏洞属于来源任务，不在这里重写。 */}
-                    {finding.task_id && !finding.inherited && (
+                    {/* 任务漏洞交给 reporter；逆向对话里的独立漏洞没有探索节点，
+                        由平台按已落库的摘要/证据立即整理。继承来的漏洞只读。 */}
+                    {!finding.inherited && (
                       <Button
                         size="sm"
                         variant="outline"
                         disabled={regenerating}
                         onClick={() => void regenerateReport()}
-                        title="让 reporter 智能体重新读取节点证据和流量，重写这份报告"
+                        title={
+                          finding.task_id
+                            ? "让 reporter 智能体重新读取节点证据和流量，重写这份报告"
+                            : "按已登记的摘要、证据与产物信息生成一份可读报告"
+                        }
                       >
                         <RefreshCwIcon className={regenerating ? "animate-spin" : undefined} />
-                        {regenerating ? "生成中…" : "重新生成"}
+                        {regenerating ? "生成中…" : finding.task_id ? "重新生成" : "生成报告"}
                       </Button>
                     )}
                     {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}

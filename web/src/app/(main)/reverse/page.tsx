@@ -3,8 +3,10 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import {
+  ArrowUpRightIcon,
   BugIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
@@ -346,6 +348,7 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
 }
 
 export default function ReversePage() {
+  const router = useRouter();
   const [artifacts, setArtifacts] = React.useState<Artifact[]>([]);
   const [detail, setDetail] = React.useState<ArtifactDetail | null>(null);
   const [browserOpen, setBrowserOpen] = React.useState(false);
@@ -353,6 +356,7 @@ export default function ReversePage() {
   const [reprobeing, setReprobeing] = React.useState(false);
   // 当前产物的相关发现数：给顶栏一个「按产物看漏洞」的入口。
   const [findingCount, setFindingCount] = React.useState<number | null>(null);
+  const [promoteBusy, setPromoteBusy] = React.useState(false);
 
   // 对话式逆向：一个产物可以有多条会话（不同智能体各一条），用 tab 切换。
   const [conversations, setConversations] = React.useState<Conversation[]>([]);
@@ -481,6 +485,22 @@ export default function ReversePage() {
     });
   }, [detail, artifacts]);
 
+  // 把当前逆向对话升级为任务：会话保留为分析记录，任务侧获得 planner/worker、
+  // 探索图与 reporter 报告链；产物随任务一起挂过去。
+  async function promoteToTask() {
+    if (!activeConvId || promoteBusy) return;
+    setPromoteBusy(true);
+    try {
+      const task = await api.promoteConversation(activeConvId);
+      toast.success("已创建任务，正在跳转…");
+      router.push(`/function/tasks/detail?id=${task.id}`);
+    } catch (e) {
+      toast.error("转为任务失败：" + (e as Error).message);
+    } finally {
+      setPromoteBusy(false);
+    }
+  }
+
   // 首次发言后会话才存在，补进列表并选中它。
   function onConversationReady(id: number) {
     setActiveConvId(id);
@@ -599,6 +619,11 @@ export default function ReversePage() {
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
           <FindingDialog detail={detail} />
+          {activeConvId != null && (
+            <Button variant="outline" onClick={() => void promoteToTask()} disabled={promoteBusy} title="会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）">
+              <ArrowUpRightIcon /> {promoteBusy ? "创建中…" : "转为任务"}
+            </Button>
+          )}
           {detail && (
             <Button variant="outline" asChild title="只看这个产物关联的发现">
               <Link href={`/function/findings?artifact=${detail.id}`}>

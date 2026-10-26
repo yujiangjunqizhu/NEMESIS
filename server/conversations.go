@@ -862,3 +862,65 @@ func firstLine(s string, max int) string {
 	}
 	return s
 }
+
+// pgPromoteConversation turns a reverse conversation into a task, keeping the
+// artifact attached. The conversation stays as the analysis log; the task adds
+// planner/worker scheduling, exploration graph and the reporter pipeline.
+func (s *Server) pgPromoteConversation(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if id <= 0 {
+		writeErr(w, 400, "bad conversation id")
+		return
+	}
+	c, err := pg.GetConversation(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if c == nil {
+		writeErr(w, 404, "会话不存在")
+		return
+	}
+	if c.ArtifactID == nil || *c.ArtifactID <= 0 {
+		writeErr(w, 400, "这条会话没有绑定交付产物，无法转为逆向任务")
+		return
+	}
+	a, err := pg.GetArtifact(*c.ArtifactID)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if a == nil {
+		writeErr(w, 404, "会话绑定的产物不存在")
+		return
+	}
+	title := strings.TrimSpace(c.Title)
+	if title == "" || title == "新对话" {
+		title = "逆向分析：" + a.Name
+	}
+	desc := "逆向分析：" + a.Name
+	goal := "对交付产物「" + a.Name + "」做授权逆向与漏洞挖掘：先确认产物身份与攻击面，" +
+		"自行选择静态分析、运行观察或模拟执行，用可复现证据确认问题；" +
+		"延续已有逆向对话中的结论，不要重复已完成的工作。产物路径：" + a.Path
+	opts := db.TaskCreateOptions{Name: title}
+	if c.LLMProfileID != nil {
+		opts.LLMProfileIDs = []int64{*c.LLMProfileID}
+	}
+	t, err := s.m.CreateTaskWithOptions(desc, goal, opts)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if tid, perr := strconv.ParseInt(t.ID, 10, 64); perr == nil {
+		if lerr := pg.LinkTaskArtifacts(tid, []int64{a.ID}); lerr != nil {
+			log.Printf("[task] 会话 #%d 转任务 #%s 关联产物失败: %v", id, t.ID, lerr)
+		}
+	}
+	log.Printf("[task] 逆向会话 #%d 转为任务 #%s（产物 #%d）", id, t.ID, a.ID)
+	s.launchTask(t, desc+" "+goal, false)
+	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
+}

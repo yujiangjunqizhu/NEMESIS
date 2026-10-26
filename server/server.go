@@ -851,6 +851,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/conversations/{id}/messages", s.pgConversationMessages)
 	mux.HandleFunc("POST /api/conversations/{id}/messages", s.pgSendConversationMessage)
 	mux.HandleFunc("POST /api/conversations/{id}/stop", s.pgStopConversation)
+	mux.HandleFunc("POST /api/conversations/{id}/promote", s.pgPromoteConversation)
 	mux.HandleFunc("GET /api/conversations/{id}/messages/{seq}", s.pgConversationMsgDetail)
 	// 对话式逆向的实时面板：本次会话里智能体调过的 REA 工具与结果。
 	mux.HandleFunc("GET /api/conversations/{id}/rea", s.pgConversationREA)
@@ -2331,7 +2332,17 @@ func (s *Server) regenerateFindingReport(w http.ResponseWriter, r *http.Request)
 	// 逆向工作台对话里登记的独立漏洞没有探索节点，reporter 读不到节点证据，
 	// 硬跑只会产出一份空壳报告。
 	if f.TaskID == nil || f.NodeID == nil {
-		writeErr(w, 400, "这条漏洞没有任务上下文（例如在逆向工作台的对话里登记），无法生成任务侧详细报告")
+		// 逆向对话登记的是独立漏洞：没有探索节点可读，但摘要/证据/产物都已落库。
+		// 直接整理一份可读报告，而不是把「重新生成」变成永远失败的死按钮。
+		report, changed, err := s.m.pg.GenerateFindingReport(id, true)
+		if err != nil {
+			writeErr(w, 500, "生成报告失败："+err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{
+			"status": "generated", "finding_id": id,
+			"report_len": len(report), "changed": changed,
+		})
 		return
 	}
 	tid := *f.TaskID

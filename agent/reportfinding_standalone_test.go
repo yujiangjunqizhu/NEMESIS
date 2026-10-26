@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/yujiangjunqizhu/nemesis/db"
 )
 
 // fakeStandalone 记录落到"无探索图"通道的漏洞。
@@ -13,6 +15,8 @@ type fakeStandalone struct {
 	summaries []string
 	reports   map[int64]string
 	artifacts map[int64][]int64
+	generated bool
+	findings  []*db.DBFinding
 }
 
 func (f *fakeStandalone) AddFinding(_, _ int64, _, name, _, summary, _, _ string, _ []int64) (int64, error) {
@@ -27,6 +31,22 @@ func (f *fakeStandalone) SetFindingArtifacts(id int64, ids []int64) (int64, erro
 	}
 	f.artifacts[id] = ids
 	return 1, nil
+}
+
+func (f *fakeStandalone) GenerateFindingReport(id int64, overwrite bool) (string, bool, error) {
+	if f.reports == nil {
+		f.reports = map[int64]string{}
+	}
+	if _, ok := f.reports[id]; ok && !overwrite {
+		return f.reports[id], false, nil
+	}
+	f.reports[id] = "# auto"
+	f.generated = true
+	return "# auto", true, nil
+}
+
+func (f *fakeStandalone) ListFindingsByArtifact(artifactID int64, limit int) ([]*db.DBFinding, error) {
+	return f.findings, nil
 }
 
 func (f *fakeStandalone) SetFindingReport(id int64, report string) (int64, error) {
@@ -93,7 +113,8 @@ func TestReportFindingStandalonePersistsInlineReport(t *testing.T) {
 
 // 没有落库通道时仍要**清楚拒绝**而不是 panic——这个 ToolSet 空壳会被装进任意 agent 的
 // 工具表，崩在这里是在 harness 自己的 goroutine 上，服务器里所有 recover 都够不着。
-func TestReportFindingWithoutAnySinkRefusesCleanly(t *testing.T) {	ts := NewToolSet(nil, "reverse")
+func TestReportFindingWithoutAnySinkRefusesCleanly(t *testing.T) {
+	ts := NewToolSet(nil, "reverse")
 
 	res, err := ts.addFinding().Call(context.Background(), json.RawMessage(
 		`{"vulnclass":"x","name":"n","severity":"low","summary":"s","evidence":"e"}`), nil)
@@ -138,5 +159,47 @@ func TestReportFindingBindsConversationArtifact(t *testing.T) {
 	}
 	if got := rec2.artifacts[42]; len(got) != 1 || got[0] != 5 {
 		t.Fatalf("ctx 里的产物应自动挂上，实际 %v", got)
+	}
+}
+
+// 对话里没有探索图，list_findings 必须按当前产物读独立 findings 表，而不是直接
+// 报「需要任务上下文」——逆向 agent 查历史发现是常见动作。
+func TestListFindingsStandaloneByArtifact(t *testing.T) {
+	rec := &fakeStandalone{findings: []*db.DBFinding{{
+		ID: 9, Name: "demo", VulnClass: "栈溢出", Severity: "high",
+		Status: "pending", Summary: "s", ArtifactIDs: []int64{17},
+	}}}
+	ts := NewToolSet(nil, "reverse")
+	ts.SetStandaloneFindings(rec)
+
+	res, err := ts.listFindings().Call(WithArtifactID(context.Background(), 17), json.RawMessage(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, c := range res.Content {
+		b.WriteString(c.Text)
+	}
+	out := b.String()
+	if !strings.Contains(out, `"finding_id":9`) || !strings.Contains(out, `"artifact_id":17`) {
+		t.Fatalf("应按产物返回漏洞，实际：%s", out)
+	}
+	if strings.Contains(out, "需要任务上下文") {
+		t.Fatalf("对话路径不该再拒绝 list_findings：%s", out)
+	}
+}
+
+// 对话里没交 report 时，平台按已落库的摘要/证据自动整理一份，避免「暂无详细报告」。
+func TestReportFindingAutoGeneratesReport(t *testing.T) {
+	rec := &fakeStandalone{}
+	ts := NewToolSet(nil, "reverse")
+	ts.SetStandaloneFindings(rec)
+
+	if _, err := ts.addFinding().Call(WithArtifactID(context.Background(), 17), json.RawMessage(
+		`{"vulnclass":"x","name":"y","severity":"high","summary":"s","evidence":"e"}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if !rec.generated {
+		t.Fatal("未提供 report 时应触发自动整理")
 	}
 }

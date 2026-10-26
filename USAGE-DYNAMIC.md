@@ -89,14 +89,22 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/
   seccomp 会拦下 `unshare`，需要 `security_opt: ["seccomp=unconfined"]` 或 privileged 容器。
   没有 bwrap 时接口明确报错，不会降级成“直接运行”。
 
-## 4. 按产物看漏洞
+## 4. 对话转任务与报告
+
+- 逆向对话顶栏「转为任务」：保留会话、新建挂同一产物的任务，后续走 planner/worker 与
+  reporter 自动报告。对话历史不会自动导入任务，但产物和已有发现都还在。
+- 对话里登记的漏洞没有 reporter：`report_finding` 没带 `report` 时，平台会按摘要、证据、
+  产物身份自动整理一份 Markdown；详情页「生成报告 / 重新生成」可同步重做。
+- `list_findings` 在对话里按当前产物列出已登记漏洞；传 `artifact_id` 可看其它产物。
+
+## 5. 按产物看漏洞
 
 - 对话里登记的漏洞会自动绑定当前产物；`report_finding` 也接受显式 `artifact_ids`。
 - 漏洞详情「涉及产物」可跳回工作台。
 - 工作台顶栏「相关发现 N」直接进入 `发现 → ?artifact=<id>`。
 - 发现列表按产物筛选时，左下角会出现可清除的「产物 #id」标记。
 
-## 5. 常见问题
+## 6. 常见问题
 
 **观察结果显示 0 次命中**
 断点未解析或进程没跑到。检查函数名、程序参数、二进制是否 PIE；Linux 用 `0x` 地址时确认是文件 vaddr。

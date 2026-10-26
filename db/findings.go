@@ -866,3 +866,23 @@ func (d *DB) FindingMetaByNodeID(taskID int64) (map[int64]FindingMeta, error) {
 	}
 	return out, rows.Err()
 }
+
+// ListFindingsByArtifact returns the findings linked to one artifact, newest first.
+// Used by list_findings in the reverse conversation path, where there is no
+// exploration graph to read.
+func (d *DB) ListFindingsByArtifact(artifactID int64, limit int) ([]*DBFinding, error) {
+	if artifactID <= 0 {
+		return []*DBFinding{}, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	fs, _, err := d.ListFindingsPage(FindingFilter{ArtifactID: &artifactID}, 1, limit)
+	if err != nil {
+		return nil, err
+	}
+	if fs == nil {
+		fs = []*DBFinding{}
+	}
+	return fs, nil
+}

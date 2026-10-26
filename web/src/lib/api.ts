@@ -684,7 +684,12 @@ export const api = {
     ),
   // 人工让 reporter 重写一条漏洞的详细报告（异步队列，通常几十秒）。
   regenerateFindingReport: (id: string) =>
-    post<{ status: string; finding_id: number }>(`/exploration/findings/${id}/report`, {}),
+    post<{ status: string; finding_id: number; report_len?: number; changed?: boolean }>(
+      `/exploration/findings/${id}/report`,
+      {},
+    ),
+  // promoteConversation 把逆向对话升级为任务（保留产物绑定），返回新任务。
+  promoteConversation: (id: number) => post<Task>(`/conversations/${id}/promote`, {}),
   findingTraffic: (id: string, contextTask?: string) =>
     get<FindingTraffic>(
       `/exploration/findings/${id}/traffic${contextTask ? `?context_task=${encodeURIComponent(contextTask)}` : ""}`,

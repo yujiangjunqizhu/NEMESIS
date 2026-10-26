@@ -184,6 +184,15 @@ type standaloneFindings interface {
 	SetFindingArtifacts(id int64, artifactIDs []int64) (int64, error)
 }
 
+// 对话路径的报告生成与历史查询是可选能力：pg 实现了它们，测试用的轻量 fake 不必跟着实现。
+type standaloneReportGenerator interface {
+	GenerateFindingReport(id int64, overwrite bool) (string, bool, error)
+}
+
+type standaloneFindingLister interface {
+	ListFindingsByArtifact(artifactID int64, limit int) ([]*db.DBFinding, error)
+}
+
 // 对话运行时把它绑定的产物 id 放进 context：report_finding 的 handler 拿不到
 // conversation 对象，但拿得到 ctx。这样对话里登记的漏洞会自动挂到当前产物上，
 // 不需要模型知道数据库 id。
@@ -932,9 +941,55 @@ func compactFinding(n *db.Node) map[string]any {
 }
 
 func (t *ToolSet) listFindings() actool.CoreTool {
-	return t.readExpTool("list_findings", "列本任务及直接关联任务的【确认漏洞】(紧凑：id+task_id+intent_id+vulnclass+severity+摘要+状态)。关联任务条目带 source_task_id/inherited=true 且只读。这里只含漏洞；普通探索事实用 list_facts，详情用 node_detail(id)。",
-		obj(map[string]any{}),
-		func(context.Context, json.RawMessage) (actool.Result, error) {
+	return readTool("list_findings", "列【确认漏洞】。任务内：本任务及直接关联任务的紧凑列表（id+task_id+intent_id+vulnclass+severity+摘要+状态）；逆向对话内：按当前绑定产物列出已登记的漏洞（可用 artifact_id 指定其它产物）。只含漏洞；普通探索事实用 list_facts。",
+		obj(map[string]any{
+			"artifact_id": intp("可选：只看某个交付产物的漏洞（逆向对话默认用当前会话绑定的产物）"),
+			"limit":       intp("可选：最多返回多少条，默认 50，上限 200"),
+		}),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				ArtifactID int64 `json:"artifact_id"`
+				Limit      int   `json:"limit"`
+			}
+			_ = json.Unmarshal(in, &a)
+			limit := a.Limit
+			if limit <= 0 {
+				limit = 50
+			}
+			if limit > 200 {
+				limit = 200
+			}
+			if t.ts == nil {
+				// 逆向工作台对话：没有探索图，读独立 findings 表，按产物聚合。
+				lister, ok := t.standaloneFindings.(standaloneFindingLister)
+				if !ok {
+					return actool.Errorf("list_findings 需要任务上下文或漏洞存储"), nil
+				}
+				art := a.ArtifactID
+				if art <= 0 {
+					art = artifactIDFromContext(ctx)
+				}
+				if art <= 0 {
+					return actool.Errorf("list_findings 在对话里需要绑定产物；请传 artifact_id"), nil
+				}
+				rows, err := lister.ListFindingsByArtifact(art, limit)
+				if err != nil {
+					return actool.Errorf("列漏洞失败：" + err.Error()), nil
+				}
+				out := make([]map[string]any, 0, len(rows))
+				for _, f := range rows {
+					name := f.Name
+					if name == "" {
+						name = f.VulnClass
+					}
+					out = append(out, map[string]any{
+						"finding_id": f.ID, "name": name, "vulnclass": f.VulnClass,
+						"severity": f.Severity, "status": f.Status, "summary": f.Summary,
+						"artifacts": f.ArtifactIDs, "created_at": f.CreatedAt.Format("2006-01-02 15:04:05"),
+					})
+				}
+				return jsonResult(map[string]any{"findings": out, "total": len(out), "artifact_id": art})
+			}
 			f, _ := t.ts.ListByKindWithSources(db.KindFinding, 500)
 			if err := t.ts.PopulateFindingTrafficIDs(f); err != nil {
 				return actool.Errorf(err.Error()), nil
@@ -1281,7 +1336,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。返回的 finding_id 是独立漏洞记录 ID，finding_node_id 是探索节点 ID（第一行保留该节点编号）。", obj(map[string]any{
 		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
 		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
-		"artifact_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：这条漏洞来自哪些交付产物 id（list_artifacts 返回的 id）。任务里尽量传；逆向对话会自动带上当前产物，不必手填。"},
+		"artifact_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：这条漏洞来自哪些交付产物 id（list_artifacts 返回的 id）。任务里尽量传；逆向对话会自动带上当前产物，不必手填。"},
 		"evidence":         str("证据/PoC 文本"),
 		"report":           str("可选：详细报告（Markdown 全文）。逆向工作台对话里登记的漏洞没有任务上下文，不会有 reporter 智能体替你补写——这种场景强烈建议直接填完整报告。"),
 		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
@@ -1310,16 +1365,10 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf("登记漏洞失败：" + err.Error()), nil
 			}
-			// 对话路径没有 reporter 触发链，报告只能由调用方一起交上来。
-			reportSaved := false
-			if strings.TrimSpace(a.Report) != "" {
-				if _, rerr := t.standaloneFindings.SetFindingReport(fid, a.Report); rerr == nil {
-					reportSaved = true
-				}
-			}
 			t.writes.Findings++
-			// 产物关联：模型显式传的 + 当前对话绑定的那个。对话路径拿不到
-			// conversation 对象，产物 id 由运行时放进 ctx。
+			// 产物关联先落库：自动报告要读 artifact_ids 生成「涉及产物」章节。
+			// 模型显式传的 + 当前对话绑定的那个。对话路径拿不到 conversation 对象，
+			// 产物 id 由运行时放进 ctx。
 			artIDs := pidList(a.ArtifactIDs)
 			if convArt := artifactIDFromContext(ctx); convArt > 0 {
 				seen := false
@@ -1339,6 +1388,21 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 					artifactsLinked = true
 				}
 			}
+			// 对话路径没有 reporter 触发链：优先用调用方交上来的报告；没交就按
+			// 已落库的摘要/证据/产物自动整理一份，避免「暂无详细报告」。
+			reportSaved := false
+			reportSource := "none"
+			if strings.TrimSpace(a.Report) != "" {
+				if _, rerr := t.standaloneFindings.SetFindingReport(fid, a.Report); rerr == nil {
+					reportSaved = true
+					reportSource = "agent"
+				}
+			} else if gen, ok := t.standaloneFindings.(standaloneReportGenerator); ok {
+				if _, changed, gerr := gen.GenerateFindingReport(fid, false); gerr == nil && changed {
+					reportSaved = true
+					reportSource = "auto"
+				}
+			}
 			if t.notifyFinding != nil {
 				t.notifyFinding(0, a.Summary)
 			} else if t.notify != nil {
@@ -1348,9 +1412,10 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				"finding_id": fid, "vulnclass": a.VulnClass, "name": a.Name,
 				"severity": a.Severity, "summary": a.Summary,
 				"report_saved":     reportSaved,
+				"report_source":    reportSource,
 				"artifacts_linked": artifactsLinked,
-				"evidence_status": "not_bound",
-				"evidence_note":   "已登记到「发现」列表。本次运行没有任务上下文，因此没有探索图节点；如需绑定 HTTP 流量证据，请在漏洞页面人工关联。",
+				"evidence_status":  "not_bound",
+				"evidence_note":    "已登记到「发现」列表。本次运行没有任务上下文，因此没有探索图节点；如需绑定 HTTP 流量证据，请在漏洞页面人工关联。",
 			})
 			return actool.Text(fmt.Sprintf("finding recorded: %d\n%s", fid, raw)), nil
 		}
