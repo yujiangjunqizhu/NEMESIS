@@ -227,6 +227,12 @@ func wireTools(pg *db.DB, domainReg map[string]actool.CoreTool) {
 			log.Printf("[tools] seed %s 失败: %v", s.Key, err)
 		}
 	}
+	// SeedTool is first-insert-only, so a parameter added in code never reaches an
+	// existing row. Merge missing top-level properties into system tools without
+	// touching the user's descriptions/defaults — otherwise an upgraded install
+	// silently keeps an old tool schema and the model cannot pass new arguments
+	// (实测：report_finding 的 report / artifact_ids 在旧库中不可见).
+	syncBuiltinToolSchemaProps(pg)
 	// Seed the traffic host tools so they're bindable per-agent like built-ins.
 	// Default binding = worker (preserves prior behavior). Their runtime availability
 	// is still gated by the global capture switch (hostTools() returns them only when
@@ -402,4 +408,67 @@ func jsonStrMap(raw json.RawMessage) map[string]string {
 		_ = json.Unmarshal(raw, &out)
 	}
 	return out
+}
+
+// syncBuiltinToolSchemaProps adds properties that exist in the code tool schema but
+// are missing from the seeded DB row. Existing properties (including user-edited
+// descriptions/defaults) are left untouched; the structure of built-in schemas is
+// documented as read-only in the UI, so adding missing keys is safe and idempotent.
+func syncBuiltinToolSchemaProps(pg *db.DB) {
+	added := 0
+	for _, seed := range agent.BuiltinToolSeeds() {
+		row, err := pg.GetTool(seed.Key)
+		if err != nil {
+			log.Printf("[tools] sync %s: %v", seed.Key, err)
+			continue
+		}
+		if row == nil || !row.System {
+			continue
+		}
+		var current, code map[string]any
+		if err := json.Unmarshal(row.Schema, &current); err != nil || current == nil {
+			continue
+		}
+		code = seed.Schema
+		if code == nil {
+			continue
+		}
+		if !mergeMissingProperties(current, code) {
+			continue
+		}
+		raw, err := json.Marshal(current)
+		if err != nil {
+			continue
+		}
+		if _, err := pg.Exec(`UPDATE tools SET schema=$2::jsonb, updated_at=now() WHERE key=$1 AND system`, seed.Key, string(raw)); err != nil {
+			log.Printf("[tools] sync %s: %v", seed.Key, err)
+			continue
+		}
+		added++
+	}
+	if added > 0 {
+		log.Printf("[tools] 已把 %d 个内置工具的新增参数同步到工具表", added)
+	}
+}
+
+// mergeMissingProperties copies top-level "properties" entries absent from dst.
+// Returns true when dst changed.
+func mergeMissingProperties(dst, src map[string]any) bool {
+	codeProps := objectProperty(src, "properties")
+	if len(codeProps) == 0 {
+		return false
+	}
+	dstProps := objectProperty(dst, "properties")
+	if dstProps == nil {
+		dstProps = map[string]any{}
+		dst["properties"] = dstProps
+	}
+	changed := false
+	for key, value := range codeProps {
+		if _, exists := dstProps[key]; !exists {
+			dstProps[key] = value
+			changed = true
+		}
+	}
+	return changed
 }
