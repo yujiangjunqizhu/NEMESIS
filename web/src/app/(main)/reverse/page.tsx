@@ -43,7 +43,6 @@ import type { Artifact, ArtifactCompare, ArtifactDetail, ArtifactProbe, Conversa
 
 import { ChatLane } from "./_components/chat-lane";
 import { DirBrowserDialog, fmtSize } from "./_components/dir-browser";
-import { FindingDialog } from "./_components/finding-dialog";
 import { LivePanel } from "./_components/live-panel";
 import { payloadOfPrefix } from "./_components/macho-panel";
 import { ThreeColumns } from "./_components/three-columns";
@@ -618,7 +617,6 @@ export default function ReversePage() {
             {panelOpen ? <ChevronRightIcon /> : <ChevronLeftIcon />}
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
-          <FindingDialog detail={detail} />
           {activeConvId != null && (
             <Button variant="outline" onClick={() => void promoteToTask()} disabled={promoteBusy} title="会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）">
               <ArrowUpRightIcon /> {promoteBusy ? "创建中…" : "转为任务"}

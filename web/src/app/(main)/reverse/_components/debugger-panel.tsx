@@ -6,6 +6,8 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, Load
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { useIsLg } from "@/hooks/use-lg";
 import { api } from "@/lib/api";
 import type { ArtifactDetail, ConvREAPanel, ListingInsn, ListingPage, MemoryReadReply } from "@/lib/types";
 
@@ -193,7 +195,7 @@ function RegisterPane({ panel }: { panel: ConvREAPanel | null }) {
     // 高窄屏（xl 以上）是右侧定宽栏、随行高撑满；窄屏是上下堆叠，得给个固定高度
     // 让它自己滚——否则内容多时会把转储窗格挤出 TabsContent 的可视区（那里是
     // overflow-hidden，挤出去就没了）。
-    <div className="flex h-48 w-full shrink-0 flex-col gap-1.5 xl:h-auto xl:w-40">
+    <div className="flex h-full min-h-0 w-full flex-col gap-1.5">
       <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">寄存器</span>
       <div className="min-h-0 flex-1 overflow-auto rounded-md border p-2">
         {last ? (
@@ -278,7 +280,7 @@ function DumpPane({
   };
 
   return (
-    <div className="flex h-56 shrink-0 flex-col gap-1.5">
+    <div className="flex h-full min-h-0 w-full flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">转储</span>
         <Input
@@ -373,15 +375,26 @@ export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null
     return <p className="text-muted-foreground py-6 text-sm">还没有选中产物，打不开调试视图。</p>;
   }
 
+  const isLg = useIsLg();
   return (
     // 反汇编与寄存器并排（宽屏），转储在下——三个面同时可见。整块用 h-full 撑满页签，
-    // 各窗格各自滚动，而不是让整页滚（整页滚会把另外两个窗格滚出视野，就失去同屏的意义）。
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <div className="flex min-h-0 flex-1 flex-col gap-2 xl:flex-row">
-        <DisasmPane artifactId={detail.id} onPick={setMemAddr} />
-        <RegisterPane panel={panel} />
-      </div>
-      <DumpPane artifactId={detail.id} address={memAddr} onAddressChange={setMemAddr} />
-    </div>
+    // 各窗格各自滚动；两条分隔线都可拖动，否则长函数/多寄存器时只能二选一。
+    <ResizablePanelGroup orientation="vertical" className="h-full min-h-0">
+      <ResizablePanel id="debug-top" defaultSize="64%" minSize="25%" className="min-h-0">
+        <ResizablePanelGroup orientation={isLg ? "horizontal" : "vertical"} className="h-full min-h-0">
+          <ResizablePanel id="debug-disasm" defaultSize="76%" minSize="20%" className="min-h-0 min-w-0">
+            <DisasmPane artifactId={detail.id} onPick={setMemAddr} />
+          </ResizablePanel>
+          <ResizableHandle withHandle className="after:w-3" />
+          <ResizablePanel id="debug-regs" defaultSize="24%" minSize="10rem" className="min-h-0">
+            <RegisterPane panel={panel} />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </ResizablePanel>
+      <ResizableHandle withHandle />
+      <ResizablePanel id="debug-dump" defaultSize="36%" minSize="20%" className="min-h-0">
+        <DumpPane artifactId={detail.id} address={memAddr} onAddressChange={setMemAddr} />
+      </ResizablePanel>
+    </ResizablePanelGroup>
   );
 }

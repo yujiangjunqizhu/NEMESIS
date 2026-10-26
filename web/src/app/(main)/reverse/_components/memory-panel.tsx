@@ -25,6 +25,32 @@ const ROW = 16;
 // 字符串表）是这个页签的主要用法，每次刷新都手打一遍十六进制地址很折磨人。
 const LS_ADDR = "reverse.mem.address";
 const LS_LEN = "reverse.mem.length";
+// 最近一次成功读取的快照（按产物）。页签切走会卸载本组件，仅靠地址/长度只能恢复
+// 输入框、恢复不了已经读到的字节；把结果也存进 sessionStorage，切回来立刻有内容。
+const SNAP_PREFIX = "reverse.mem.snapshot.";
+
+type MemSnapshot = { address: string; length: number; reply: MemoryReadReply };
+
+function readSnapshot(artifactId: number): MemSnapshot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(`${SNAP_PREFIX}${artifactId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as MemSnapshot;
+    if (!parsed?.address || !parsed?.reply) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSnapshot(artifactId: number, snap: MemSnapshot) {
+  try {
+    window.sessionStorage.setItem(`${SNAP_PREFIX}${artifactId}`, JSON.stringify(snap));
+  } catch {
+    /* 配额/隐私模式，忽略 */
+  }
+}
 
 function readLS(key: string, fallback: string) {
   if (typeof window === "undefined") return fallback;
@@ -122,8 +148,9 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
   // 按产物分别记：同一个工作台里通常同时开着 Mach-O 和 PE，共用一个键会互相覆盖。
   const addrKey = `${LS_ADDR}.${artifactId}`;
   const lenKey = `${LS_LEN}.${artifactId}`;
-  const [address, setAddress] = React.useState(() => readLS(addrKey, defaultAddress(format)));
-  const [length, setLength] = React.useState(() => readLS(lenKey, "256"));
+  const cached = React.useMemo(() => readSnapshot(artifactId), [artifactId]);
+  const [address, setAddress] = React.useState(() => cached?.address ?? readLS(addrKey, defaultAddress(format)));
+  const [length, setLength] = React.useState(() => String(cached?.length ?? readLS(lenKey, "256")));
 
   // 分节表到了再校正默认地址。用户手动改过（localStorage 里有值）就不动他的。
   React.useEffect(() => {
@@ -138,7 +165,19 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
     };
   }, [artifactId, addrKey]);
   const [busy, setBusy] = React.useState(false);
-  const [reply, setReply] = React.useState<MemoryReadReply | null>(null);
+  const [reply, setReply] = React.useState<MemoryReadReply | null>(cached?.reply ?? null);
+
+  // 切换产物/重新挂载时恢复该产物最近一次成功读取；没有快照才回到空态。
+  React.useEffect(() => {
+    const snap = readSnapshot(artifactId);
+    if (snap) {
+      setAddress(snap.address);
+      setLength(String(snap.length));
+      setReply(snap.reply);
+    } else {
+      setReply(null);
+    }
+  }, [artifactId]);
 
   async function read() {
     const addr = address.trim();
@@ -152,7 +191,11 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
     writeLS(addrKey, addr);
     writeLS(lenKey, String(Number.isFinite(n) ? n : 256));
     try {
-      setReply(await api.reverseReadMemory(artifactId, addr, Number.isFinite(n) ? n : 256));
+      const got = await api.reverseReadMemory(artifactId, addr, Number.isFinite(n) ? n : 256);
+      setReply(got);
+      if (!got.error) {
+        writeSnapshot(artifactId, { address: addr, length: Number.isFinite(n) ? n : 256, reply: got });
+      }
     } catch (e) {
       toast.error("读取失败：" + (e as Error).message);
     } finally {

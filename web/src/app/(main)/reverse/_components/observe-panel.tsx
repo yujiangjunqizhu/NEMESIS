@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { AlertTriangleIcon, CheckIcon, PlayIcon, PlusIcon, WaypointsIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, CheckIcon, PlayIcon, PlusIcon, Square, WaypointsIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -291,6 +291,9 @@ export function ObservePanel({
   const [frames, setFrames] = React.useState(DEFAULTS.frames);
   const [busy, setBusy] = React.useState(false);
   const [reply, setReply] = React.useState<ObserveReply | null>(null);
+  // 观察可能跑满时长（默认 10 秒，最长 10 分钟）；请求一旦发出去，用户必须能中途停。
+  // abort 会让浏览器断开请求，服务端 r.Context() 取消，exec.CommandContext 杀掉进程组。
+  const observeAbort = React.useRef<AbortController | null>(null);
 
   // 受控运行：不挂调试器，只按沙箱策略把样本跑一次。LLDB 观察那条路依赖 REA 的
   // 进程归属跟踪（内部要 exec 平台自带的 setuid ps），没法整体套 sandbox-exec，
@@ -298,6 +301,7 @@ export function ObservePanel({
   const [runPolicy, setRunPolicy] = React.useState<"read-only" | "network-off" | "off">("read-only");
   const [runBusy, setRunBusy] = React.useState(false);
   const [runReply, setRunReply] = React.useState<ContainedRunReply | null>(null);
+  const runAbort = React.useRef<AbortController | null>(null);
 
   // PE 模拟执行：Unicorn 在用户态跑一个函数，不依赖 Windows 主机。
   const [emuFn, setEmuFn] = React.useState("");
@@ -346,19 +350,27 @@ export function ObservePanel({
   }
 
   async function runContained() {
+    const ctrl = new AbortController();
+    runAbort.current = ctrl;
     setRunBusy(true);
     setRunReply(null);
     try {
-      const r = await api.reverseRun(artifactId, {
-        arguments: args.trim() ? args.trim().split(/\s+/) : [],
-        duration_ms: Math.max(1, duration) * 1000,
-        policy: runPolicy,
-      });
+      const r = await api.reverseRun(
+        artifactId,
+        {
+          arguments: args.trim() ? args.trim().split(/\s+/) : [],
+          duration_ms: Math.max(1, duration) * 1000,
+          policy: runPolicy,
+        },
+        { signal: ctrl.signal },
+      );
       setRunReply(r);
       if (r.message) toast.error(r.message);
     } catch (e) {
-      toast.error("受控运行失败：" + (e as Error).message);
+      if ((e as Error).name === "AbortError") toast.message("已停止受控运行");
+      else toast.error("受控运行失败：" + (e as Error).message);
     } finally {
+      runAbort.current = null;
       setRunBusy(false);
     }
   }
@@ -386,25 +398,36 @@ export function ObservePanel({
   }
 
   async function run() {
+    const ctrl = new AbortController();
+    observeAbort.current = ctrl;
     setBusy(true);
     setReply(null);
     try {
-      const r = await api.reverseObserve(artifactId, {
-        breakpoints: bps,
-        arguments: args.trim() ? args.trim().split(/\s+/) : [],
-        duration_ms: duration * 1000,
-        max_events: events,
-        argument_registers: argRegs,
-        backtrace_frames: frames,
-        ...(conversationId ? { conversation_id: conversationId } : {}),
-      });
+      const r = await api.reverseObserve(
+        artifactId,
+        {
+          breakpoints: bps,
+          arguments: args.trim() ? args.trim().split(/\s+/) : [],
+          duration_ms: duration * 1000,
+          max_events: events,
+          argument_registers: argRegs,
+          backtrace_frames: frames,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+        },
+        { signal: ctrl.signal },
+      );
       setReply(r);
       if (r.status !== "ok") toast.error("观察未成功：" + (r.message || r.status));
       // 记回会话了就让上面的面板重新取数，这次的命中立刻出现在「运行」列表里。
       if (conversationId) onRecorded?.();
     } catch (e) {
-      toast.error("观察失败：" + (e as Error).message);
+      if ((e as Error).name === "AbortError") {
+        toast.message("已停止观察");
+      } else {
+        toast.error("观察失败：" + (e as Error).message);
+      }
     } finally {
+      observeAbort.current = null;
       setBusy(false);
     }
   }
@@ -607,6 +630,12 @@ export function ObservePanel({
             </AlertDialogContent>
           </AlertDialog>
 
+          {busy && (
+            <Button variant="destructive" onClick={() => observeAbort.current?.abort()}>
+              <Square /> 停止观察
+            </Button>
+          )}
+
           {!observeSupported && (
             <p className="text-muted-foreground text-xs">
               运行观察支持 macOS Mach-O 与 Linux ELF；PE 请用下面的模拟执行。
@@ -644,6 +673,11 @@ export function ObservePanel({
               <PlayIcon className={runBusy ? "animate-pulse" : ""} />
               {runBusy ? "运行中…" : "受控运行"}
             </Button>
+            {runBusy && (
+              <Button variant="destructive" onClick={() => runAbort.current?.abort()}>
+                <Square /> 停止
+              </Button>
+            )}
             <span className="text-muted-foreground text-xs">
               最多 {duration} 秒{args.trim() ? `，参数：${args.trim()}` : "，不带参数"}
             </span>

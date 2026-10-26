@@ -1256,12 +1256,23 @@ export const api = {
     return get<ListingPage<T>>(`/reverse/artifacts/${id}/listing?${p.toString()}`);
   },
   // 运行观察会真的把样本当子进程跑起来（LLDB），比普通接口慢得多，别套短超时。
-  reverseObserve: (id: number, body: ObserveRequest) => post<ObserveReply>(`/reverse/artifacts/${id}/observe`, body),
+  reverseObserve: (id: number, body: ObserveRequest, opts?: { signal?: AbortSignal }) =>
+    http<ObserveReply>(`/reverse/artifacts/${id}/observe`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal: opts?.signal,
+    }),
   // reverseRun 是「受控运行」：不挂调试器，按沙箱策略真实执行一次。
   reverseRun: (
     id: number,
     body: { arguments?: string[]; environment?: Record<string, string>; duration_ms?: number; policy?: string },
-  ) => post<ContainedRunReply>(`/reverse/artifacts/${id}/run`, body),
+    opts?: { signal?: AbortSignal },
+  ) =>
+    http<ContainedRunReply>(`/reverse/artifacts/${id}/run`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal: opts?.signal,
+    }),
   // reverseEmulate 用 Unicorn 在用户态执行一个 PE 函数（可选能力，未安装时返回 unavailable）。
   reverseEmulate: (
     id: number,
