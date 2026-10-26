@@ -227,8 +227,13 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 			if strings.TrimSpace(b.Name) == "" {
 				continue
 			}
+			name := strings.TrimSpace(b.Name)
+			// 去掉前导下划线是 Mach-O 的约定；ELF 的 _start 等符号必须原样保留。
+			if !strings.HasPrefix(strings.ToLower(a.Format), "elf") {
+				name = normalizeMachOFunctionName(name)
+			}
 			bps = append(bps, observeBreakpoint{
-				Kind: "function", Name: normalizeMachOFunctionName(strings.TrimSpace(b.Name)), Module: strings.TrimSpace(b.Module),
+				Kind: "function", Name: name, Module: strings.TrimSpace(b.Module),
 			})
 		case "objc-method":
 			if strings.TrimSpace(b.Selector) == "" {
@@ -261,9 +266,15 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	var got *db.ArtifactProbe
-	if runtime.GOOS == "linux" {
+	// ELF 走 GDB：Linux 本机直接跑，macOS 由 runGDBObservation 路由进执行器。
+	// PE 走外部 CDB wrapper；没有 wrapper 时明确报未配置。Mach-O 才交给 REA 的
+	// LLDB，否则在 macOS 上会把非 Mach-O 误送进 LLDB 得到 capability_unavailable。
+	switch {
+	case runtime.GOOS == "linux" || strings.HasPrefix(strings.ToLower(a.Format), "elf"):
 		got = s.runGDBObservation(ctx, a, &req, req.Breakpoints)
-	} else {
+	case strings.HasPrefix(strings.ToLower(a.Format), "pe"):
+		got = s.runWindowsObservation(ctx, a, &req, req.Breakpoints)
+	default:
 		got, _ = s.runREAOp(ctx, a.ID, "observe-native-calls", "observe-native-calls", a.Path, string(input))
 	}
 	// 结构化落库：静态/运行时地址、寄存器、调用栈都存下来，刷新后可查、可按函数聚合。
