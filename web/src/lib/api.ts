@@ -92,6 +92,7 @@ import type {
   RuntimeReply,
   PromptVar,
   PromptVersion,
+  ReverseCapabilities,
   ReverseRoot,
   SampleFile,
   SessionTokenUsage,
@@ -1227,6 +1228,7 @@ export const api = {
   reverseRoot: () => get<ReverseRoot>("/reverse/root"),
   reverseSetRoot: (root: string) => put<ReverseRoot>("/reverse/root", { root }),
   reverseArtifacts: () => get<{ artifacts: Artifact[] }>("/reverse/artifacts").then((r) => arr(r.artifacts)),
+  reverseCapabilities: () => get<ReverseCapabilities>("/reverse/capabilities"),
   // 产物详情里的 probes 后端可能给 null（探测全失败时），而消费方到处 .find/.map。
   // 在边界统一成数组，别指望每个调用点都记得判空。
   reverseArtifact: (id: number) => get<ArtifactDetail>(`/reverse/artifacts/${id}`).then(normalizeArtifactDetail),

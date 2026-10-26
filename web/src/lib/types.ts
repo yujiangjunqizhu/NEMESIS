@@ -1484,6 +1484,20 @@ export interface ContainedRunReply {
 
 // 已落库的运行观察：一次会话（进程/参数/基址滑动）与它的断点命中。
 // 与 ObserveResult 的区别是这批数据刷新后可查，且带静态地址（static_va）。
+// 本机逆向能力探测（运行观察/模拟执行/沙箱/可选引擎）。
+export interface ReverseCapability {
+  key: string;
+  label: string;
+  available: boolean;
+  detail?: string;
+  hint?: string;
+}
+
+export interface ReverseCapabilities {
+  platform: string;
+  items: ReverseCapability[];
+}
+
 export interface RuntimeSession {
   id: number;
   artifact_id: number;

@@ -39,7 +39,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { useIsLg } from "@/hooks/use-lg";
 import { api } from "@/lib/api";
-import type { Artifact, ArtifactCompare, ArtifactDetail, ArtifactProbe, Conversation } from "@/lib/types";
+import type {
+  Artifact,
+  ArtifactCompare,
+  ArtifactDetail,
+  ArtifactProbe,
+  Conversation,
+  ReverseCapabilities,
+} from "@/lib/types";
 
 import { ChatLane } from "./_components/chat-lane";
 import { DirBrowserDialog, fmtSize } from "./_components/dir-browser";
@@ -349,10 +356,18 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
 export default function ReversePage() {
   const router = useRouter();
   const [artifacts, setArtifacts] = React.useState<Artifact[]>([]);
+  const [caps, setCaps] = React.useState<ReverseCapabilities | null>(null);
   const [detail, setDetail] = React.useState<ArtifactDetail | null>(null);
   const [browserOpen, setBrowserOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [reprobeing, setReprobeing] = React.useState(false);
+  React.useEffect(() => {
+    api
+      .reverseCapabilities()
+      .then(setCaps)
+      .catch(() => {});
+  }, []);
+
   // 当前产物的相关发现数：给顶栏一个「按产物看漏洞」的入口。
   const [findingCount, setFindingCount] = React.useState<number | null>(null);
   const [promoteBusy, setPromoteBusy] = React.useState(false);
@@ -717,6 +732,32 @@ export default function ReversePage() {
                   )}
                 </CardContent>
               </Card>
+
+              {caps && (
+                <Card className="shrink-0">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-sm">本机能力</CardTitle>
+                    <p className="text-muted-foreground text-[10px]">{caps.platform}</p>
+                  </CardHeader>
+                  <CardContent className="grid gap-1.5">
+                    {caps.items.map((item) => (
+                      <div key={item.key} className="flex items-start gap-2" title={item.detail || item.hint}>
+                        {item.available ? (
+                          <CheckCircle2Icon className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                        ) : (
+                          <CircleSlashIcon className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs">{item.label}</p>
+                          <p className="text-muted-foreground truncate text-[10px]">
+                            {item.available ? item.detail || "可用" : item.hint || "不可用"}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
 
               {detail && (
                 // 默认收起：这段（身份/二进制/签名）内容很高，展开时左栏被撑满，中间的

@@ -366,6 +366,9 @@ as complete while required questions remain open.
 - Anti-analysis signs, and what a detected debugger changes about runtime
   evidence:
   [references/anti-analysis.md](references/anti-analysis.md)
+- Optional IDA / IDAPython provider: connection, batch annotation, Appcall and
+  cross-checking with REA's provider-neutral tools:
+  [references/ida-workflows.md](references/ida-workflows.md)
 
 ## Finish the task
 

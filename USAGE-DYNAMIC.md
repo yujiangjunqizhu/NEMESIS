@@ -8,6 +8,13 @@
 | 模拟执行 | 只要一个纯函数的结果（校验/解密/解析），不想跑整程序 | 右栏「模拟执行（Unicorn）」 | `python3` + `unicorn`（PE 还需 `pefile`） |
 | 受控运行 | 想看样本启动后做了什么，但要求断网/只读 | 右栏「受控运行（沙箱）」 | macOS: `sandbox-exec`；Linux: `bubblewrap` + 用户命名空间 |
 
+## 0. 先看「本机能力」
+
+工作台左栏的能力卡会探测：运行观察（LLDB/GDB）、模拟执行（Python + Unicorn，PE 还需
+pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、Ghidra/IDA/JADX 配置。
+红点会附一条可执行的补救提示；IDA 是可选 provider，需要 `REA_IDA_MCP_CONFIG` 指向
+已有的 IDA MCP 注册文件。
+
 ## 1. 运行观察（macOS LLDB / Linux GDB）
 
 路径：`/reverse` → 选中产物 → 右栏「运行」→ 填写断点 →「开始观察」。

@@ -27,6 +27,12 @@
 
 ### 新增
 
+- **本机能力卡**：`GET /api/reverse/capabilities` 汇总运行观察（LLDB/GDB）、模拟执行
+  （Python/Unicorn/pefile/capstone）、受控运行（sandbox-exec/bwrap + 用户命名空间）以及
+  Ghidra/IDA/JADX 的配置状态；工作台左栏直接显示可用/不可用与补救提示，避免点下去才发现缺依赖。
+- **IDA/IDAPython 可选工作流**：新增 `references/ida-workflows.md`，覆盖
+  `REA_IDA_MCP_CONFIG` 接入、批量重命名/结构标注、Appcall 的边界、IDALib 与跨引擎交叉验证；
+  IDA 仍是自带授权的可选 provider，不随包分发。
 - **逆向对话可转为任务**：`POST /api/conversations/{id}/promote` 与工作台顶栏「转为任务」。
   会话保留为分析记录，新建一个挂同一产物的任务，后续获得 planner/worker、探索图与
   reporter 自动报告链；已在运行的任务会立即启动。

@@ -899,6 +899,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/reverse/browse", s.reverseBrowse)
 	mux.HandleFunc("GET /api/reverse/root", s.reverseGetRoot)
 	mux.HandleFunc("PUT /api/reverse/root", s.reverseSetRoot)
+	mux.HandleFunc("GET /api/reverse/capabilities", s.reverseCapabilities)
 	mux.HandleFunc("GET /api/reverse/artifacts", s.reverseListArtifacts)
 	mux.HandleFunc("POST /api/reverse/artifacts", s.reverseRegisterArtifact)
 	mux.HandleFunc("GET /api/reverse/artifacts/{id}", s.reverseGetArtifact)
