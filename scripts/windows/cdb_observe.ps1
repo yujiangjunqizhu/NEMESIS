@@ -80,7 +80,7 @@ try {
     $backtrace = @()
     $inStack = $false
     foreach ($line in $linesOut) {
-        if ($line -match '^#\s*Child-SP') { $inStack = $true; continue }
+        if ($line -match '^\s*#\s*Child-SP') { $inStack = $true; continue }
         if (-not $inStack) { continue }
         if ($line -match '^\s*[0-9a-f]+\s+([0-9a-f`]+)\s+(\S+)') {
             $frame = @{
@@ -92,6 +92,12 @@ try {
             $backtrace += $frame
             if ($backtrace.Count -ge 12) { break }
         }
+    }
+
+    # 某些 CDB/符号配置下 kb 的表头或帧格式会变；只要输出里明确有断点命中，
+    # 就先合成一帧，别让整个观察因为解析差异变成“没有事件”。
+    if ($backtrace.Count -eq 0 -and $text -match 'Breakpoint \d+ hit|Break instruction exception') {
+        $backtrace += @{ load_address = ''; file_address = $null; module = $null; symbol = 'breakpoint' }
     }
 
     $events = @()

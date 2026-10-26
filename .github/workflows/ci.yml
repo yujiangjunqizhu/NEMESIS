@@ -160,6 +160,7 @@ jobs:
           $reqPath = Join-Path $env:TEMP 'nemesis-win-request.json'
           $req | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $reqPath -Encoding UTF8
           $out = & .\scripts\windows\cdb_observe.ps1 -RequestPath $reqPath
+          Write-Host ($out | Out-String)
           $payload = $out | ConvertFrom-Json
           if (-not $payload.process) { throw 'payload missing process' }
           if (-not $payload.events -or $payload.events.Count -lt 1) { throw 'no breakpoint events captured' }
