@@ -1058,6 +1058,63 @@ export default function ReversePage() {
                         </div>
                       </>
                     )}
+
+                    {cmp.functions && (
+                      <div className="flex flex-col gap-2">
+                        <div>
+                          <p className="mb-1 text-sm font-medium">
+                            变化的函数（{cmp.functions.changed.length}）· 未变 {cmp.functions.unchanged_count}
+                          </p>
+                          {cmp.functions.changed.length === 0 ? (
+                            <p className="text-muted-foreground text-sm">没有函数级变化。</p>
+                          ) : (
+                            <div className="flex flex-col divide-y rounded-md border px-3">
+                              {cmp.functions.changed.map((c) => (
+                                <div key={`fc-${c.name}`} className="flex items-center gap-2 py-2 text-sm">
+                                  <code className="min-w-0 truncate font-mono">{c.name}</code>
+                                  <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                                    {c.left.instructions} → {c.right.instructions} 条指令
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {cmp.functions.truncated && (
+                            <p className="text-muted-foreground mt-1 text-xs">列表已截断，只显示前 300 个。</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <p className="mb-1 text-sm font-medium">
+                            新增函数（{cmp.functions.added.length}）· 移除（{cmp.functions.removed.length}）
+                          </p>
+                          <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
+                            {cmp.functions.added.map((f) => (
+                              <div key={`fa-${f.name}`} className="flex items-center gap-2">
+                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">新增</span>
+                                <code className="min-w-0 truncate font-mono">{f.name}</code>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} 条</span>
+                              </div>
+                            ))}
+                            {cmp.functions.removed.map((f) => (
+                              <div key={`fr-${f.name}`} className="flex items-center gap-2">
+                                <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
+                                <code className="min-w-0 truncate font-mono">{f.name}</code>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} 条</span>
+                              </div>
+                            ))}
+                            {cmp.functions.added.length === 0 && cmp.functions.removed.length === 0 && (
+                              <p className="text-muted-foreground text-sm">没有新增或移除的函数。</p>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                    {cmp.functions_error && !cmp.functions && (
+                      <p className="text-muted-foreground text-xs">
+                        函数级对比不可用：{cmp.functions_error}
+                      </p>
+                    )}
                   </div>
                 </CardContent>
               ) : (

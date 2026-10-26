@@ -245,6 +245,8 @@ func (s *Server) reverseCompareArtifacts(w http.ResponseWriter, r *http.Request)
 	defer cancel()
 	ls, lerr := s.sectionTable(ctx, left)
 	rs, rerr := s.sectionTable(ctx, right)
+	lf, lfErr := s.functionTable(left)
+	rf, rfErr := s.functionTable(right)
 
 	resp := map[string]any{
 		"left":        toRef(left),
@@ -255,6 +257,16 @@ func (s *Server) reverseCompareArtifacts(w http.ResponseWriter, r *http.Request)
 		"right_error": rerr,
 		// 格式或架构不同就不是"同一软件的两个版本"，逐项 diff 会误导——显式标出来。
 		"format_mismatch": left.Format != right.Format || left.Architecture != right.Architecture,
+	}
+	if lfErr == "" && rfErr == "" {
+		added, removed, changed, unchanged := diffFunctions(lf, rf)
+		truncated := len(added) >= funcDiffLimit || len(removed) >= funcDiffLimit || len(changed) >= funcDiffLimit
+		resp["functions"] = funcDiffPayload{
+			Added: added, Removed: removed, Changed: changed,
+			UnchangedCount: unchanged, Truncated: truncated,
+		}
+	} else {
+		resp["functions_error"] = firstNonEmpty(lfErr, rfErr, "函数级对比不可用")
 	}
 	if lerr != "" || rerr != "" {
 		writeJSON(w, 200, resp)

@@ -1627,6 +1627,27 @@ export interface ArtifactCompare {
     changed: SectionChange[];
     unchanged_count: number;
   };
+  // 函数级 diff：按符号名对比反汇编指纹，用于补丁/1-day 定位。
+  functions?: {
+    added: FunctionRef[];
+    removed: FunctionRef[];
+    changed: FunctionChange[];
+    unchanged_count: number;
+    truncated: boolean;
+  };
+  functions_error?: string;
+}
+
+export interface FunctionRef {
+  name: string;
+  address: string;
+  instructions: number;
+}
+
+export interface FunctionChange {
+  name: string;
+  left: FunctionRef;
+  right: FunctionRef;
 }
 
 // ---- Skills ----
