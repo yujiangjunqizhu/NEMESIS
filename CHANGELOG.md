@@ -27,6 +27,9 @@
 
 ### 新增
 
+- **使用说明**：新增 [USAGE-DYNAMIC.md](USAGE-DYNAMIC.md)，覆盖运行观察（LLDB/GDB）、
+  PE/ELF 模拟执行、受控运行沙箱与「按产物看漏洞」的 UI 步骤、API 示例、前置依赖和排错；
+  README/DEPLOY 同步修正了「产物不能筛选」「沙箱仅 macOS」等过期描述。
 - **非 macOS 沙箱**：受控运行在 Linux 上改用 `bubblewrap`（`bwrap`）：`read-only` 以只读根目录 +
   单独可写工作目录落地，`network-off` 以可写根目录 + 独立网络命名空间落地；缺少 `bwrap` 时
   返回可执行的补救说明，不会静默降级成直接运行。macOS 仍走 `sandbox-exec`。
