@@ -25,10 +25,10 @@
   外部 CDB wrapper（`NEMESIS_WIN_OBSERVE_CMD`，协议与 PowerShell 骨架见 `scripts/windows/`），
   未配置时返回 `windows_debugger_unconfigured`。没有 Windows 机器时可用 CI 的
   `windows-latest` 作业做 CDB 真机自检。
-- **新增已知 CVE 基准集**：`benchmarks/` 收录 13 个真实上游版本（bash/sudo/pkexec/libwebp/
-  OpenSSL/nginx 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 9 个已实测构建、
-  9/9 静态通过，动态 5 个通过（bash、dwebp、nginx、openssl 1.0.1f 命中 + sudo 1.9.5p1
-  **SIGABRT 真崩溃**）。二进制不入库。
+- **新增已知 CVE 基准集**：`benchmarks/` 收录 14 个真实上游版本（bash/sudo/pkexec/libwebp/
+  OpenSSL/nginx/OpenSSH 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前
+  12 个已实测构建、12/12 静态通过，动态 8 个通过（bash、dwebp、nginx、openssl 1.0.1f、
+  OpenSSH ×3 命中 + sudo 1.9.5p1 **SIGABRT 真崩溃**）。二进制不入库。
 
 - **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
   工具面未变（MCP 207 个、CLI 153 个命令），因此拦截规则的 `mcp__rea_*` 前缀通配无需调整。

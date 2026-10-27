@@ -69,8 +69,9 @@ Run on 2026-10-26 with the recipes in `manifest.json`:
 | openssl-1.1.1k-sm2 | verified | pass | skip (needs SM2 key + crafted ciphertext) |
 | openssl-1.1.1m-bn-mod-sqrt | verified | pass | skip (needs malformed certificate) |
 | nginx-1.20.0-cve-2021-23017 | verified | pass | pass (`main`, `nginx -v` on stderr) |
-| openssh-7.7p1-user-enum | recipe | — | — |
-| openssh-7.1p2-roaming | recipe | — | — |
+| openssh-7.7p1-user-enum | verified | pass | pass (`main`, sshd -V) |
+| openssh-7.1p2-roaming | verified | pass | pass (`main`, ssh -V) |
+| openssh-9.7p1-regresshion | verified | pass | pass (`main`, sshd -V) |
 | glibc-2.17-ghost | recipe | — | — |
 | glibc-2.26-realpath | recipe | — | — |
 
@@ -79,9 +80,12 @@ are kept for reproducibility but may need an older toolchain (the executor is
 OpenSSL 3 / aarch64); the build column will report `build-failed` with the tail
 of the compiler output instead of pretending the case ran.
 
-Latest local result: **9/13 built, 9/9 static, 5 dynamic** — bash (Shellshock
+Latest local result: **12/14 built, 12/12 static, 8 dynamic** — bash (Shellshock
 stdout + breakpoint), sudo 1.9.5p1 (SIGABRT crash), dwebp (startup + `main`),
-nginx (version on stderr + `main`), openssl 1.0.1f (version + `main`).
+nginx (version on stderr + `main`), openssl 1.0.1f (version + `main`), and the
+three OpenSSH cases (`sshd -V` / `ssh -V`). Only the two glibc recipes remain
+unbuilt because glibc 2.17/2.26 do not build with the executor's current
+aarch64 toolchain.
 
 ## Adding a case
 

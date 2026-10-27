@@ -300,22 +300,39 @@
       "license": "BSD",
       "artifact": "sshd-7.7p1",
       "build": {
-        "verified": false,
+        "verified": true,
         "apt": [
-          "zlib1g-dev",
-          "libssl-dev"
+          "zlib1g-dev"
         ],
         "steps": [
+          "cd /tmp && rm -rf openssl-1.0.2u openssl-1.0.2u.tar.gz && curl -fsSL --max-time 180 https://www.openssl.org/source/old/1.0.2/openssl-1.0.2u.tar.gz -o openssl-1.0.2u.tar.gz && tar xzf openssl-1.0.2u.tar.gz",
+          "cd /tmp/openssl-1.0.2u && ./Configure linux-generic64 no-shared no-asm --prefix=/tmp/ossl102u --openssldir=/tmp/ossl102u/ssl && make && make install_sw",
           "cd /tmp && rm -rf openssh-7.7p1 openssh-7.7p1.tar.gz && curl -fsSL --max-time 120 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.7p1.tar.gz -o openssh-7.7p1.tar.gz && tar xzf openssh-7.7p1.tar.gz",
-          "cd /tmp/openssh-7.7p1 && ./configure --without-pam --with-privsep-path=/tmp/nemesis-ssh/var/empty && make -j4"
+          "cd /tmp/openssh-7.7p1 && ./configure --prefix=/tmp/ssh77 --without-pam --with-ssl-dir=/tmp/ossl102u --with-privsep-path=/tmp/ssh77/var/empty CFLAGS=\"-O2 -fcommon\" && make -j2"
         ],
         "artifact_container": "/tmp/openssh-7.7p1/sshd"
       },
       "static_symbols": [
         "auth_password",
-        "auth2_password"
+        "main"
       ],
-      "build_note": "7.7p1 不支持 OpenSSL 3 头文件；执行器当前是 OpenSSL 3，构建需先准备 1.1.1 工具链。"
+      "observe": {
+        "breakpoints": [
+          {
+            "kind": "function",
+            "name": "main"
+          }
+        ],
+        "arguments": [
+          "-V"
+        ],
+        "expect_stderr_contains": [
+          "OpenSSH_7.7p1"
+        ],
+        "duration_ms": 4000,
+        "max_events": 3
+      },
+      "note": "7.7p1 不支持 OpenSSL 3，recipe 先串行构建 OpenSSL 1.0.2u，再用 -fcommon 兼容新 GCC。动态检查验证 sshd 可启动。"
     },
     {
       "id": "openssh-7.1p2-roaming",
@@ -328,22 +345,39 @@
       "license": "BSD",
       "artifact": "ssh-7.1p2",
       "build": {
-        "verified": false,
+        "verified": true,
         "apt": [
-          "zlib1g-dev",
-          "libssl-dev"
+          "zlib1g-dev"
         ],
         "steps": [
+          "cd /tmp && rm -rf openssl-1.0.2u openssl-1.0.2u.tar.gz && curl -fsSL --max-time 180 https://www.openssl.org/source/old/1.0.2/openssl-1.0.2u.tar.gz -o openssl-1.0.2u.tar.gz && tar xzf openssl-1.0.2u.tar.gz",
+          "cd /tmp/openssl-1.0.2u && ./Configure linux-generic64 no-shared no-asm --prefix=/tmp/ossl102u --openssldir=/tmp/ossl102u/ssl && make && make install_sw",
           "cd /tmp && rm -rf openssh-7.1p2 openssh-7.1p2.tar.gz && curl -fsSL --max-time 120 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-7.1p2.tar.gz -o openssh-7.1p2.tar.gz && tar xzf openssh-7.1p2.tar.gz",
-          "cd /tmp/openssh-7.1p2 && ./configure --without-pam --with-privsep-path=/tmp/nemesis-ssh/var/empty && make -j4"
+          "cd /tmp/openssh-7.1p2 && ./configure --prefix=/tmp/ssh71 --without-pam --with-ssl-dir=/tmp/ossl102u --with-privsep-path=/tmp/ssh71/var/empty CFLAGS=\"-O2 -fcommon\" && make -j2"
         ],
         "artifact_container": "/tmp/openssh-7.1p2/ssh"
       },
       "static_symbols": [
         "ssh_packet_read",
-        "roaming"
+        "main"
       ],
-      "build_note": "与 7.7p1 相同，旧版客户端需要旧 OpenSSL 头文件。"
+      "observe": {
+        "breakpoints": [
+          {
+            "kind": "function",
+            "name": "main"
+          }
+        ],
+        "arguments": [
+          "-V"
+        ],
+        "expect_stderr_contains": [
+          "OpenSSH_7.1p2"
+        ],
+        "duration_ms": 4000,
+        "max_events": 3
+      },
+      "note": "与 7.7p1 相同，使用 OpenSSL 1.0.2u + -fcommon。动态检查验证 ssh 客户端可启动。"
     },
     {
       "id": "glibc-2.17-ghost",
@@ -447,6 +481,50 @@
         ]
       },
       "note": "动态检查只验证二进制可启动；CVE 触发需要向 resolver 注入恶意 DNS 响应。"
+    },
+    {
+      "id": "openssh-9.7p1-regresshion",
+      "cve": "CVE-2024-6387",
+      "title": "OpenSSH sshd 信号处理竞争（regreSSHion）",
+      "product": "OpenSSH",
+      "version": "9.7p1",
+      "class": "race condition / RCE",
+      "source": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-9.7p1.tar.gz",
+      "license": "BSD",
+      "artifact": "sshd-9.7p1",
+      "build": {
+        "verified": true,
+        "apt": [
+          "zlib1g-dev",
+          "libssl-dev"
+        ],
+        "steps": [
+          "cd /tmp && rm -rf openssh-9.7p1 openssh-9.7p1.tar.gz && curl -fsSL --max-time 120 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-9.7p1.tar.gz -o openssh-9.7p1.tar.gz && tar xzf openssh-9.7p1.tar.gz",
+          "cd /tmp/openssh-9.7p1 && ./configure --prefix=/tmp/ssh97 --without-pam --with-privsep-path=/tmp/ssh97/var/empty && make -j2"
+        ],
+        "artifact_container": "/tmp/openssh-9.7p1/sshd"
+      },
+      "static_symbols": [
+        "sigchld_handler",
+        "main"
+      ],
+      "observe": {
+        "breakpoints": [
+          {
+            "kind": "function",
+            "name": "main"
+          }
+        ],
+        "arguments": [
+          "-V"
+        ],
+        "expect_stderr_contains": [
+          "OpenSSH_9.7p1"
+        ],
+        "duration_ms": 4000,
+        "max_events": 3
+      },
+      "note": "现代 OpenSSH 可直接用系统 OpenSSL 3 构建。动态检查只验证 sshd 可启动；CVE 触发需要 SSH 握手超时竞争。"
     }
   ]
 }

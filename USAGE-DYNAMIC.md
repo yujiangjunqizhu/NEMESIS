@@ -165,11 +165,12 @@ python3 -I benchmarks/run.py --json           # 机器可读
 `--root` 必须是平台的 `reverse.root_dir`（开发环境默认 `~/Downloads`）。构建产物落在
 `<root>/nemesis-bench/`，按 SHA-256 登记，重复运行不会产生重复产物。
 
-当前 13 个 case 中已实测构建 9 个（bash 4.3 / sudo 1.9.5p1 / sudo 1.8.30 / pkexec 0.105 /
-dwebp 1.3.1 / openssl 1.0.1f / openssl 1.1.1k / openssl 1.1.1m / nginx 1.20.0），
-静态符号 9/9 通过；动态 5 个通过：bash、dwebp、nginx、openssl 1.0.1f 的执行器内 GDB
-命中，以及 sudo 1.9.5p1 的 **SIGABRT 真崩溃**。其余 case 的 recipe 保留，构建失败会输出
-编译器尾部而不是记为通过。详见 `benchmarks/README.md`。
+当前 14 个 case 中已实测构建 12 个（bash / sudo ×2 / pkexec / dwebp / openssl ×3 /
+nginx / OpenSSH ×3），静态符号 12/12 通过；动态 8 个通过：bash、dwebp、nginx、
+openssl 1.0.1f、OpenSSH ×3 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的
+**SIGABRT 真崩溃**。剩下两个 glibc case 的 recipe 保留：2.17/2.26 在当前
+aarch64 工具链上构建失败，运行时会输出编译器尾部而不是记为通过。
+详见 `benchmarks/README.md`。
 
 ## 6. 外部执行器：Windows 与 Android
 

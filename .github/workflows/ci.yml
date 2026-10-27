@@ -165,3 +165,14 @@ jobs:
           if (-not $payload.process) { throw 'payload missing process' }
           if (-not $payload.events -or $payload.events.Count -lt 1) { throw 'no breakpoint events captured' }
           Write-Host "outcome=$($payload.process.outcome) events=$($payload.events.Count) top=$($payload.events[0].symbol)"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: server-side CDB adapter
+        shell: pwsh
+        env:
+          NEMESIS_CDB: ${{ steps.cdb.outputs.path }}
+        run: go test ./server -run TestWindowsObserveCDB -count=1 -v
