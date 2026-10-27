@@ -19,6 +19,14 @@ can select Java. REA setup does not install or configure that JAR, and doctor
 provider scopes cover Hopper/Ghidra rather than JADX. Use existing tools and
 report missing prerequisites for the Android task specifically.
 
+REA's audited release is
+`jadx-headless-mcp-0.7.1-all.jar` from `1013503897/jadx-headless-mcp`
+(SHA-256 `6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75`).
+Verify the digest before pointing `REA_JADX_MCP_JAR` at it; a JAR without the
+metadata bridge classes is rejected at admission, not at the first tool call.
+`inspect_android_package` returning a class/resource count proves the engine
+loaded; the APK itself is still never executed.
+
 Linux and macOS use the POSIX owned-process boundary. Windows x64 requires the
 matching bundled native controls and uses an owned Job Object with bidirectional
 stdio. A full JDK, including `jdk.compiler`, is required on every host; Windows

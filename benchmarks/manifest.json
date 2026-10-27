@@ -204,20 +204,37 @@
       "license": "OpenSSL/SSLeay",
       "artifact": "openssl-1.0.1f",
       "build": {
-        "verified": false,
+        "verified": true,
         "apt": [
           "perl"
         ],
         "steps": [
           "cd /tmp && rm -rf openssl-1.0.1f openssl-1.0.1f.tar.gz && curl -fsSL --max-time 120 https://www.openssl.org/source/old/1.0.1/openssl-1.0.1f.tar.gz -o openssl-1.0.1f.tar.gz && tar xzf openssl-1.0.1f.tar.gz",
-          "cd /tmp/openssl-1.0.1f && ./Configure linux-generic64 no-shared no-asm && make -j4"
+          "cd /tmp/openssl-1.0.1f && ./Configure linux-generic64 no-shared no-asm && make"
         ],
         "artifact_container": "/tmp/openssl-1.0.1f/apps/openssl"
       },
       "static_symbols": [
         "tls1_process_heartbeat"
       ],
-      "note": "1.0.1 的 Configure 早于 aarch64 支持；linux-generic64 是否可构建取决于当前工具链。动态验证需要 TLS 心跳客户端。"
+      "note": "静态符号验证 tls1_process_heartbeat；动态检查只验证二进制可启动。Heartbleed 触发需要构造 TLS 心跳客户端。",
+      "build_note": "旧构建系统不支持并行 make；必须串行构建，否则链接会缺符号。",
+      "observe": {
+        "breakpoints": [
+          {
+            "kind": "function",
+            "name": "main"
+          }
+        ],
+        "arguments": [
+          "version"
+        ],
+        "expect_stdout_contains": [
+          "OpenSSL 1.0.1f"
+        ],
+        "duration_ms": 4000,
+        "max_events": 3
+      }
     },
     {
       "id": "openssl-1.1.1k-sm2",

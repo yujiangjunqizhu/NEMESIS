@@ -65,7 +65,7 @@ Run on 2026-10-26 with the recipes in `manifest.json`:
 | sudo-1.8.30-pwfeedback | verified | pass | skip (needs interactive tty) |
 | polkit-0.105-pwnkit | verified | pass | skip (needs in-tree libpolkit + `argc=0`) |
 | libwebp-1.3.1-cve-2023-4863 | verified | pass | pass (`main`, usage output) |
-| openssl-1.0.1f-heartbleed | recipe | — | — |
+| openssl-1.0.1f-heartbleed | verified | pass | pass (`main`, version on stdout) |
 | openssl-1.1.1k-sm2 | verified | pass | skip (needs SM2 key + crafted ciphertext) |
 | openssl-1.1.1m-bn-mod-sqrt | verified | pass | skip (needs malformed certificate) |
 | nginx-1.20.0-cve-2021-23017 | verified | pass | pass (`main`, `nginx -v` on stderr) |
@@ -79,9 +79,9 @@ are kept for reproducibility but may need an older toolchain (the executor is
 OpenSSL 3 / aarch64); the build column will report `build-failed` with the tail
 of the compiler output instead of pretending the case ran.
 
-Latest local result: **8/13 built, 8/8 static, 4 dynamic** — bash (Shellshock
+Latest local result: **9/13 built, 9/9 static, 5 dynamic** — bash (Shellshock
 stdout + breakpoint), sudo 1.9.5p1 (SIGABRT crash), dwebp (startup + `main`),
-nginx (version on stderr + `main`).
+nginx (version on stderr + `main`), openssl 1.0.1f (version + `main`).
 
 ## Adding a case
 

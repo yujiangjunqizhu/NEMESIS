@@ -26,9 +26,9 @@
   未配置时返回 `windows_debugger_unconfigured`。没有 Windows 机器时可用 CI 的
   `windows-latest` 作业做 CDB 真机自检。
 - **新增已知 CVE 基准集**：`benchmarks/` 收录 13 个真实上游版本（bash/sudo/pkexec/libwebp/
-  OpenSSL/nginx 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 8 个已实测构建、
-  8/8 静态通过，动态 4 个通过（bash、dwebp、nginx 命中 + sudo 1.9.5p1 **SIGABRT 真崩溃**）。
-  二进制不入库。
+  OpenSSL/nginx 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 9 个已实测构建、
+  9/9 静态通过，动态 5 个通过（bash、dwebp、nginx、openssl 1.0.1f 命中 + sudo 1.9.5p1
+  **SIGABRT 真崩溃**）。二进制不入库。
 
 - **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
   工具面未变（MCP 207 个、CLI 153 个命令），因此拦截规则的 `mcp__rea_*` 前缀通配无需调整。
@@ -52,8 +52,11 @@
 - **Android 运行时可用**：新增 `scripts/setup_android_emulator.sh`，在 macOS arm64 上
   安装 SDK/emulator/arm64 系统镜像、创建 AVD、启动无窗口模拟器并推送匹配版本的
   `frida-server`；能力卡改为搜索 Android SDK 常见路径与 `~/Library/Python/*/bin`，
-  并用 `frida-ps -U` 做真实握手后才显示可用。`references/mobile-native.md` 补充设备路径、
-  版本匹配、授权边界与清理步骤；JADX 静态结论不再被当作运行时证据。
+  并用 `frida-ps -U` 做真实握手后才显示可用。JADX 静态侧接入
+  `jadx-headless-mcp 0.7.1`（校验 audited SHA-256 后写入 `REA_JADX_MCP_JAR`），
+  `inspect_android_package` 实测加载 9556 个类 / 3463 个资源。
+  `references/mobile-native.md` 补充设备路径、版本匹配、授权边界与清理步骤；
+  JADX 静态结论不再被当作运行时证据。
 - **本机能力卡**：`GET /api/reverse/capabilities` 汇总运行观察（LLDB/GDB）、模拟执行
   （Python/Unicorn/pefile/capstone）、受控运行（sandbox-exec/bwrap + 用户命名空间）以及
   Ghidra/IDA/JADX 的配置状态；工作台左栏直接显示可用/不可用与补救提示，避免点下去才发现缺依赖。

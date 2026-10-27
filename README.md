@@ -198,8 +198,8 @@ harness 骨架（模板，编译前需核对真实签名）。两种模式都只
 **有已知 CVE 基准集**：`benchmarks/` 用真实上游发布版本（bash 4.3、sudo 1.9.5p1/1.8.30、
 pkexec 0.105、libwebp 1.3.1、OpenSSL 1.1.1k/1.1.1m、nginx 1.20.0 等 13 个 case）评估
 “构建 → 静态符号 → 执行器内动态命中”这条链路。二进制不入库，按 manifest 现编；当前
-8/13 已实测构建、8/8 静态通过，4 个动态通过（bash、dwebp、nginx 命中 + sudo 真崩溃）。
-用法见 `benchmarks/README.md`。
+9/13 已实测构建、9/9 静态通过，5 个动态通过（bash、dwebp、nginx、OpenSSL 1.0.1f 命中 +
+sudo 真崩溃）。用法见 `benchmarks/README.md`。
 
 **Windows 与 Android 走外部执行器**：PE 的「运行观察」需要操作者提供
 `NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
