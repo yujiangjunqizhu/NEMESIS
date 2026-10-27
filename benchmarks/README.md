@@ -68,6 +68,7 @@ Run on 2026-10-26 with the recipes in `manifest.json`:
 | openssl-1.0.1f-heartbleed | recipe | — | — |
 | openssl-1.1.1k-sm2 | verified | pass | skip (needs SM2 key + crafted ciphertext) |
 | openssl-1.1.1m-bn-mod-sqrt | verified | pass | skip (needs malformed certificate) |
+| nginx-1.20.0-cve-2021-23017 | verified | pass | pass (`main`, `nginx -v` on stderr) |
 | openssh-7.7p1-user-enum | recipe | — | — |
 | openssh-7.1p2-roaming | recipe | — | — |
 | glibc-2.17-ghost | recipe | — | — |
@@ -78,8 +79,9 @@ are kept for reproducibility but may need an older toolchain (the executor is
 OpenSSL 3 / aarch64); the build column will report `build-failed` with the tail
 of the compiler output instead of pretending the case ran.
 
-Latest local result: **7/12 built, 7/7 static, 3 dynamic** — bash (Shellshock
-stdout + breakpoint), sudo 1.9.5p1 (SIGABRT crash), dwebp (startup + `main`).
+Latest local result: **8/13 built, 8/8 static, 4 dynamic** — bash (Shellshock
+stdout + breakpoint), sudo 1.9.5p1 (SIGABRT crash), dwebp (startup + `main`),
+nginx (version on stderr + `main`).
 
 ## Adding a case
 

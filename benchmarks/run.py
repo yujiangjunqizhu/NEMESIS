@@ -138,12 +138,16 @@ def check_dynamic(api, token, artifact_id, spec, timeout):
     payload = reply.get("payload") or {}
     process = payload.get("process") or {}
     stdout = process.get("stdout") or ""
+    stderr = process.get("stderr") or ""
     events = payload.get("events") or []
     symbols = [e.get("symbol") for e in events if e.get("symbol")]
 
     missing = [m for m in spec.get("expect_stdout_contains") or [] if m not in stdout]
     if missing:
         return False, "stdout 缺少标记：" + ", ".join(missing) + "（实际：" + repr(stdout[:200]) + "）"
+    missing_err = [m for m in spec.get("expect_stderr_contains") or [] if m not in stderr]
+    if missing_err:
+        return False, "stderr 缺少标记：" + ", ".join(missing_err) + "（实际：" + repr(stderr[:200]) + "）"
     want_symbol = spec.get("expect_symbol")
     if want_symbol and want_symbol not in symbols:
         return False, f"没有命中 {want_symbol}（命中：{symbols[:8]}）"

@@ -165,10 +165,10 @@ python3 -I benchmarks/run.py --json           # 机器可读
 `--root` 必须是平台的 `reverse.root_dir`（开发环境默认 `~/Downloads`）。构建产物落在
 `<root>/nemesis-bench/`，按 SHA-256 登记，重复运行不会产生重复产物。
 
-当前 12 个 case 中已实测构建 7 个（bash 4.3 / sudo 1.9.5p1 / sudo 1.8.30 / pkexec 0.105 /
-dwebp 1.3.1 / openssl 1.1.1k / openssl 1.1.1m），静态符号 7/7 通过；动态 3 个通过：bash 与
-dwebp 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的 **SIGABRT 真崩溃**。其余 case 的 recipe
-保留，构建失败会输出编译器尾部而不是记为通过。
+当前 13 个 case 中已实测构建 8 个（bash 4.3 / sudo 1.9.5p1 / sudo 1.8.30 / pkexec 0.105 /
+dwebp 1.3.1 / openssl 1.1.1k / openssl 1.1.1m / nginx 1.20.0），静态符号 8/8 通过；
+动态 4 个通过：bash、dwebp、nginx 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的
+**SIGABRT 真崩溃**。其余 case 的 recipe 保留，构建失败会输出编译器尾部而不是记为通过。
 详见 `benchmarks/README.md`。
 
 ## 6. 外部执行器：Windows 与 Android
@@ -178,8 +178,17 @@ dwebp 的执行器内 GDB 命中，以及 sudo 1.9.5p1 的 **SIGABRT 真崩溃**
 
 **Android（ADB + Frida）**：REA 已提供 `list_frida_devices` /
 `start_frida_session` / `load_frida_script` 等工具，前提是宿主机有 `adb`、有已授权设备、
-设备上运行匹配版本的 `frida-server`。能力卡显示 `Android 真机/模拟器（ADB + Frida）`
-可用时才走运行时路径；否则静态 JADX 结论必须标注“未经设备验证”。
+设备上运行匹配版本的 `frida-server`。能力卡会探测 Android SDK 的常见安装路径以及
+`~/Library/Python/*/bin/frida`，并用 `frida-ps -U` 做一次只读握手——只有握手成功才算
+可用。没有设备时可以先起模拟器：
+
+```bash
+./scripts/setup_android_emulator.sh
+```
+
+脚本会安装 `platform-tools`/`emulator`/arm64 系统镜像、创建 AVD、启动无窗口模拟器，
+并推送与主机同版本的 `frida-server`。它面向 macOS arm64；真机走 USB 授权即可。
+设备就绪前，静态 JADX / `.so` 模拟仍可用，但结论必须标注“未经设备验证”。
 
 **Windows（外部 CDB/wrapper）**：平台提供外部观察协议，操作者用
 `NEMESIS_WIN_OBSERVE_CMD` 指向一个本机可执行 wrapper。平台把请求 JSON 写入临时文件并

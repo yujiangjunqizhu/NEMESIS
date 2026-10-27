@@ -25,9 +25,9 @@
   外部 CDB wrapper（`NEMESIS_WIN_OBSERVE_CMD`，协议与 PowerShell 骨架见 `scripts/windows/`），
   未配置时返回 `windows_debugger_unconfigured`。没有 Windows 机器时可用 CI 的
   `windows-latest` 作业做 CDB 真机自检。
-- **新增已知 CVE 基准集**：`benchmarks/` 收录 12 个真实上游版本（bash/sudo/pkexec/libwebp/
-  OpenSSL 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 7 个已实测构建、
-  7/7 静态通过，动态 3 个通过（bash 命中、dwebp 启动、sudo 1.9.5p1 **SIGABRT 真崩溃**）。
+- **新增已知 CVE 基准集**：`benchmarks/` 收录 13 个真实上游版本（bash/sudo/pkexec/libwebp/
+  OpenSSL/nginx 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前 8 个已实测构建、
+  8/8 静态通过，动态 4 个通过（bash、dwebp、nginx 命中 + sudo 1.9.5p1 **SIGABRT 真崩溃**）。
   二进制不入库。
 
 - **内置 REA 升级到 6.7.0**（自 6.4.0）：源码按上游源码树整体替换并重建 `dist/`。
@@ -49,7 +49,10 @@
 
 - **能力卡扩展**：新增有界 fuzzing（执行器 + AFL++/clang）、Android 设备（adb + frida）、
   Windows 外部 CDB 三项探测；不可用时给出具体安装/配置提示。
-- **Android 运行时说明**：`references/mobile-native.md` 增加 ADB + Frida 设备路径、
+- **Android 运行时可用**：新增 `scripts/setup_android_emulator.sh`，在 macOS arm64 上
+  安装 SDK/emulator/arm64 系统镜像、创建 AVD、启动无窗口模拟器并推送匹配版本的
+  `frida-server`；能力卡改为搜索 Android SDK 常见路径与 `~/Library/Python/*/bin`，
+  并用 `frida-ps -U` 做真实握手后才显示可用。`references/mobile-native.md` 补充设备路径、
   版本匹配、授权边界与清理步骤；JADX 静态结论不再被当作运行时证据。
 - **本机能力卡**：`GET /api/reverse/capabilities` 汇总运行观察（LLDB/GDB）、模拟执行
   （Python/Unicorn/pefile/capstone）、受控运行（sandbox-exec/bwrap + 用户命名空间）以及

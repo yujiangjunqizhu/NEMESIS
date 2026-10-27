@@ -389,6 +389,47 @@
         "getcwd"
       ],
       "build_note": "完整 glibc 构建在 aarch64 + 新工具链上通常失败；建议用对应发行版的旧包。"
+    },
+    {
+      "id": "nginx-1.20.0-cve-2021-23017",
+      "cve": "CVE-2021-23017",
+      "title": "nginx DNS resolver 1 字节堆溢出",
+      "product": "nginx",
+      "version": "1.20.0",
+      "class": "heap buffer overflow",
+      "source": "https://nginx.org/download/nginx-1.20.0.tar.gz",
+      "license": "BSD-2-Clause",
+      "artifact": "nginx-1.20.0",
+      "build": {
+        "verified": true,
+        "apt": [],
+        "steps": [
+          "cd /tmp && rm -rf nginx-1.20.0 nginx-1.20.0.tar.gz && curl -fsSL --max-time 120 https://nginx.org/download/nginx-1.20.0.tar.gz -o nginx-1.20.0.tar.gz && tar xzf nginx-1.20.0.tar.gz",
+          "cd /tmp/nginx-1.20.0 && ./configure --prefix=/tmp/nginx120 --without-http_rewrite_module --without-http_gzip_module && make -j4"
+        ],
+        "artifact_container": "/tmp/nginx-1.20.0/objs/nginx"
+      },
+      "static_symbols": [
+        "ngx_resolver_process_response"
+      ],
+      "observe": {
+        "breakpoints": [
+          {
+            "kind": "function",
+            "name": "main"
+          }
+        ],
+        "arguments": [
+          "-v"
+        ],
+        "expect_symbol": "main",
+        "duration_ms": 4000,
+        "max_events": 3,
+        "expect_stderr_contains": [
+          "nginx version"
+        ]
+      },
+      "note": "动态检查只验证二进制可启动；CVE 触发需要向 resolver 注入恶意 DNS 响应。"
     }
   ]
 }

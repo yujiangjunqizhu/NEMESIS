@@ -194,38 +194,136 @@ func (s *Server) fuzzCapability() reverseCapability {
 // Frida 工具由 REA 暴露（frida_*）；这里不重复实现一套设备协议。
 func androidCapability() reverseCapability {
 	item := reverseCapability{Key: "android", Label: "Android 真机/模拟器（ADB + Frida）"}
-	adb, err := exec.LookPath("adb")
-	if err != nil {
-		item.Hint = "安装 android-platform-tools，并连接设备或启动模拟器"
+	adb := androidADBPath()
+	if adb == "" {
+		item.Hint = "安装 android-platform-tools（或 Android SDK command-line tools），并连接设备/启动模拟器"
 		return item
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, adb, "devices", "-l").Output()
 	if err != nil {
 		item.Hint = "adb 存在但无法列出设备：" + firstLine(err.Error(), 120)
 		return item
 	}
+	serial := ""
 	devices := 0
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && fields[1] == "device" {
 			devices++
+			if serial == "" {
+				serial = fields[0]
+			}
 		}
 	}
 	item.Detail = adb
 	if devices == 0 {
-		item.Hint = "ADB 已安装，但没有已授权设备（adb devices 里没有 device 状态）"
+		item.Hint = "ADB 已安装，但没有已授权设备（adb devices 里没有 device 状态）；启动 AVD 或连接真机后会自动变为可用"
 		return item
+	}
+
+	model := ""
+	if serial != "" {
+		mctx, mcancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if m, err := exec.CommandContext(mctx, adb, "-s", serial, "shell", "getprop", "ro.product.model").Output(); err == nil {
+			model = firstLine(strings.TrimSpace(string(m)), 60)
+		}
+		mcancel()
 	}
 	item.Detail = fmt.Sprintf("%s · %d 台已授权设备", adb, devices)
-	if frida, ferr := exec.LookPath("frida"); ferr == nil {
-		item.Available = true
-		item.Detail += " · " + frida
+	if model != "" {
+		item.Detail += " · " + model
+	}
+
+	frida := androidFridaPSPath()
+	if frida == "" {
+		item.Hint = "设备已连接，但缺少 frida-tools：pip install frida-tools，并在设备上运行匹配版本的 frida-server"
 		return item
 	}
-	item.Hint = "设备已连接，但缺少 frida-tools：pip install frida-tools，并在设备上运行匹配版本的 frida-server"
+	// 只看二进制在不在不够：frida-server 没跑或版本不匹配时，真正的握手会失败。
+	// 用 `frida-ps -U` 做一次只读握手，成功才算这条能力可用。注意 `frida`
+	// REPL 本身没有 -ps 参数，必须是 frida-ps 这个独立命令。
+	fctx, fcancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer fcancel()
+	ps, err := exec.CommandContext(fctx, frida, "-U").Output()
+	if err != nil {
+		item.Hint = "设备已连接，但 frida 握手失败：" + firstLine(err.Error(), 120) +
+			"；在设备上启动与主机同版本的 frida-server 后重试"
+		return item
+	}
+	procs := len(splitNonEmptyLines(string(ps)))
+	item.Available = true
+	item.Detail += fmt.Sprintf(" · %s · %d 个进程", frida, procs)
 	return item
+}
+
+// executableFrom accepts absolute paths or names; absolute paths must exist and
+// be executable, names go through PATH.
+func executableFrom(candidates ...string) string {
+	for _, c := range candidates {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		if filepath.IsAbs(c) {
+			if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+				return c
+			}
+			continue
+		}
+		if p, err := exec.LookPath(c); err == nil {
+			return p
+		}
+	}
+	return ""
+}
+
+func androidSDKRoots() []string {
+	home, _ := os.UserHomeDir()
+	return []string{
+		os.Getenv("ANDROID_SDK_ROOT"),
+		os.Getenv("ANDROID_HOME"),
+		filepath.Join(home, "Library", "Android", "sdk"),
+		"/opt/homebrew/share/android-commandlinetools",
+		"/usr/local/share/android-commandlinetools",
+	}
+}
+
+func androidADBPath() string {
+	cands := []string{"adb"}
+	for _, root := range androidSDKRoots() {
+		if root != "" {
+			cands = append(cands, filepath.Join(root, "platform-tools", "adb"))
+		}
+	}
+	return executableFrom(cands...)
+}
+
+func androidFridaPSPath() string {
+	home, _ := os.UserHomeDir()
+	cands := []string{
+		"frida-ps",
+		filepath.Join(home, ".local", "bin", "frida-ps"),
+		"/opt/homebrew/bin/frida-ps",
+		"/usr/local/bin/frida-ps",
+	}
+	// `pip install --user frida-tools` 在 macOS 上装到
+	// ~/Library/Python/<ver>/bin，不在默认 PATH 里。
+	if matches, err := filepath.Glob(filepath.Join(home, "Library", "Python", "*", "bin", "frida-ps")); err == nil {
+		cands = append(cands, matches...)
+	}
+	return executableFrom(cands...)
+}
+
+func splitNonEmptyLines(s string) []string {
+	out := []string{}
+	for _, line := range strings.Split(s, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 // engineCapabilities reports optional REA engines from the same env the MCP

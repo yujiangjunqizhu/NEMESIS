@@ -136,6 +136,11 @@ device/emulator, and a matching `frida-server` on the device. The workbench's
 capability card reports this as **Android 真机/模拟器（ADB + Frida）**; when it
 is unavailable, do not pretend a static conclusion is runtime-verified.
 
+On macOS arm64 without a physical device, `scripts/setup_android_emulator.sh`
+installs the SDK pieces, creates an AVD, boots it headless, and pushes the
+matching `frida-server`. Run it from a terminal that stays open; the emulator is
+a long-lived process.
+
 Operating rules:
 
 - Confirm the device first: `adb devices -l` must show `device`, not
