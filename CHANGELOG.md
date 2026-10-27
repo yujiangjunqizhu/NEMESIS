@@ -54,7 +54,8 @@
   `frida-server`；能力卡改为搜索 Android SDK 常见路径与 `~/Library/Python/*/bin`，
   并用 `frida-ps -U` 做真实握手后才显示可用。JADX 静态侧接入
   `jadx-headless-mcp 0.7.1`（校验 audited SHA-256 后写入 `REA_JADX_MCP_JAR`），
-  `inspect_android_package` 实测加载 9556 个类 / 3463 个资源。
+  `inspect_android_package` 实测加载 9556 个类 / 3463 个资源。注册 `.apk` 产物时
+  探测计划自动选择 `inspect-android-package`，不再把 APK 丢给 objdump。
   `references/mobile-native.md` 补充设备路径、版本匹配、授权边界与清理步骤；
   JADX 静态结论不再被当作运行时证据。
 - **本机能力卡**：`GET /api/reverse/capabilities` 汇总运行观察（LLDB/GDB）、模拟执行

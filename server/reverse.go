@@ -369,6 +369,13 @@ func probePlan(format string) []reaProbe {
 			{op: "inspect-pe-resources", label: "inspect-pe-resources"},
 			{op: "inspect-managed-artifact", label: "inspect-managed-artifact"},
 		}, structureProbes()...)
+	case format == "apk":
+		// APK 是 zip 容器，objdump 那组不适用；用 JADX provider 只读解析
+		// manifest / 类清单，不执行 APK。
+		return []reaProbe{
+			artifactFanout,
+			{op: "inspect-android-package", label: "inspect-android-package"},
+		}
 	default: // elf, wasm, 未知格式
 		return append([]reaProbe{
 			artifactFanout,
@@ -446,6 +453,11 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 	// 所以用一个不依赖任何 provider 的来源兜底：文件自己的魔数。
 	if format == "" {
 		format = detectFormatByMagic(a.Path)
+	}
+	// APK 与普通 zip 的魔数相同，靠扩展名区分；list-architectures 对 APK
+	// 可能只报 zip 或不报，所以这里覆盖成 apk 才能选中 JADX 探测。
+	if strings.HasSuffix(strings.ToLower(a.Path), ".apk") {
+		format = "apk"
 	}
 	if err := s.m.pg.SetArtifactIdentity(a.ID, format, arch); err != nil {
 		return err

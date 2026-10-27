@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,5 +47,25 @@ func TestDetectFormatByMagic(t *testing.T) {
 	}
 	if got := detectFormatByMagic(short); got != "" {
 		t.Errorf("文件太短应返回空，得到 %q", got)
+	}
+}
+
+// APK 与普通 zip 魔数相同；探测计划必须用 JADX 的 android 操作，而不是把
+// APK 丢给 objdump 得到一串不适用。
+func TestProbePlanAPK(t *testing.T) {
+	var hasAndroid, hasObjdump bool
+	for _, p := range probePlan("apk") {
+		if p.op == "inspect-android-package" {
+			hasAndroid = true
+		}
+		if strings.HasPrefix(p.op, "inspect-with-objdump") {
+			hasObjdump = true
+		}
+	}
+	if !hasAndroid {
+		t.Fatal("apk 探测计划必须包含 inspect-android-package")
+	}
+	if hasObjdump {
+		t.Fatal("apk 不应跑 objdump 结构探测")
 	}
 }

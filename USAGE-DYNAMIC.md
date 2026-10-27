@@ -196,6 +196,16 @@ all-in-one JAR。本机已放在 `~/tools/jadx-headless-mcp-0.7.1-all.jar` 并�
 会返回类/资源清单与 manifest 声明（不执行 APK）。该 JAR 是 caller-supplied，
 REA 不负责下载；换机器时把路径配到同一环境变量即可。
 
+平台里注册 `.apk` 产物会自动选中 `inspect-android-package`（不再把 zip 丢给 objdump），
+所以工作台里可以直接对话式分析。一个最小闭环：
+
+1. 静态：`search_android_classes` 找类 → `inspect_android_class` 看方法 →
+   `inspect_android_method --overload-index N` 反编译。
+2. 动态：`instrument_with_frida spawn <包名>` + `load_frida_script` 注入 Java hook；
+   Frida 17 的 Java bridge 不在核心里，脚本需用 `frida-compile` 打包
+   `frida-java-bridge`，否则会报 `Java is not defined`。
+3. 证据：每次调用返回 `evidence_id`，把静态类/方法与运行时命中写进同一份报告。
+
 **Windows（外部 CDB/wrapper）**：平台提供外部观察协议，操作者用
 `NEMESIS_WIN_OBSERVE_CMD` 指向一个本机可执行 wrapper。平台把请求 JSON 写入临时文件并
 调用 wrapper，wrapper 负责把样本送到 Windows 主机、用 CDB/WinDbg 跑一次观察，并按
