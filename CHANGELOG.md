@@ -47,6 +47,12 @@
 
 ### 新增
 
+- **跨任务经验库（MVP）**：新增 `task_learnings` 表与 `db.DistillTaskLearnings`。任务进入
+  done/failed/timeout 后自动从 confirmed/fixed/resolved 漏洞提炼“目标格式 + 漏洞类型 +
+  观察/验证手法 + 证据片段”，按 fingerprint 去重、同类模式强化；pending 猜测不进库。
+  planner/worker 在新任务开始时按格式与关键词召回 top-5，作为假设注入并要求复验；
+  同时提供 `search_learnings` 工具、`GET /api/learnings`、反馈接口与「系统 → 经验库」页面。
+  经验只影响检索上下文，不自动改 prompt/skill。
 - **能力卡扩展**：新增有界 fuzzing（执行器 + AFL++/clang）、Android 设备（adb + frida）、
   Windows 外部 CDB 三项探测；不可用时给出具体安装/配置提示。
 - **Android 运行时可用**：新增 `scripts/setup_android_emulator.sh`，在 macOS arm64 上

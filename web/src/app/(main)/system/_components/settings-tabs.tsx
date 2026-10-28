@@ -18,6 +18,7 @@ const SETTINGS_TABS = [
   { href: "/system/mcp", label: "MCP" },
   { href: "/system/skills", label: "Skill" },
   { href: "/system/tools", label: "工具" },
+  { href: "/system/learnings", label: "经验库" },
   { href: "/system/intercept", label: "拦截规则" },
   { href: "/system/intercept/approvals", label: "审批记录" },
   { href: "/system/logs", label: "日志" },

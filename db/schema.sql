@@ -1525,3 +1525,43 @@ EXCEPTION
 END $$;
 CREATE INDEX IF NOT EXISTS idx_conversations_artifact
     ON conversations(artifact_id) WHERE artifact_id IS NOT NULL;
+
+-- =====================================================================
+-- 经验库：跨任务提炼的可复用挖掘经验
+-- =====================================================================
+--
+-- 与探索图不同，经验库是【跨任务】的：任务结束时从已确认漏洞提炼出
+-- "目标形态 + 漏洞类型 + 观察/验证手法" 的模式，下一次任务规划时按
+-- 格式/关键词召回，作为【假设】注入——必须用当前证据复验，不能直接当 finding。
+--
+-- 置信度由人工反馈调整（确认 / 误报 / 使用），同类模式再次出现时 confirmations
+-- 递增；fingerprint 去重，避免同一模式在每个任务里重复堆积。
+CREATE TABLE IF NOT EXISTS task_learnings (
+    id                BIGSERIAL PRIMARY KEY,
+    fingerprint       TEXT NOT NULL UNIQUE,
+    source_task_id    BIGINT REFERENCES tasks(id) ON DELETE SET NULL,
+    source_finding_id BIGINT REFERENCES findings(id) ON DELETE SET NULL,
+    target_format     TEXT NOT NULL DEFAULT '',
+    vuln_class        TEXT NOT NULL DEFAULT '',
+    title             TEXT NOT NULL,
+    pattern           TEXT NOT NULL,
+    evidence          TEXT NOT NULL DEFAULT '',
+    confidence        DOUBLE PRECISION NOT NULL DEFAULT 0.6
+                      CHECK (confidence >= 0 AND confidence <= 1),
+    confirmations     INTEGER NOT NULL DEFAULT 0,
+    false_positives   INTEGER NOT NULL DEFAULT 0,
+    usage_count       INTEGER NOT NULL DEFAULT 0,
+    seen_count        INTEGER NOT NULL DEFAULT 1,
+    last_used_at      TIMESTAMPTZ,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_learnings_format ON task_learnings(target_format);
+CREATE INDEX IF NOT EXISTS idx_learnings_vulnclass ON task_learnings(vuln_class);
+CREATE INDEX IF NOT EXISTS idx_learnings_confidence ON task_learnings(confidence DESC, confirmations DESC);
+DROP TRIGGER IF EXISTS trg_task_learnings_upd ON task_learnings;
+CREATE TRIGGER trg_task_learnings_upd BEFORE UPDATE ON task_learnings
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- 任务完成时只自动提炼一次；人工可强制重跑（POST /api/tasks/{id}/learnings/distill）。
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS learnings_distilled_at TIMESTAMPTZ;

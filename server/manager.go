@@ -250,6 +250,10 @@ type Manager struct {
 	// capture is on it becomes the MITM's upstream; when capture is off it is
 	// injected into agent bash env / WebFetch directly. See ProxyAddr.
 	globalProxy string
+
+	// 经验提炼：任务进入终态后异步跑一次，避免阻塞状态写入；learningTasks 去重。
+	learningMu    sync.Mutex
+	learningTasks map[int64]bool
 }
 
 // Settings keys the UI toggles at runtime.
@@ -1414,7 +1418,44 @@ func (m *Manager) SetTaskStatusGuarded(id, status string) (won bool, err error) 
 		})
 	}
 	m.mu.Unlock()
+	m.triggerLearningDistill(n, status)
 	return true, nil
+}
+
+// triggerLearningDistill distills a finished task's confirmed findings into the
+// cross-task experience store. Runs once per task per process, async so the
+// status write is never blocked by it. Errors are logged, never surfaced to the
+// task lifecycle: learning is an enhancement, not a completion condition.
+func (m *Manager) triggerLearningDistill(taskID int64, status string) {
+	if m == nil || m.pg == nil || taskID <= 0 || !pgdb.IsTerminal(status) {
+		return
+	}
+	m.learningMu.Lock()
+	if m.learningTasks == nil {
+		m.learningTasks = map[int64]bool{}
+	}
+	if m.learningTasks[taskID] {
+		m.learningMu.Unlock()
+		return
+	}
+	m.learningTasks[taskID] = true
+	m.learningMu.Unlock()
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[learnings] task %d 提炼 panic: %v", taskID, r)
+			}
+		}()
+		created, reinforced, err := m.pg.DistillTaskLearnings(taskID)
+		if err != nil {
+			log.Printf("[learnings] task %d 提炼失败: %v", taskID, err)
+			return
+		}
+		if created+reinforced > 0 {
+			log.Printf("[learnings] task %d 提炼完成：新增 %d、强化 %d", taskID, created, reinforced)
+		}
+	}()
 }
 
 // SetTaskStatus persists a task's lifecycle status (e.g. "done") and reflects it
@@ -1445,6 +1486,7 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 		})
 	}
 	m.mu.Unlock()
+	m.triggerLearningDistill(n, status)
 	return nil
 }
 

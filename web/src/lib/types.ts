@@ -1508,6 +1508,31 @@ export interface HarnessReply {
   warning?: string;
 }
 
+// 跨任务经验：从已完成任务的已确认漏洞提炼，规划时作为假设召回。
+export interface Learning {
+  id: number;
+  source_task_id?: number;
+  source_finding_id?: number;
+  target_format: string;
+  vuln_class: string;
+  title: string;
+  pattern: string;
+  evidence?: string;
+  confidence: number;
+  confirmations: number;
+  false_positives: number;
+  usage_count: number;
+  seen_count: number;
+  last_used_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LearningReply {
+  learnings: Learning[] | null;
+  count: number;
+}
+
 // 受控运行：不挂调试器，按沙箱策略把样本真实跑一次。
 export interface ContainedRunReply {
   policy: "off" | "network-off" | "read-only";

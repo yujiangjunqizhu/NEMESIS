@@ -201,6 +201,13 @@ pkexec 0.105、libwebp 1.3.1、OpenSSL 1.1.1k/1.1.1m、nginx 1.20.0、OpenSSH ×
 manifest 现编；当前 12/14 已实测构建、12/12 静态通过，8 个动态通过（bash、dwebp、
 nginx、OpenSSL 1.0.1f、OpenSSH ×3 命中 + sudo 真崩溃）。用法见 `benchmarks/README.md`。
 
+**跨任务经验库**：任务进入 done/failed/timeout 后，平台会把状态为 confirmed/fixed/resolved
+的漏洞提炼成结构化经验（目标格式、漏洞类型、观察/验证手法、证据片段），按 fingerprint
+去重；同类模式再次出现时强化而不是重复堆积。规划者和执行者在新任务开始时按格式与关键词
+召回 top-5，作为**假设**注入（明确要求用当前证据复验，不能直接当 finding）。人工可在
+`系统 → 经验库` 里确认/误报/标记使用，置信度随之升降；pending 的猜测不会进库。
+这不是自动改 prompt 或技能：经验只作用于上下文检索，技能文档仍由人工维护。
+
 **Windows 与 Android 走外部执行器**：PE 的「运行观察」需要操作者提供
 `NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
 没配置时明确报 `windows_debugger_unconfigured`；Android 运行时走 REA 的 Frida 工具族，

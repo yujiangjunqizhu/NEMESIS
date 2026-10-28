@@ -56,6 +56,8 @@ import type {
   FuzzReply,
   FuzzRequest,
   HarnessReply,
+  Learning,
+  LearningReply,
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
@@ -1535,4 +1537,21 @@ export const api = {
   // 202 即返回，实际下载在后台跑，进度走 /api/update/stream。
   applyUpdate: () => post<{ ok: boolean; target: string }>(`/update/apply`),
   rollbackUpdate: () => post<{ ok: boolean }>(`/update/rollback`),
+
+  // ---- 经验库（跨任务） ----
+  // 经验来自已完成任务的已确认漏洞；这里只做查看/检索/人工反馈，不直接改 finding。
+  learnings: (opts?: { q?: string; format?: string; vulnClass?: string; taskId?: number; limit?: number }) => {
+    const p = new URLSearchParams();
+    if (opts?.q) p.set("q", opts.q);
+    if (opts?.format) p.set("format", opts.format);
+    if (opts?.vulnClass) p.set("vuln_class", opts.vulnClass);
+    if (opts?.taskId) p.set("task_id", String(opts.taskId));
+    if (opts?.limit) p.set("limit", String(opts.limit));
+    const qs = p.toString();
+    return get<LearningReply>(`/learnings${qs ? `?${qs}` : ""}`);
+  },
+  learningFeedback: (id: number, signal: "confirmed" | "false_positive" | "used") =>
+    post<Learning>(`/learnings/${id}/feedback`, { signal }),
+  distillTaskLearnings: (taskId: number) =>
+    post<{ status: string; created: number; reinforced: number }>(`/tasks/${taskId}/learnings/distill`),
 };
