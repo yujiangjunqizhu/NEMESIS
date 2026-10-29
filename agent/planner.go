@@ -382,6 +382,8 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	situational := renderTriggers(ts, triggers) + renderGraphOverview(tsx.graphOverviewData())
 	// 跨任务经验：只作为假设注入，明确要求用当前证据复验。
 	situational += renderLearningsBlock(ts, taskID, goal)
+	// 已自动进化的提示覆盖（来自经验、通过安全闸门；可回滚）。
+	situational += renderEvolutionBlock(ts, "planner")
 	// 任务级 deadline / 终局模式(经 ctx 注入,见 taskclock.go)。终局那一轮把任务超时
 	// planner 收尾词作为【本轮操作指令】拼进本轮 user 输入(随 situational),让它只做最后
 	// 目标判定、不产新意图。

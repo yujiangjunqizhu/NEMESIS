@@ -1552,6 +1552,7 @@ CREATE TABLE IF NOT EXISTS task_learnings (
     false_positives   INTEGER NOT NULL DEFAULT 0,
     usage_count       INTEGER NOT NULL DEFAULT 0,
     seen_count        INTEGER NOT NULL DEFAULT 1,
+    source_task_ids   BIGINT[] NOT NULL DEFAULT '{}',
     last_used_at      TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -1565,3 +1566,62 @@ CREATE TRIGGER trg_task_learnings_upd BEFORE UPDATE ON task_learnings
 
 -- 任务完成时只自动提炼一次；人工可强制重跑（POST /api/tasks/{id}/learnings/distill）。
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS learnings_distilled_at TIMESTAMPTZ;
+
+-- =====================================================================
+-- 自我进化：经验 → 自动提案 → 安全闸门 → 运行时提示覆盖 → 自动/人工回滚
+-- =====================================================================
+--
+-- 不自动改 skills/ 文件，也不改代码；自动进化只写 prompt_overlays，由
+-- planner/worker 在运行时读取。闸门：证据来源数、置信度、内容安全扫描；
+-- 来源经验被标误报时自动停用对应 overlay，人工也可随时回滚。
+ALTER TABLE task_learnings ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'positive';
+ALTER TABLE task_learnings ADD COLUMN IF NOT EXISTS approach TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS evolution_proposals (
+    id                  BIGSERIAL PRIMARY KEY,
+    fingerprint         TEXT NOT NULL UNIQUE,
+    kind                TEXT NOT NULL DEFAULT 'prompt_overlay',
+    title               TEXT NOT NULL,
+    rationale           TEXT NOT NULL,
+    content             TEXT NOT NULL,
+    target_scope        TEXT NOT NULL DEFAULT 'all', -- planner | worker | all
+    status              TEXT NOT NULL DEFAULT 'draft'
+                        CHECK (status IN ('draft','approved','applied','rejected','rolled_back')),
+    source_learning_ids BIGINT[] NOT NULL DEFAULT '{}',
+    baseline_metrics    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    candidate_metrics   JSONB NOT NULL DEFAULT '{}'::jsonb,
+    auto_applied        BOOLEAN NOT NULL DEFAULT false,
+    rollback_reason     TEXT NOT NULL DEFAULT '',
+    applied_at          TIMESTAMPTZ,
+    rolled_back_at      TIMESTAMPTZ,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_evolution_status ON evolution_proposals(status, updated_at DESC);
+DROP TRIGGER IF EXISTS trg_evolution_proposals_upd ON evolution_proposals;
+CREATE TRIGGER trg_evolution_proposals_upd BEFORE UPDATE ON evolution_proposals
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE IF NOT EXISTS prompt_overlays (
+    id            BIGSERIAL PRIMARY KEY,
+    proposal_id   BIGINT REFERENCES evolution_proposals(id) ON DELETE SET NULL,
+    scope         TEXT NOT NULL DEFAULT 'all',
+    content       TEXT NOT NULL,
+    active        BOOLEAN NOT NULL DEFAULT true,
+    use_count     INTEGER NOT NULL DEFAULT 0,
+    last_used_at  TIMESTAMPTZ,
+    deactivated_at TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_prompt_overlays_active
+    ON prompt_overlays(scope, active) WHERE active;
+
+ALTER TABLE evolution_proposals ADD COLUMN IF NOT EXISTS auto_applied BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE evolution_proposals ADD COLUMN IF NOT EXISTS rollback_reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE prompt_overlays ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE prompt_overlays ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
+
+ALTER TABLE task_learnings ADD COLUMN IF NOT EXISTS source_task_ids BIGINT[] NOT NULL DEFAULT '{}';
+UPDATE task_learnings
+SET source_task_ids = ARRAY[source_task_id]
+WHERE cardinality(source_task_ids) = 0 AND source_task_id IS NOT NULL;

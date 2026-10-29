@@ -170,6 +170,7 @@ export default function LearningsPage() {
                   <Badge variant="outline" className={confidenceTone(l.confidence)}>
                     {Math.round(l.confidence * 100)}%
                   </Badge>
+                  {l.kind === "negative" && <Badge variant="destructive">避免路径</Badge>}
                   {l.target_format && <Badge variant="secondary">{l.target_format}</Badge>}
                   {l.vuln_class && <Badge variant="outline">{l.vuln_class}</Badge>}
                 </div>

@@ -53,6 +53,11 @@
   planner/worker 在新任务开始时按格式与关键词召回 top-5，作为假设注入并要求复验；
   同时提供 `search_learnings` 工具、`GET /api/learnings`、反馈接口与「系统 → 经验库」页面。
   经验只影响检索上下文，不自动改 prompt/skill。
+- **受控自我进化**：`evolution_proposals` + `prompt_overlays`。同一模式在 ≥2 个任务中被
+  确认（或失败路径被 ≥2 个任务重复撞到）后自动生成改进提案；通过内容安全扫描即自动应用
+  为 planner/worker 运行时提示（无需逐条审批）。来源经验被标误报时相关 overlay 自动回滚；
+  `系统 → 自我进化` 可查看/手动回滚/关闭自动模式。仍不改代码或 `skills/` 文件。
+- **负经验**：blocked/exhausted 的意图自动提炼为“避开”经验，避免跨任务重复死路。
 - **能力卡扩展**：新增有界 fuzzing（执行器 + AFL++/clang）、Android 设备（adb + frida）、
   Windows 外部 CDB 三项探测；不可用时给出具体安装/配置提示。
 - **Android 运行时可用**：新增 `scripts/setup_android_emulator.sh`，在 macOS arm64 上

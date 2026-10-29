@@ -92,3 +92,23 @@ func (t *ToolSet) searchLearnings() actool.CoreTool {
 			return jsonResult(map[string]any{"learnings": learnings, "count": len(learnings)})
 		})
 }
+
+// renderEvolutionBlock injects active, auto-approved prompt overlays. They are
+// derived from accumulated learnings and already passed the safety gate; the
+// framing still keeps evidence rules above them.
+func renderEvolutionBlock(ts *db.ExplorationStore, scope string) string {
+	if ts == nil {
+		return ""
+	}
+	overlays, err := ts.ActivePromptOverlays(scope, 5)
+	if err != nil || len(overlays) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n【自我进化提示（平台从已验证经验自动生成并应用；与当前证据冲突时以证据为准）】：")
+	for _, o := range overlays {
+		b.WriteString("\n- ")
+		b.WriteString(clipText(o.Content, 600))
+	}
+	return b.String()
+}

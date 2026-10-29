@@ -1453,7 +1453,18 @@ func (m *Manager) triggerLearningDistill(taskID int64, status string) {
 			return
 		}
 		if created+reinforced > 0 {
-			log.Printf("[learnings] task %d 提炼完成：新增 %d、强化 %d", taskID, created, reinforced)
+			// 经验不是终点：直接从积累的经验生成改进提案，并在安全闸门通过时
+			// 自动应用为运行时提示覆盖（不写文件、不改代码，可随时回滚）。
+			proposals, perr := m.pg.GenerateEvolutionProposals(20)
+			if perr != nil {
+				log.Printf("[evolution] task %d 生成提案失败: %v", taskID, perr)
+			}
+			applied, aerr := m.pg.AutoPromoteDraftProposals()
+			if aerr != nil {
+				log.Printf("[evolution] 自动应用提案失败: %v", aerr)
+			}
+			log.Printf("[learnings] task %d 提炼完成：新增 %d、强化 %d；进化提案新增 %d、自动应用 %d",
+				taskID, created, reinforced, proposals, applied)
 		}
 	}()
 }

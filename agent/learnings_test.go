@@ -63,3 +63,36 @@ func TestRenderLearningsBlockEmpty(t *testing.T) {
 		t.Fatalf("nil store 应返回空，得到 %q", got)
 	}
 }
+
+func TestRenderEvolutionBlock(t *testing.T) {
+	dsn, _, err := db.DSN()
+	if err != nil {
+		t.Skip("no test database configured")
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v)", err)
+	}
+	defer d.Close()
+
+	const marker = "__test_agent_overlay__"
+	cleanup := func() { _, _ = d.Exec(`DELETE FROM prompt_overlays WHERE content LIKE $1`, "%"+marker+"%") }
+	cleanup()
+	defer cleanup()
+	if _, err := d.Exec(`INSERT INTO prompt_overlays(scope, content, active) VALUES ('all', $1, true)`,
+		"遇到栈溢出线索时先检查无界 strcpy "+marker); err != nil {
+		t.Fatal(err)
+	}
+	block := renderEvolutionBlock(d.Exploration(1), "planner")
+	if block == "" {
+		t.Fatal("应注入活跃的自我进化提示")
+	}
+	for _, want := range []string{"自我进化提示", marker, "以证据为准"} {
+		if !strings.Contains(block, want) {
+			t.Fatalf("注入块缺少 %q：\n%s", want, block)
+		}
+	}
+	if got := renderEvolutionBlock(nil, "planner"); got != "" {
+		t.Fatalf("nil store 应返回空，得到 %q", got)
+	}
+}

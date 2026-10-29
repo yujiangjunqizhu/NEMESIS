@@ -55,6 +55,8 @@ import type {
   EmulateReply,
   FuzzReply,
   FuzzRequest,
+  EvolutionProposal,
+  EvolutionReply,
   HarnessReply,
   Learning,
   LearningReply,
@@ -1554,4 +1556,13 @@ export const api = {
     post<Learning>(`/learnings/${id}/feedback`, { signal }),
   distillTaskLearnings: (taskId: number) =>
     post<{ status: string; created: number; reinforced: number }>(`/tasks/${taskId}/learnings/distill`),
+
+  // ---- 自我进化 ----
+  evolution: () => get<EvolutionReply>(`/evolution`),
+  evolutionGenerate: () => post<{ status: string; created: number; applied: number }>(`/evolution/generate`),
+  evolutionApply: (id: number) => post<{ status: string; applied: boolean }>(`/evolution/proposals/${id}/apply`),
+  evolutionRollback: (id: number, reason?: string) =>
+    post<{ status: string; rolled_back: boolean }>(`/evolution/proposals/${id}/rollback`, { reason: reason ?? "" }),
+  evolutionSetAuto: (enabled: boolean) =>
+    post<{ status: EvolutionReply["status"] }>(`/evolution/auto`, { enabled }),
 };

@@ -208,6 +208,11 @@ nginx、OpenSSL 1.0.1f、OpenSSH ×3 命中 + sudo 真崩溃）。用法见 `ben
 `系统 → 经验库` 里确认/误报/标记使用，置信度随之升降；pending 的猜测不会进库。
 这不是自动改 prompt 或技能：经验只作用于上下文检索，技能文档仍由人工维护。
 
+**受控自我进化**：同一模式在至少 2 个任务中被确认（或失败路径被 2 个以上任务重复撞到）
+后，平台自动生成改进提案；通过内容安全扫描（禁止绕过证据/护栏等指令）就**自动应用**为
+planner/worker 的运行时提示覆盖，不需要逐条人工审批。来源经验被标成误报时，相关提示自动
+回滚；`系统 → 自我进化` 可查看、手动回滚或关闭自动模式。仍然不自动改代码/skill 文件。
+
 **Windows 与 Android 走外部执行器**：PE 的「运行观察」需要操作者提供
 `NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
 没配置时明确报 `windows_debugger_unconfigured`；Android 运行时走 REA 的 Frida 工具族，

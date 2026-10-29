@@ -1511,12 +1511,14 @@ export interface HarnessReply {
 // 跨任务经验：从已完成任务的已确认漏洞提炼，规划时作为假设召回。
 export interface Learning {
   id: number;
+  kind?: "positive" | "negative";
   source_task_id?: number;
   source_finding_id?: number;
   target_format: string;
   vuln_class: string;
   title: string;
   pattern: string;
+  approach?: string;
   evidence?: string;
   confidence: number;
   confirmations: number;
@@ -1531,6 +1533,42 @@ export interface Learning {
 export interface LearningReply {
   learnings: Learning[] | null;
   count: number;
+}
+
+// 自我进化：经验自动生成的运行时提示覆盖提案（可回滚）。
+export interface PromptOverlay {
+  id: number;
+  proposal_id?: number;
+  scope: string;
+  content: string;
+  active: boolean;
+  use_count: number;
+  last_used_at?: string;
+  deactivated_at?: string;
+  created_at: string;
+}
+
+export interface EvolutionProposal {
+  id: number;
+  kind: string;
+  title: string;
+  rationale: string;
+  content: string;
+  target_scope: string;
+  status: "draft" | "approved" | "applied" | "rejected" | "rolled_back";
+  source_learning_ids: number[] | null;
+  auto_applied: boolean;
+  rollback_reason?: string;
+  applied_at?: string;
+  rolled_back_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvolutionReply {
+  status: { auto: boolean; proposals: number; applied: number; active_overlays: number };
+  proposals: EvolutionProposal[] | null;
+  overlays: PromptOverlay[] | null;
 }
 
 // 受控运行：不挂调试器，按沙箱策略把样本真实跑一次。

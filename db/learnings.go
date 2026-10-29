@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -29,10 +30,12 @@ type Learning struct {
 	ID              int64      `json:"id"`
 	SourceTaskID    *int64     `json:"source_task_id,omitempty"`
 	SourceFindingID *int64     `json:"source_finding_id,omitempty"`
+	Kind            string     `json:"kind"` // positive | negative
 	TargetFormat    string     `json:"target_format"`
 	VulnClass       string     `json:"vuln_class"`
 	Title           string     `json:"title"`
 	Pattern         string     `json:"pattern"`
+	Approach        string     `json:"approach,omitempty"`
 	Evidence        string     `json:"evidence,omitempty"`
 	Confidence      float64    `json:"confidence"`
 	Confirmations   int        `json:"confirmations"`
@@ -55,8 +58,8 @@ type LearningQuery struct {
 	Limit     int
 }
 
-const learningSelectCols = `id, source_task_id, source_finding_id, target_format, vuln_class,
-	title, pattern, evidence, confidence, confirmations, false_positives, usage_count, seen_count,
+const learningSelectCols = `id, source_task_id, source_finding_id, kind, target_format, vuln_class,
+	title, pattern, approach, evidence, confidence, confirmations, false_positives, usage_count, seen_count,
 	last_used_at, created_at, updated_at`
 
 func scanLearning(scanner interface {
@@ -65,8 +68,8 @@ func scanLearning(scanner interface {
 	var l Learning
 	var srcTask, srcFinding *int64
 	var lastUsed *time.Time
-	if err := scanner.Scan(&l.ID, &srcTask, &srcFinding, &l.TargetFormat, &l.VulnClass,
-		&l.Title, &l.Pattern, &l.Evidence, &l.Confidence, &l.Confirmations,
+	if err := scanner.Scan(&l.ID, &srcTask, &srcFinding, &l.Kind, &l.TargetFormat, &l.VulnClass,
+		&l.Title, &l.Pattern, &l.Approach, &l.Evidence, &l.Confidence, &l.Confirmations,
 		&l.FalsePositives, &l.UsageCount, &l.SeenCount, &lastUsed, &l.CreatedAt, &l.UpdatedAt); err != nil {
 		return nil, err
 	}
@@ -95,6 +98,7 @@ func (d *DB) DistillTaskLearnings(taskID int64) (int, int, error) {
 		}
 	}
 
+	taskFormat := joinLearningFormats(formats, nil, d)
 	created, reinforced := 0, 0
 	tx, err := d.Begin()
 	if err != nil {
@@ -141,11 +145,11 @@ func (d *DB) DistillTaskLearnings(taskID int64) (int, int, error) {
 
 		var id int64
 		err := tx.QueryRow(`INSERT INTO task_learnings
-			(fingerprint, source_task_id, source_finding_id, target_format, vuln_class, title, pattern, evidence, confidence)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			(fingerprint, source_task_id, source_finding_id, kind, target_format, vuln_class, title, pattern, approach, evidence, confidence, source_task_ids)
+			VALUES ($1,$2,$3,'positive',$4,$5,$6,$7,$8,$9,$10,ARRAY[$2]::bigint[])
 			ON CONFLICT (fingerprint) DO NOTHING
 			RETURNING id`,
-			fp, taskID, f.ID, format, vuln, clipLearning(title, 300), clipLearning(pattern, 4000), clipLearning(evidence, 2000), confidence).Scan(&id)
+			fp, taskID, f.ID, format, vuln, clipLearning(title, 300), clipLearning(pattern, 4000), clipLearning(f.Worker, 120), clipLearning(evidence, 2000), confidence).Scan(&id)
 		if err == nil {
 			created++
 			continue
@@ -161,12 +165,76 @@ func (d *DB) DistillTaskLearnings(taskID int64) (int, int, error) {
 			evidence = CASE WHEN $4 <> '' THEN $4 ELSE evidence END,
 			source_task_id = COALESCE(source_task_id, $5),
 			source_finding_id = COALESCE(source_finding_id, $2),
+			source_task_ids = (SELECT array_agg(DISTINCT x) FROM unnest(source_task_ids || ARRAY[$5]::bigint[]) AS x),
 			updated_at = now()
 			WHERE fingerprint=$1`, fp, f.ID, confidence, clipLearning(evidence, 2000), taskID); err != nil {
 			return created, reinforced, fmt.Errorf("reinforce learning: %w", err)
 		}
 		reinforced++
 	}
+	// 负经验：blocked/exhausted 的意图是"这条路走不通"的直接证据，规划时
+	// 应避免重复。只记录有描述和原因的意图；没有原因时用状态本身。
+	var explorationID int64
+	if err := tx.QueryRow(`SELECT exploration_id FROM tasks WHERE id=$1`, taskID).Scan(&explorationID); err != nil {
+		return created, reinforced, fmt.Errorf("load task exploration: %w", err)
+	}
+	type blockedIntent struct {
+		desc, state, reason string
+	}
+	var blocked []blockedIntent
+	rows, qerr := tx.Query(`SELECT id, payload, state, COALESCE(blocked_reason,'')
+		FROM exploration_nodes
+		WHERE exploration_id=$1 AND kind='intent' AND state IN ('blocked','exhausted')
+		ORDER BY updated_at DESC LIMIT 20`, explorationID)
+	if qerr != nil {
+		return created, reinforced, fmt.Errorf("query blocked intents: %w", qerr)
+	}
+	for rows.Next() {
+		var nodeID int64
+		var payload []byte
+		var state, reason string
+		if err := rows.Scan(&nodeID, &payload, &state, &reason); err != nil {
+			rows.Close()
+			return created, reinforced, fmt.Errorf("scan blocked intent: %w", err)
+		}
+		var obj map[string]any
+		_ = json.Unmarshal(payload, &obj)
+		if desc := learningPayloadText(obj); desc != "" {
+			blocked = append(blocked, blockedIntent{desc: desc, state: state, reason: reason})
+		}
+	}
+	rows.Close()
+	// rows 必须先关闭再发 INSERT：同一连接上挂着未读完的游标时再查询会
+	// 触发 driver: bad connection。
+	for _, b := range blocked {
+		title := "避开：" + clipLearning(b.desc, 160)
+		reason := b.reason
+		if strings.TrimSpace(reason) == "" {
+			reason = b.state
+		}
+		pattern := fmt.Sprintf("尝试「%s」；结果：%s；原因：%s", clipLearning(b.desc, 600), b.state, clipLearning(reason, 400))
+		fp := learningFingerprint(taskFormat, "", title, pattern)
+		var id int64
+		err := tx.QueryRow(`INSERT INTO task_learnings
+			(fingerprint, source_task_id, source_finding_id, kind, target_format, vuln_class, title, pattern, approach, evidence, confidence, source_task_ids)
+			VALUES ($1,$2,NULL,'negative',$3,'',$4,$5,$6,$7,0.45,ARRAY[$2]::bigint[])
+			ON CONFLICT (fingerprint) DO NOTHING
+			RETURNING id`,
+			fp, taskID, taskFormat, title, pattern, b.state, clipLearning(reason, 1000)).Scan(&id)
+		if err == nil {
+			created++
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return created, reinforced, fmt.Errorf("insert negative learning: %w", err)
+		}
+		if _, err := tx.Exec(`UPDATE task_learnings SET seen_count=seen_count+1,
+			source_task_ids=(SELECT array_agg(DISTINCT x) FROM unnest(source_task_ids || ARRAY[$2]::bigint[]) AS x),
+			updated_at=now() WHERE fingerprint=$1`, fp, taskID); err == nil {
+			reinforced++
+		}
+	}
+
 	if _, err := tx.Exec(`UPDATE tasks SET learnings_distilled_at=now() WHERE id=$1`, taskID); err != nil {
 		return created, reinforced, err
 	}
@@ -392,6 +460,9 @@ func (d *DB) FeedbackLearning(id int64, signal string) (*Learning, error) {
 	if _, err := d.Exec(query, id); err != nil {
 		return nil, err
 	}
+	if strings.EqualFold(strings.TrimSpace(signal), "false_positive") || strings.EqualFold(strings.TrimSpace(signal), "false-positive") {
+		d.rollbackProposalsForLearning(id)
+	}
 	return d.GetLearning(id)
 }
 
@@ -447,4 +518,16 @@ func (s *ExplorationStore) SearchLearnings(q LearningQuery) ([]*Learning, error)
 		}
 	}
 	return s.db.SearchLearnings(q)
+}
+
+// learningPayloadText extracts the human-readable intent description.
+func learningPayloadText(obj map[string]any) string {
+	for _, k := range []string{"description", "goal", "summary", "title"} {
+		if v, ok := obj[k].(string); ok {
+			if v = strings.TrimSpace(v); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
 }
