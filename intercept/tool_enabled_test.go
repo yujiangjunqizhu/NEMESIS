@@ -45,8 +45,8 @@ func TestDefaultEnabledToolsAdmitREA(t *testing.T) {
 		"mcp__rea_win__capture_process_scenario", // 远程执行器同族
 		"Bash",
 	} {
-		if !i.IsToolEnabled(name) {
-			t.Errorf("%s 应进入闸门系统（否则对应规则永远不会被查询）", name)
+		if enabled, err := i.IsToolEnabled(name); err != nil || !enabled {
+			t.Errorf("%s 应进入闸门系统（否则对应规则永远不会被查询），enabled=%v err=%v", name, enabled, err)
 		}
 	}
 
@@ -57,8 +57,8 @@ func TestDefaultEnabledToolsAdmitREA(t *testing.T) {
 		"mcp__browser__navigate",
 		"Read",
 	} {
-		if i.IsToolEnabled(name) {
-			t.Errorf("%s 不该被 REA 前缀误伤", name)
+		if enabled, err := i.IsToolEnabled(name); err != nil || enabled {
+			t.Errorf("%s 不该被 REA 前缀误伤，enabled=%v err=%v", name, enabled, err)
 		}
 	}
 }

@@ -4057,6 +4057,14 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		// handler returns immediately and the browser never needs to hold the request.
 		go func() {
 			defer func() {
+				// 这个 goroutine 不在 HTTP handler 的 recoverPanic 覆盖范围内：
+				// 一次编排层 panic 会带走整个后端进程和所有在跑的任务。工具调用本身
+				// 有 guardedTool 兜底，这里防的是其余编排代码。
+				if rec := recover(); rec != nil {
+					log.Printf("[mainagent] panic（task=%s）：%v\n%s", t.ID, rec, debug.Stack())
+					s.engine.emitActivity(t, db.Activity{Worker: "mainagent", Kind: "text", IsError: true,
+						Summary: "（主 Agent 内部错误，本回合已中断，任务其余部分不受影响）", MainSeg: segPtr})
+				}
 				s.finishTaskChat(t.ID, cancel)
 			}()
 			// emit every step (thinking/tool_use/tool_result/text/result) so the main
@@ -4073,8 +4081,10 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			taskDir := filepath.Join(s.m.dir, "tasks", t.ID)
 			agentMsg := composeAgentMessage(agentMessage, req.Attachments, taskDir)
 			s.engine.BeginLLMCall(t.ID)
+			// defer 而不是顺序调用：panic 时也要把在途计数减回去，否则任务删除屏障
+			// 会一直等一个永远不会结束的 LLM 调用。
+			defer s.engine.EndLLMCall(t.ID)
 			_, err := ma.Chat(ctx, maTaskID, mainSeg, s.m.Assets(), t.Store, t.Goal, agentMsg, emit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
-			s.engine.EndLLMCall(t.ID)
 			if err != nil && ctx.Err() == nil {
 				s.engine.emitActivity(t, db.Activity{Worker: "mainagent", Kind: "text", IsError: true, Summary: "（主 Agent 出错：" + err.Error() + "）", MainSeg: segPtr})
 			}

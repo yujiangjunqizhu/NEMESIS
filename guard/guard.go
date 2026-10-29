@@ -10,6 +10,7 @@ package guard
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"regexp"
 	"sync"
 	"time"
@@ -84,11 +85,22 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	if g.interceptor == nil {
 		return hook.Result{}
 	}
-	if !g.interceptor.IsToolEnabled(ev.ToolName) {
+	// 读不到闸门配置时不能默认放行：数据库抖动/连接池耗尽恰好撞上缓存失效，
+	// 会让 deny/ask 规则整体失效。fail-closed 宁可挡住一次工具调用。
+	enabled, err := g.interceptor.IsToolEnabled(ev.ToolName)
+	if err != nil {
+		log.Printf("[guard] 拦截规则不可用，按 fail-closed 阻止 %s：%v", ev.ToolName, err)
+		return g.block(ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
+	}
+	if !enabled {
 		return hook.Result{}
 	}
 	ctx = intercept.WithCall(ctx, ev.ToolName, ev.Input)
-	dec, matched := g.interceptor.Match(ev.ToolName, ev.Input)
+	dec, matched, err := g.interceptor.Match(ev.ToolName, ev.Input)
+	if err != nil {
+		log.Printf("[guard] 拦截规则读取失败，按 fail-closed 阻止 %s：%v", ev.ToolName, err)
+		return g.block(ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
+	}
 	if !matched {
 		// No rule matched. Ask the LLM fallback judge (if enabled); when it is off
 		// or unwired, keep current behavior and allow.

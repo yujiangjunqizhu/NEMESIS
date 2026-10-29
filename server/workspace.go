@@ -23,15 +23,43 @@ const (
 	maxWorkspaceUpload = 512 << 20 // 512 MiB per upload request
 )
 
+// wsBase returns the workspace root in the same canonical, absolute form wsResolve
+// uses. Keeping both sides identical matters when -data is a relative path or the
+// root itself is a symlink; otherwise filepath.Rel in wsRel fails and paths render
+// as empty strings.
+func (s *Server) wsBase() string {
+	base := filepath.Clean(s.m.dir)
+	if abs, err := filepath.Abs(base); err == nil {
+		base = abs
+	}
+	// 根目录自身也可能是符号链接（Docker 挂载、开发机布局都常见）。先把它解析成
+	// 真实路径，后面解析子路径时两侧才是同一形态。
+	if resolved, err := filepath.EvalSymlinks(base); err == nil {
+		base = resolved
+	}
+	return base
+}
+
 // wsResolve maps a user-supplied relative path to an absolute path INSIDE the work
 // dir. It returns ok=false if the path would escape the root. filepath.Clean on a
-// rooted copy collapses any ".." so nothing can climb above the root.
+// rooted copy collapses any ".." so nothing can climb above the root; the resolved
+// (symlink-free) form is then checked too, because the work dir holds agent- and
+// sample-produced files and either can plant a link to the outside.
 func (s *Server) wsResolve(rel string) (string, bool) {
-	base := filepath.Clean(s.m.dir)
+	base := s.wsBase()
 	rel = strings.TrimPrefix(strings.TrimSpace(rel), "/")
 	clean := filepath.Clean("/" + rel) // e.g. "/a/../../etc" → "/etc" (still rooted at "/")
 	abs := filepath.Clean(filepath.Join(base, clean))
 	if abs != base && !strings.HasPrefix(abs, base+string(os.PathSeparator)) {
+		return "", false
+	}
+	// canonicalPath 会解析最深的已存在祖先，所以新建路径（mkdir/write 还没落盘）
+	// 也能检查；解析失败按拒绝处理。
+	resolved, err := canonicalPath(abs)
+	if err != nil {
+		return "", false
+	}
+	if resolved != base && !strings.HasPrefix(resolved, base+string(os.PathSeparator)) {
 		return "", false
 	}
 	return abs, true
@@ -39,8 +67,7 @@ func (s *Server) wsResolve(rel string) (string, bool) {
 
 // wsRel renders an absolute path back as a workspace-relative path (forward slashes).
 func (s *Server) wsRel(abs string) string {
-	base := filepath.Clean(s.m.dir)
-	rel, err := filepath.Rel(base, abs)
+	rel, err := filepath.Rel(s.wsBase(), abs)
 	if err != nil || rel == "." {
 		return ""
 	}

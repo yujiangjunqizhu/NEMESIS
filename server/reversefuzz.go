@@ -268,8 +268,7 @@ func (s *Server) runFuzzSession(ctx context.Context, a *db.Artifact, req *fuzzRe
 			break
 		}
 		cr := fuzzCrash{Input: firstLine(strings.TrimPrefix(c, "/tmp/fz_art/"), 80)}
-		bout, _ := s.executorRun(ctx, fmt.Sprintf(
-			"gdb -batch -ex run -ex bt --args /tmp/fz_target %q 2>&1", c))
+		bout, _ := s.executorRun(ctx, fuzzGDBCommand(c))
 		{
 			for _, ln := range strings.Split(bout, "\n") {
 				if strings.Contains(ln, "ERROR: AddressSanitizer") ||
@@ -284,6 +283,13 @@ func (s *Server) runFuzzSession(ctx context.Context, a *db.Artifact, req *fuzzRe
 	}
 	res.Message = fmt.Sprintf("发现 %d 个崩溃输入；前 %d 个已归因。", len(crashes), len(res.Crashes))
 	return res
+}
+
+// fuzzGDBCommand 拼出崩溃复现命令。crashPath 来自被 fuzz 的目标自己在
+// /tmp/fz_art 里造的文件名，属于不可信输入，必须按 shell 规则引用。注意 Go 的
+// %q 不是 shell 引用：双引号里的 $(...) 和反引号照样会被 sh 执行。
+func fuzzGDBCommand(crashPath string) string {
+	return "gdb -batch -ex run -ex bt --args /tmp/fz_target " + shellQuote(crashPath) + " 2>&1"
 }
 
 // executorReachable 判断执行器容器是否在跑。第一版直接查 docker；ssh stdio 路由

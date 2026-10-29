@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -120,10 +121,19 @@ func (p *pendingManager) remove(id int64) {
 // free of any llm dependency. profileID == 0 means "use the active/default profile".
 type Reviewer func(ctx context.Context, profileID int64, prompt string, input ReviewInput) (Decision, error)
 
+// ruleSource is the read side of the interceptor's persistence, implemented by
+// *db.DB. It exists so load failures can be exercised without a live database —
+// the fail-closed behaviour is security-relevant and must be testable.
+type ruleSource interface {
+	ListInterceptRules() ([]db.InterceptRule, error)
+	GetSetting(key string) (string, bool, error)
+}
+
 // Interceptor loads intercept rules from the database and evaluates them on
 // tool calls. It is safe for concurrent use.
 type Interceptor struct {
 	db              *db.DB
+	src             ruleSource // read side; nil only in tests that preload the caches
 	mu              sync.RWMutex
 	cached          []compiledRule  // sorted by priority DESC; nil means not loaded yet
 	enabledTools    map[string]bool // nil means not loaded yet
@@ -161,21 +171,27 @@ var defaultEnabledTools = []string{
 // IsToolEnabled reports whether a tool enters the rule system at all. A configured
 // entry ending in '*' matches by prefix — see defaultEnabledTools for why the REA
 // families are admitted wholesale rather than enumerated.
-func (i *Interceptor) IsToolEnabled(name string) bool {
+//
+// An error means the gate's configuration could not be read. Callers MUST fail
+// closed in that case: this used to return false, which let every tool through
+// exactly when the rule store was unavailable.
+func (i *Interceptor) IsToolEnabled(name string) (bool, error) {
 	i.mu.RLock()
 	if i.enabledTools != nil {
 		v := i.toolEnabledLocked(name)
 		i.mu.RUnlock()
-		return v
+		return v, nil
 	}
 	i.mu.RUnlock()
 
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.enabledTools == nil {
-		_ = i.loadLocked()
+		if err := i.loadLocked(); err != nil {
+			return false, err
+		}
 	}
-	return i.toolEnabledLocked(name)
+	return i.toolEnabledLocked(name), nil
 }
 
 // toolEnabledLocked must be called with i.mu held.
@@ -194,7 +210,7 @@ func (i *Interceptor) toolEnabledLocked(name string) bool {
 // New creates an Interceptor backed by d. The rule cache is lazy-loaded on
 // first use.
 func New(d *db.DB) *Interceptor {
-	return &Interceptor{db: d, pending: newPendingManager()}
+	return &Interceptor{db: d, src: d, pending: newPendingManager()}
 }
 
 // Invalidate clears the in-memory rule cache, the enabled-tools cache and the
@@ -210,7 +226,11 @@ func (i *Interceptor) Invalidate() {
 }
 
 func (i *Interceptor) loadLocked() error {
-	rules, err := i.db.ListInterceptRules()
+	src := i.src
+	if src == nil {
+		src = i.db
+	}
+	rules, err := src.ListInterceptRules()
 	if err != nil {
 		return err
 	}
@@ -232,12 +252,19 @@ func (i *Interceptor) loadLocked() error {
 	i.cached = out
 
 	// Load enabled-tools set from settings, falling back to hard-coded defaults.
-	val, ok, _ := i.db.GetSetting("intercept_enabled_tools")
+	// A read error must propagate: silently falling back would reopen the gate
+	// on a database outage. Corrupt JSON is different — the database is healthy,
+	// the value is garbage — and defaults are the safe, non-empty set.
+	val, ok, err := src.GetSetting("intercept_enabled_tools")
+	if err != nil {
+		return err
+	}
 	var names []string
 	if !ok {
 		names = defaultEnabledTools
-	} else if json.Unmarshal([]byte(val), &names) != nil {
-		names = nil
+	} else if err := json.Unmarshal([]byte(val), &names); err != nil {
+		log.Printf("[intercept] intercept_enabled_tools 解析失败，回退到默认名单：%v", err)
+		names = defaultEnabledTools
 	}
 	i.enabledTools, i.enabledPrefixes = splitEnabledTools(names)
 	return nil
@@ -591,12 +618,17 @@ func judgeActionLabel(action string) string {
 }
 
 // Match evaluates the rule list (priority DESC) against a tool call.
-// Returns (Decision, true) for the first matching enabled rule, or
-// (Decision{}, false) if no rule matches.
-func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
+// Returns (Decision, true, nil) for the first matching enabled rule,
+// (Decision{}, false, nil) if no rule matches, and a non-nil error when the rule
+// store could not be read — callers must fail closed on that error rather than
+// treat it as "no rule matched".
+func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool, error) {
 	rules, err := i.rules()
-	if err != nil || len(rules) == 0 {
-		return Decision{}, false
+	if err != nil {
+		return Decision{}, false, err
+	}
+	if len(rules) == 0 {
+		return Decision{}, false, nil
 	}
 	for _, r := range rules {
 		if ruleMatches(r, toolName, input) {
@@ -613,10 +645,10 @@ func (i *Interceptor) Match(toolName string, input []byte) (Decision, bool) {
 				TimeoutEnabled: r.TimeoutEnabled,
 				TimeoutSeconds: r.TimeoutSeconds,
 				TimeoutAction:  r.TimeoutAction,
-			}, true
+			}, true, nil
 		}
 	}
-	return Decision{}, false
+	return Decision{}, false, nil
 }
 
 func ruleMatches(r compiledRule, toolName string, input []byte) bool {
