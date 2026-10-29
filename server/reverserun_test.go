@@ -131,11 +131,20 @@ func TestContainedSandboxLinuxEnforcement(t *testing.T) {
 	defer listener.Close()
 	port := listener.Addr().(*net.TCPAddr).Port
 
+	// 不能硬写 /root：GitHub runner 以非 root 用户运行，/root 本来就不可写，
+	// 会把“沙箱是否放行家目录”误判成失败。用当前用户 HOME 下的探针。
+	home := os.Getenv("HOME")
+	if home == "" {
+		t.Skip("HOME 未设置，无法探测家目录写入")
+	}
+	homeProbe := filepath.Join(home, fmt.Sprintf("nemesis-sbx-probe-%d", os.Getpid()))
+	_ = os.Remove(homeProbe)
+	defer os.Remove(homeProbe)
 	script := fmt.Sprintf(`
-echo x > /root/nemesis-sbx-probe 2>/dev/null; echo home:$?
+echo x > %s 2>/dev/null; echo home:$?
 echo x > %s/probe 2>/dev/null; echo work:$?
 %s -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(('127.0.0.1',%d))==0 else 3)"; echo net:$?
-`, workdir, python, port)
+`, shellQuote(homeProbe), shellQuote(workdir), shellQuote(python), port)
 
 	run := func(policy string) (string, error) {
 		_, prefix, err := containedSandboxCommandFor("linux", policy, workdir)
