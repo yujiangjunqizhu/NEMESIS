@@ -212,6 +212,7 @@ nginx、OpenSSL 1.0.1f、OpenSSH ×3 命中 + sudo 真崩溃）。用法见 `ben
 后，平台自动生成改进提案；通过内容安全扫描（禁止绕过证据/护栏等指令）就**自动应用**为
 planner/worker 的运行时提示覆盖，不需要逐条人工审批。来源经验被标成误报时，相关提示自动
 回滚；`系统 → 自我进化` 可查看、手动回滚或关闭自动模式。仍然不自动改代码/skill 文件。
+完整的提炼规则、安全闸门、API 与排查方式见 [USAGE-LEARNING.md](USAGE-LEARNING.md)。
 
 **Windows 与 Android 走外部执行器**：PE 的「运行观察」需要操作者提供
 `NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
