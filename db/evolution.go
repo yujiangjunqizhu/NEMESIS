@@ -282,9 +282,11 @@ func (d *DB) ApplyEvolutionProposal(id int64, auto bool) (bool, error) {
 	if status == "applied" {
 		return false, nil
 	}
-	if status == "rejected" || status == "rolled_back" {
+	if status == "rejected" {
 		return false, fmt.Errorf("提案状态为 %s，不能应用", status)
 	}
+	// rolled_back 允许重新启用：回滚只是撤下运行时提示，不应成为不可逆的终点。
+	// 旧 overlay 保持 inactive 作为历史，这里插入一条新的 active overlay。
 	if !evolutionContentSafe(content) {
 		return false, fmt.Errorf("提案未通过内容安全扫描")
 	}

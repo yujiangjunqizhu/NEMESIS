@@ -128,6 +128,37 @@ func TestEvolutionAutoApplyAndRollback(t *testing.T) {
 			t.Fatalf("回滚后仍有活跃 overlay：%+v", o)
 		}
 	}
+
+	// 人工回滚不是终态：重新启用后状态回到 applied（且不再标记为自动应用），
+	// 并插入一条新的 active overlay。
+	reenabled, err := d.ApplyEvolutionProposal(target.ID, false)
+	if err != nil {
+		t.Fatalf("重新启用失败：%v", err)
+	}
+	if !reenabled {
+		t.Fatal("重新启用应返回 true")
+	}
+	if after, _ := d.GetEvolutionProposal(target.ID); after == nil || after.Status != "applied" || after.AutoApplied {
+		t.Fatalf("重新启用后状态不对：%+v", after)
+	}
+	overlays, _ = d.ActivePromptOverlays("planner", 10)
+	found = false
+	for _, o := range overlays {
+		if o.ProposalID != nil && *o.ProposalID == target.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("重新启用后应重新注入 planner overlay")
+	}
+
+	// rejected 仍是终态——只有回滚可以逆转。
+	if _, err := d.Exec(`UPDATE evolution_proposals SET status='rejected' WHERE id=$1`, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ApplyEvolutionProposal(target.ID, false); err == nil {
+		t.Fatal("rejected 提案不应能应用")
+	}
 }
 
 func TestEvolutionSafetyGate(t *testing.T) {

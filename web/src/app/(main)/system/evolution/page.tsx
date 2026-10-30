@@ -87,7 +87,7 @@ export default function EvolutionPage() {
     setBusy(`apply-${p.id}`);
     try {
       await api.evolutionApply(p.id);
-      toast.success("已应用为运行时提示");
+      toast.success(p.status === "rolled_back" ? "已重新启用" : "已应用为运行时提示");
       await load();
     } catch (e) {
       toast.error("应用失败：" + (e as Error).message);
@@ -185,15 +185,14 @@ export default function EvolutionPage() {
                 <CardDescription className="text-xs">
                   {p.rationale}
                   {p.source_learning_ids?.length ? ` · 来源经验 ${p.source_learning_ids.join(", ")}` : ""}
-                  {p.rollback_reason ? ` · 回滚原因：${p.rollback_reason}` : ""}
-                </CardDescription>
+                  {p.status === "rolled_back" && p.rollback_reason ? ` · 回滚原因：${p.rollback_reason}` : ""}                </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <p className="text-sm whitespace-pre-wrap">{p.content}</p>
                 <div className="flex gap-2">
-                  {p.status === "draft" && (
+                  {(p.status === "draft" || p.status === "rolled_back") && (
                     <Button size="sm" onClick={() => apply(p)} disabled={busy === `apply-${p.id}`}>
-                      应用
+                      {p.status === "rolled_back" ? "重新启用" : "应用"}
                     </Button>
                   )}
                   {p.status === "applied" && (
