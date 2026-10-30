@@ -1351,7 +1351,17 @@ export interface ListingInsn {
   text?: string;
 }
 
-export type ListingView = "sections" | "symbols" | "disassemble";
+// 容器条目：安装包 / ASAR / zip 里有什么。原生格式的结构视图是段/节/符号，
+// 容器没有这些，条目就是它的"结构"。
+export interface ListingEntry {
+  name: string;
+  size?: number;
+  packed?: number;
+  kind?: "file" | "dir";
+  unpacked?: boolean;
+}
+
+export type ListingView = "entries" | "sections" | "symbols" | "disassemble";
 
 // ---- 运行观察（observe-native-calls / LLDB）----
 // REA 在 macOS 上唯一可用的动态能力：把样本作为子进程启动在 LLDB 下，在指定函数

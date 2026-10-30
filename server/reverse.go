@@ -466,8 +466,8 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 	// 清掉新计划里没有的旧探测：重探是"替换探测集"，不是往上叠。否则换了计划之后，
 	// 旧计划的答案会一直挂在界面上（例如按"未知格式"采过 inspect-binary-layout 的
 	// 文件，重新探测成 PE 之后那条仍会显示，看着像跑过 Linux 分析）。
-	keep := make([]string, 0, len(plan)+1)
-	keep = append(keep, ident.Operation)
+	keep := make([]string, 0, len(plan)+2)
+	keep = append(keep, ident.Operation, containerEntriesProbeLabel)
 	for _, pr := range plan {
 		keep = append(keep, pr.label)
 	}
@@ -477,6 +477,14 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 	for _, pr := range plan {
 		got, _ := s.runREAOp(ctx, a.ID, pr.label, pr.op, a.Path, pr.extra...)
 		if err := s.m.pg.SaveArtifactProbe(got); err != nil {
+			return err
+		}
+	}
+	// 容器条目是平台原生探测（不经过 REA）：安装包/ASAR 的内层文件是后续分析的
+	// 入口，REA 的 artifact graph 对 NSIS 这类容器不建模。失败不阻断登记——条目
+	// 只是导航信息，静态探测已经完成。
+	if p := s.containerEntriesProbe(ctx, a); p != nil {
+		if err := s.m.pg.SaveArtifactProbe(p); err != nil {
 			return err
 		}
 	}

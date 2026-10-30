@@ -16,7 +16,7 @@ ARG TARGETARCH
 # Node 从 NodeSource 装 22.x：bookworm 自带的 apt nodejs 是 18，Playwright 要求 >=20，
 # 内置的 REA 要求 ^22.19 || ^24.11 || >=26，故取 22 系列的下限之上。
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates ripgrep curl wget vim git jq unzip gdb bubblewrap \
+      ca-certificates ripgrep curl wget vim git jq unzip p7zip-full gdb bubblewrap \
       dnsutils iputils-ping netcat-openbsd inetutils-telnet whois nmap \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \

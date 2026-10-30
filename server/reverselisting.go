@@ -300,6 +300,11 @@ func (s *Server) reverseArtifactListing(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if view == "entries" {
+		writeContainerEntries(w, probes, q, offset, limit)
+		return
+	}
+
 	label := objdumpLabel(view)
 	probe := probeByLabel(probes, label)
 

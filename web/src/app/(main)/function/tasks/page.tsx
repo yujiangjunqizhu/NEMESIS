@@ -3200,47 +3200,20 @@ function CreateTaskSheet({
       >
         <SheetHeader className="border-b p-6">
           <SheetTitle>新建任务</SheetTitle>
-          <SheetDescription>填写测试对象与目标，高级参数可按需展开。</SheetDescription>
+          <SheetDescription>填写描述与目标即可创建；其余选项在「高级选项」里按需展开。</SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
-            <TaskTemplateControls
-              description={description}
-              goal={goal}
-              categoryID={categoryID}
-              interceptRules={interceptRules}
-              selectedTemplateID={selectedTemplateID}
-              onSelectedTemplateIDChange={setSelectedTemplateID}
-              onApply={(template) => {
-                setDescription(template.description);
-                setGoal(template.goal);
-                setCategoryID(template.category_id ?? undefined);
-                setInterceptRules(template.intercept_rules ?? []);
-                setUploadCount(0);
-              }}
-              portalContainer={sheetContentRef}
-            />
             <div className="grid gap-2">
               <Label htmlFor="name">名称（可选）</Label>
               <Input
                 id="name"
-                placeholder="给任务起个便于识别的名字，例如：Acme 客户端逆向 / 官网漏洞挖掘"
+                placeholder="例如：Acme 客户端逆向 / 官网漏洞挖掘"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
-            <Field>
-              <FieldLabel htmlFor="task-category">任务分类</FieldLabel>
-              <CategoryPicker
-                categories={categories}
-                value={categoryID}
-                onValueChange={setCategoryID}
-                onCategoryCreated={onCategoriesChanged}
-                portalContainer={sheetContentRef}
-              />
-              <FieldDescription>可选，单个分类；用于任务列表筛选和归档，不影响 Agent 执行。</FieldDescription>
-            </Field>
             <div className="grid gap-2">
               <Label htmlFor="description">描述</Label>
               <Textarea
@@ -3270,9 +3243,7 @@ function CreateTaskSheet({
                   上传文件
                 </Button>
                 <span className="text-muted-foreground text-xs">
-                  {uploadCount > 0
-                    ? `已上传 ${uploadCount} 个文件，绝对路径已追加到描述末尾（可编辑）`
-                    : "可多选；上传后把文件的绝对路径追加到描述，供 worker 用 Read/Bash 打开"}
+                  {uploadCount > 0 ? `已上传 ${uploadCount} 个文件，路径已追加到描述` : "可多选，路径会追加到描述"}
                 </span>
               </div>
             </div>
@@ -3286,6 +3257,43 @@ function CreateTaskSheet({
                 onChange={(e) => setGoal(e.target.value)}
               />
             </div>
+
+            {/* 主路径只需要描述与目标；模板、分类、关联、产物、规则、LLM 链都收在这里。 */}
+            <Collapsible>
+              <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
+                <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
+                高级选项
+                <span className="text-muted-foreground ml-auto text-xs font-normal">
+                  模板 · 分类 · 关联 · 产物 · 规则 · LLM
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="grid gap-5 pt-5">
+                <TaskTemplateControls
+                  description={description}
+                  goal={goal}
+                  categoryID={categoryID}
+                  interceptRules={interceptRules}
+                  selectedTemplateID={selectedTemplateID}
+                  onSelectedTemplateIDChange={setSelectedTemplateID}
+                  onApply={(template) => {
+                    setDescription(template.description);
+                    setGoal(template.goal);
+                    setCategoryID(template.category_id ?? undefined);
+                    setInterceptRules(template.intercept_rules ?? []);
+                    setUploadCount(0);
+                  }}
+                  portalContainer={sheetContentRef}
+                />
+                <Field>
+                  <FieldLabel htmlFor="task-category">任务分类</FieldLabel>
+                  <CategoryPicker
+                    categories={categories}
+                    value={categoryID}
+                    onValueChange={setCategoryID}
+                    onCategoryCreated={onCategoriesChanged}
+                    portalContainer={sheetContentRef}
+                  />
+                </Field>
             <Field>
               <FieldLabel htmlFor="source-tasks">关联任务</FieldLabel>
               <SourceTaskPicker
@@ -3294,10 +3302,6 @@ function CreateTaskSheet({
                 onValueChange={setSourceTaskIDs}
                 portalContainer={sheetContentRef}
               />
-              <FieldDescription>
-                最多关联 {MAX_SOURCE_TASKS}{" "}
-                个任务。实时只读继承所选任务的持久化黑板、资产范围及相关流量；新任务写入独立黑板。
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="task-companies">关联企业资产范围</FieldLabel>
@@ -3307,10 +3311,6 @@ function CreateTaskSheet({
                 onValueChange={setCompanyIDs}
                 portalContainer={sheetContentRef}
               />
-              <FieldDescription>
-                创建任务时会将所选企业当前已有资产加入“测试资产”，并将域名、IP、CIDR、ICP 和企业关键词提供给 Agent
-                作为范围上下文；不会自动生成意图或强制改变执行目标。
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel>交付产物（逆向工作台）</FieldLabel>
@@ -3342,16 +3342,10 @@ function CreateTaskSheet({
                   ))}
                 </div>
               )}
-              <FieldDescription>
-                选中的产物会挂到任务上；任务里的智能体用 list_artifacts 看到真实路径后，直接用 REA 打开分析。
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="task-intercept-rules">任务级资产拦截 / 允许规则（可选）</FieldLabel>
               <AssetInterceptRulesEditor value={interceptRules} onChange={setInterceptRules} />
-              <FieldDescription>
-                仅对本任务生效，不写入全局规则。判定顺序：先按「拦截」规则（含全局）匹配，命中即禁止测试；未命中且本任务配置了「允许」规则时，须命中某条允许规则才放行，否则同样不允许测试；未配置任何允许规则则不启用白名单。
-              </FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="llm-profiles">LLM 配置链</FieldLabel>
@@ -3362,17 +3356,10 @@ function CreateTaskSheet({
                 inputId="llm-profiles"
                 portalContainer={sheetContentRef}
               />
-              <FieldDescription>按列表顺序故障转移；第一项为当前配置，仅在明确额度不足时切换下一项。</FieldDescription>
             </Field>
 
-            {/* 高级参数默认折叠:超时/心跳/首个意图,展开才占空间,常用路径保持清爽。 */}
-            <Collapsible>
-              <CollapsibleTrigger className="group flex w-full items-center gap-2 border-t pt-4 text-sm font-medium">
-                <ChevronRightIcon className="text-muted-foreground size-4 transition-transform group-data-[state=open]:rotate-90" />
-                高级设置
-                <span className="text-muted-foreground ml-auto text-xs font-normal">超时 · 心跳 · 首个意图</span>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="grid gap-5 pt-5">
+                <div className="grid gap-4 border-t pt-4">
+                  <p className="text-sm font-medium">运行参数</p>
                 <div className="grid gap-2">
                   <Label htmlFor="timeout-min">任务超时（分钟，可选）</Label>
                   <Input
@@ -3384,9 +3371,6 @@ function CreateTaskSheet({
                     value={timeoutMin}
                     onChange={(e) => setTimeoutMin(e.target.value)}
                   />
-                  <p className="text-muted-foreground text-xs">
-                    到点后触发优雅收尾（各 agent 写回 + planner 终局判定），任务进入 timeout 终态。
-                  </p>
                 </div>
                 <div className="grid gap-2">
                   <Label htmlFor="heartbeat-min">planner 心跳（分钟）</Label>
@@ -3399,10 +3383,6 @@ function CreateTaskSheet({
                     value={heartbeatMin}
                     onChange={(e) => setHeartbeatMin(e.target.value)}
                   />
-                  <p className="text-muted-foreground text-xs">
-                    距上轮规划结束/任务开始满该时长且期间无触发，自动触发一轮规划（兜底卡死 + 唤醒去监督在跑的
-                    worker）。下限 10 分钟。
-                  </p>
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="seed-first-intent" className="flex items-center gap-2 text-sm">
@@ -3413,10 +3393,6 @@ function CreateTaskSheet({
                     />
                     直接下发首个意图（描述+目标）
                   </label>
-                  <p className="text-muted-foreground text-xs">
-                    开启后创建即把「描述+目标」作为一条意图下发，worker 免等首轮规划直接开跑，跑完再由 planner
-                    接手判定/补充。CTF 等常一个 work 直接解决的场景推荐开启；关闭则走标准的先规划再执行。
-                  </p>
                 </div>
                 <div className="grid gap-2">
                   <label htmlFor="coverage-enabled" className="flex items-center gap-2 text-sm">
@@ -3427,10 +3403,7 @@ function CreateTaskSheet({
                     />
                     资产覆盖度功能
                   </label>
-                  <p className="text-muted-foreground text-xs">
-                    默认开启：计算并展示测试覆盖度、态势图显示测试进度、自动累积测试范围。关闭后不再计算/展示覆盖度，
-                    态势图仅展示资产不显示进度，agent 也不再获得范围类工具。关闭不影响「关联企业资产范围」。
-                  </p>
+                </div>
                 </div>
               </CollapsibleContent>
             </Collapsible>

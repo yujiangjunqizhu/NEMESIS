@@ -1134,7 +1134,10 @@ export default function ReversePage() {
         right={
           <>
             {/* ── 右：实时面板 ── */}
-            <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden py-0">
+            {/* flex-1 不能省：ResizablePanel 是 flex 列，卡片不拉伸高度时，内部 Tabs
+                的 h-full 会算出 0——「调试」页签整块空白，而「结构」因为内容撑开了卡片
+                看起来正常，很容易被误判成"只有结构有东西"。 */}
+            <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-0">
               <CardHeader className="shrink-0 border-b py-2.5">
                 <CardTitle className="text-sm">实时面板</CardTitle>
               </CardHeader>

@@ -47,6 +47,14 @@
 
 ### 新增
 
+- **容器条目探测**：登记产物时枚举安装包 / ASAR / zip 的内层文件——ASAR 直接解析头部，
+  zip 走标准库，MSI/NSIS/7z 等交给宿主上的 7-Zip；右侧「结构」页签新增「容器条目」。
+  此前 REA 的 artifact graph 不建模 NSIS（实测返回 “Artifact has no child container
+  entries”），安装包必须先手工解压、再逐个登记才能分析；现在登记后即可看到
+  `$PLUGINSDIR/app-64.7z` 这类内层文件。确定是容器但宿主没有 7-Zip 时，探测如实返回
+  `sevenzip_missing` 与安装提示；普通 PE 不会挂这条噪声。
+- **Docker 镜像内置 `p7zip-full`**：安装包/固件的容器枚举与解包不再依赖操作者自行安装
+  7-Zip；其余解包器（Binwalk/Unblob）仍按需接入。
 - **跨任务经验库（MVP）**：新增 `task_learnings` 表与 `db.DistillTaskLearnings`。任务进入
   done/failed/timeout 后自动从 confirmed/fixed/resolved 漏洞提炼“目标格式 + 漏洞类型 +
   观察/验证手法 + 证据片段”，按 fingerprint 去重、同类模式强化；pending 猜测不进库。
@@ -141,6 +149,10 @@
 
 ### 修复
 
+- **右侧「实时面板」部分页签空白**：宽屏下卡片缺 `flex-1`，窄屏堆叠时右栏没有固定高度，
+  内部依赖 `h-full` 的「调试」页签高度算成 0，看起来像面板坏了；两处都补上高度来源。
+- **新建任务表单精简**：主表单只留描述、目标、名称与上传；模板、分类、关联任务、企业范围、
+  交付产物、任务级拦截规则与 LLM 链收进「高级选项」，并去掉逐字段的长说明。
 - **拦截规则库读取失败时 fail-open**：`IsToolEnabled` 把 DB 错误当成"该工具不进闸门"，
   `Match` 把错误当成"没有规则命中"，于是数据库抖动或连接池耗尽恰好撞上规则缓存失效时，
   deny/ask 规则（含四条 REA 危险动作默认规则）整体失效、工具照常执行；同一文件的

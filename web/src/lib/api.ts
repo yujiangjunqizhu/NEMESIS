@@ -71,6 +71,7 @@ import type {
   InterceptRule,
   JudgeConfig,
   JudgeUsage,
+  ListingEntry,
   ListingInsn,
   ListingPage,
   ListingSection,
@@ -1253,7 +1254,7 @@ export const api = {
   reverseCompare: (left: number, right: number) =>
     get<ArtifactCompare>(`/reverse/compare?left=${left}&right=${right}`).then(normalizeCompare),
   // 结构/符号直接读登记时采到的探测；反汇编首次访问会现场补跑，同样别套短超时。
-  reverseListing: <T extends ListingSection | ListingSymbol | ListingInsn>(
+  reverseListing: <T extends ListingSection | ListingSymbol | ListingInsn | ListingEntry>(
     id: number,
     view: ListingView,
     opts?: { offset?: number; limit?: number; q?: string },

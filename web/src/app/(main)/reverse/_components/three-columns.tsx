@@ -54,7 +54,9 @@ export function ThreeColumns({
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {left}
         {middle}
-        {rightOpen && right}
+        {/* 窄屏是上下堆叠：右栏没有分栏给的固定高度，必须自己占一段视口高，
+            否则内部的 h-full 页签会算成 0，「调试」等页签整块空白。 */}
+        {rightOpen && <div className="flex h-[70vh] w-full shrink-0 flex-col">{right}</div>}
       </div>
     );
   }

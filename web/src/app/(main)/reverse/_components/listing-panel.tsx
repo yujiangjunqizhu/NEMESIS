@@ -10,7 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import type { ListingInsn, ListingPage, ListingSection, ListingSymbol, ListingView } from "@/lib/types";
+import type {
+  ListingEntry,
+  ListingInsn,
+  ListingPage,
+  ListingSection,
+  ListingSymbol,
+  ListingView,
+} from "@/lib/types";
 
 import { fmtSize } from "./dir-browser";
 
@@ -255,6 +262,52 @@ function SwiftDemangle({ artifactId, rows }: { artifactId: number; rows: Listing
   );
 }
 
+// 容器条目：安装包 / ASAR / zip 的内层文件。原生二进制才有段/节/符号，容器
+// 的"结构"就是它装了什么。
+function EntriesTable({ rows }: { rows: ListingEntry[] }) {
+  return (
+    <div className="overflow-auto rounded-md border">
+      <Table className="font-mono text-xs">
+        <TableHeader className="bg-card sticky top-0 z-10">
+          <TableRow>
+            <TableHead>条目</TableHead>
+            <TableHead className="w-20">类型</TableHead>
+            <TableHead className="w-24 text-right">大小</TableHead>
+            <TableHead className="w-24 text-right">压缩后</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((e, i) => (
+            <TableRow key={`${e.name}-${i}`}>
+              <TableCell className="text-primary break-all">
+                {e.name}
+                {e.unpacked && (
+                  <Badge variant="outline" className="ml-2 text-[10px]">
+                    unpacked
+                  </Badge>
+                )}
+              </TableCell>
+              <TableCell>
+                {e.kind === "dir" ? (
+                  <Badge variant="outline" className="text-[10px]">
+                    目录
+                  </Badge>
+                ) : (
+                  <span className="text-muted-foreground">文件</span>
+                )}
+              </TableCell>
+              <TableCell className="text-right">{e.size ? fmtSize(e.size) : "—"}</TableCell>
+              <TableCell className="text-muted-foreground text-right">
+                {e.packed ? fmtSize(e.packed) : "—"}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
 // ListingPanel 负责取数、搜索与分页；具体表格由上面的三个组件渲染。
 export function ListingPanel({
   artifactId,
@@ -272,7 +325,9 @@ export function ListingPanel({
   const [raw, setRaw] = React.useState("");
   const [q, setQ] = React.useState("");
   const [offset, setOffset] = React.useState(0);
-  const [data, setData] = React.useState<ListingPage<ListingSection | ListingSymbol | ListingInsn> | null>(null);
+  const [data, setData] = React.useState<
+    ListingPage<ListingSection | ListingSymbol | ListingInsn | ListingEntry> | null
+  >(null);
   const [loading, setLoading] = React.useState(false);
 
   const searchable = view !== "sections";
@@ -291,7 +346,7 @@ export function ListingPanel({
     let cancelled = false;
     setLoading(true);
     api
-      .reverseListing<ListingSection | ListingSymbol | ListingInsn>(artifactId, view, {
+      .reverseListing<ListingSection | ListingSymbol | ListingInsn | ListingEntry>(artifactId, view, {
         offset,
         limit: view === "sections" ? 5000 : PAGE_SIZE,
         q: q || undefined,
@@ -310,7 +365,7 @@ export function ListingPanel({
     };
   }, [artifactId, view, offset, q]);
 
-  const rows = (data?.rows ?? []) as ListingSection[] & ListingSymbol[] & ListingInsn[];
+  const rows = (data?.rows ?? []) as ListingSection[] & ListingSymbol[] & ListingInsn[] & ListingEntry[];
   const total = data?.total ?? 0;
   const from = total === 0 ? 0 : offset + 1;
   const to = Math.min(offset + PAGE_SIZE, total);
@@ -324,7 +379,13 @@ export function ListingPanel({
             <Input
               value={raw}
               onChange={(e) => setRaw(e.target.value)}
-              placeholder={view === "symbols" ? "搜索符号名 / 节 / 地址" : "搜索指令、地址或操作数"}
+              placeholder={
+                view === "symbols"
+                  ? "搜索符号名 / 节 / 地址"
+                  : view === "entries"
+                    ? "搜索条目名"
+                    : "搜索指令、地址或操作数"
+              }
               className="h-8 pl-8 font-mono text-xs"
             />
           </div>
@@ -369,6 +430,8 @@ export function ListingPanel({
           <p className="text-muted-foreground py-6 text-sm">没有匹配的内容。</p>
         ) : view === "sections" ? (
           <SectionsTable rows={rows as unknown as ListingSection[]} />
+        ) : view === "entries" ? (
+          <EntriesTable rows={rows as unknown as ListingEntry[]} />
         ) : view === "symbols" ? (
           <div className="flex flex-col gap-3">
             <SwiftDemangle artifactId={artifactId} rows={rows as unknown as ListingSymbol[]} />

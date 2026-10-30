@@ -308,12 +308,24 @@ export function LivePanel({
 
       <TabsContent value="structure" className="min-h-0 flex-1 overflow-auto">
         <p className="text-muted-foreground mb-3 text-xs">
-          这个文件的段表（加载视图）、节表（链接视图）、符号与反汇编——逆向的地基信息。
+          安装包/ASAR 先看容器条目；原生二进制看段表、节表、符号与反汇编——逆向的地基信息。
         </p>
         {detail == null ? (
           <Empty text="还没有选中产物，看不到结构。" />
         ) : (
           <div className="flex flex-col gap-4">
+            {/* 容器条目只在探测到这一项时出现：普通 ELF/PE 不该被一条「不是容器」
+                的提示占位。安装包与 ASAR 的内层文件是后续分析的入口。 */}
+            {detail.probes?.some((p) => p.operation === "container-entries") && (
+              <details open>
+                <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
+                  容器条目
+                </summary>
+                <div className="pt-2">
+                  <ListingPanel artifactId={detail.id} view="entries" />
+                </div>
+              </details>
+            )}
             {/* 段表是加载视图，objdump 的节表是链接视图，两者互补。 */}
             <MachoStructure detail={detail} />
             {/* 节表和反汇编默认展开：两者是"看不到就等于没有"的东西——实测用户点开
