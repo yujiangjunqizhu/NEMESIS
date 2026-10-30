@@ -37,6 +37,51 @@ function statusTone(s: EvolutionProposal["status"]): string {
   }
 }
 
+function scopeLabel(scope: string): string {
+  if (scope === "planner") return "planner";
+  if (scope === "worker") return "worker";
+  return "planner 与 worker";
+}
+
+function overlayState(p: EvolutionProposal, overlay?: PromptOverlay): string {
+  if (overlay) return `已生效 · 已注入 ${overlay.use_count} 次`;
+  if (p.status === "rolled_back") return "已回滚 · 不再注入";
+  if (p.status === "applied") return "已应用 · 当前没有活跃提示";
+  return "未生效";
+}
+
+// ProposalChange 把「这条提案到底改了什么」摊开：注入到哪个角色的提示、实际追加的
+// 文本、当前是否生效以及被注入次数。只展示提案正文容易让人以为它只是一块看板。
+function ProposalChange({ p, overlay }: { p: EvolutionProposal; overlay?: PromptOverlay }) {
+  const scope = scopeLabel(p.target_scope);
+  // 与 agent/learnings.go 的 clipText(content, 600) 对齐。
+  const clipped = p.content.length > 600 ? p.content.slice(0, 600) + "…" : p.content;
+  return (
+    <details className="bg-muted/20 rounded-md border px-3 py-2 text-xs">
+      <summary className="text-muted-foreground cursor-pointer select-none">
+        具体改动：追加到 {scope} 的系统提示 · {overlayState(p, overlay)}
+      </summary>
+      <div className="mt-2 grid gap-1.5">
+        <p className="text-muted-foreground">
+          应用前不注入；应用后在 {scope} 每次运行的系统提示末尾追加下面这段（最多同时注入 5 条，
+          与当前证据冲突时以证据为准）：
+        </p>
+        <pre className="bg-background overflow-auto rounded p-2 font-mono text-[11px] whitespace-pre-wrap">
+          {`【自我进化提示（平台从已验证经验自动生成并应用；与当前证据冲突时以证据为准）】：\n- ${clipped}`}
+        </pre>
+        <p className="text-muted-foreground">
+          作用域：{p.target_scope} · 状态：{STATUS_LABEL[p.status]}
+          {p.applied_at ? ` · 应用时间：${new Date(p.applied_at).toLocaleString()}` : ""}
+          {p.status === "rolled_back" && p.rolled_back_at
+            ? ` · 回滚时间：${new Date(p.rolled_back_at).toLocaleString()}`
+            : ""}
+          {overlay?.last_used_at ? ` · 最近注入：${new Date(overlay.last_used_at).toLocaleString()}` : ""}
+        </p>
+      </div>
+    </details>
+  );
+}
+
 export default function EvolutionPage() {
   const [data, setData] = React.useState<EvolutionReply | null>(null);
   const [loading, setLoading] = React.useState(false);
@@ -189,6 +234,7 @@ export default function EvolutionPage() {
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <p className="text-sm whitespace-pre-wrap">{p.content}</p>
+                <ProposalChange p={p} overlay={overlays.find((o) => o.proposal_id === p.id)} />
                 <div className="flex gap-2">
                   {(p.status === "draft" || p.status === "rolled_back") && (
                     <Button size="sm" onClick={() => apply(p)} disabled={busy === `apply-${p.id}`}>
