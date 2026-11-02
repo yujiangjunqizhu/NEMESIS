@@ -182,7 +182,11 @@ func (s *Server) admitTaskWhen(t *Task, mode string, requirePaused bool) (queued
 	}
 
 	status := lifecycle.Status
-	if wasTerminal {
+	// 恢复终态/暂停任务，或首次准入一个 created 任务时，实际已经开跑，
+	// 必须把 status 落成 running；排队态由 queued 字段表达，不靠 status。
+	// 旧代码只在 wasTerminal 时写 running，于是任务实际在跑（worker 有活动）
+	// 但 UI/DB 一直显示 created。
+	if wasTerminal || wasPaused || (lifecycle.Status == "created" && !shouldQueue) {
 		status = "running"
 	}
 	if err := s.m.ApplyTaskAdmission(t.ID, lifecycle.Status, status, shouldQueue, mode, wasQueued); err != nil {

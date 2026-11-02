@@ -1336,7 +1336,7 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 	return writeTool("report_finding", "记录确认的漏洞，用 evidence 提供命令输出、日志等可验证证据。任务上下文传当前 intent_id。返回的 finding_id 是独立漏洞记录 ID，finding_node_id 是探索节点 ID（第一行保留该节点编号）。", obj(map[string]any{
 		"vulnclass": str("漏洞类别"), "name": str("漏洞名称"), "severity": str("critical|high|medium|low"), "summary": str("发现摘要"),
 		"intent_id": idp("当前任务的意图 id"), "asset_ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "受影响资产 id"},
-		"artifact_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：这条漏洞来自哪些交付产物 id（list_artifacts 返回的 id）。任务里尽量传；逆向对话会自动带上当前产物，不必手填。"},
+		"artifact_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "可选：这条漏洞来自哪些交付产物 id（list_artifacts 返回的 id）。任务会默认合并本任务挂的产物；逆向对话会自动带上当前产物，不必手填。"},
 		"evidence":         str("证据/PoC 文本"),
 		"report":           str("可选：详细报告（Markdown 全文）。逆向工作台对话里登记的漏洞没有任务上下文，不会有 reporter 智能体替你补写——这种场景强烈建议直接填完整报告。"),
 		"evidence_hint_id": idp("可选：本任务中对应此漏洞的提示节点 ID，自动携带其结构化 traffic_refs；不能引用继承提示或其他漏洞的提示"),
@@ -1447,7 +1447,24 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 			return actool.Errorf(err.Error()), nil
 		}
 		// 产物关联（任务侧）：模型从 list_artifacts 拿到 id 后传进来。
+		// 任务本身挂了交付产物时，即使模型漏传也要补齐——逆向工作台按
+		// artifact_ids 过滤「该产物下的漏洞」，漏挂会让已确认的 finding 在
+		// 产物页完全不可见（实测：任务里报了漏洞，产物页仍是 0）。
 		artIDs := pidList(a.ArtifactIDs)
+		if t.taskID > 0 {
+			if taskArts, aerr := t.ts.ListTaskArtifacts(t.taskID); aerr == nil {
+				seen := make(map[int64]bool, len(artIDs))
+				for _, id := range artIDs {
+					seen[id] = true
+				}
+				for _, art := range taskArts {
+					if art != nil && !seen[art.ID] {
+						artIDs = append(artIDs, art.ID)
+						seen[art.ID] = true
+					}
+				}
+			}
+		}
 		artifactsLinked := false
 		if len(artIDs) > 0 && recorded.FindingID > 0 {
 			if _, aerr := t.ts.SetFindingArtifacts(recorded.FindingID, artIDs); aerr == nil {

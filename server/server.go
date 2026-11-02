@@ -1678,6 +1678,25 @@ var (
 	reDomain = regexp.MustCompile(`\b((?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})(?::(\d{1,5}))?`)
 )
 
+// isLikelyFileName reports whether a dotted token is a file name that happens
+// to look like a hostname (WorkBuddy-5.8.3.exe). Task descriptions for reverse
+// work are full of these; seeding them as web targets creates bogus assets.
+func isLikelyFileName(host string) bool {
+	i := strings.LastIndexByte(host, '.')
+	if i < 0 || i == len(host)-1 {
+		return false
+	}
+	switch strings.ToLower(host[i+1:]) {
+	case "exe", "dll", "sys", "dylib", "bin", "elf", "o", "a", "lib",
+		"zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst",
+		"apk", "ipa", "dmg", "pkg", "deb", "rpm", "iso", "img", "msi", "msix", "appx",
+		"asar", "js", "mjs", "cjs", "ts", "json", "txt", "md", "pdf",
+		"doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "py", "sh", "ps1", "bat", "cmd":
+		return true
+	}
+	return false
+}
+
 // parseTarget extracts a target (scheme, host, port) from free text, supporting
 // full URLs, IP[:port] and domain[:port]. ok=false when nothing parseable.
 func parseTarget(text string) (scheme, host string, port int, ok bool) {
@@ -1690,13 +1709,21 @@ func parseTarget(text string) (scheme, host string, port int, ok bool) {
 			return scheme, host, port, true
 		}
 	}
-	if m := reIPPort.FindStringSubmatch(text); m != nil {
-		host = m[1]
-		port = portOr(m[2], 80)
-		return schemeForPort(port), host, port, true
+	// 文本里的版本号/文件名经常长得像 IPv4（如 5.8.3.41334564 里的
+	// 5.8.3.413）。只有 net.ParseIP 认可的地址才可能是目标；否则落到下面
+	// 的域名分支，避免在资产图里凭空造出一个 http://5.8.3.413 站点。
+	for _, m := range reIPPort.FindAllStringSubmatch(text, -1) {
+		if ip := net.ParseIP(m[1]); ip != nil && ip.To4() != nil {
+			host = m[1]
+			port = portOr(m[2], 80)
+			return schemeForPort(port), host, port, true
+		}
 	}
-	if m := reDomain.FindStringSubmatch(text); m != nil {
+	for _, m := range reDomain.FindAllStringSubmatch(text, -1) {
 		host = strings.ToLower(m[1])
+		if isLikelyFileName(host) {
+			continue
+		}
 		if m[2] == "" {
 			return "https", host, 443, true
 		}

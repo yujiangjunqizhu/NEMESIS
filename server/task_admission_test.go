@@ -84,6 +84,92 @@ func TestAdmitAlreadyRunningTaskDoesNotQueueAfterLimitDecrease(t *testing.T) {
 	}
 }
 
+// A freshly created task admitted without queueing must be persisted as running.
+// Before this, lifecycle.Status stayed "created" forever: workers ran, but the
+// task list/DB showed "已创建", which made a live task look like it never started.
+func TestAdmitFreshCreatedTaskMarksRunning(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) - skipping", err)
+	}
+	defer m.Close()
+	defer restoreConcurrencySetting(t, m)()
+	if err := m.SetConcurrency(false, defaultConcurrencyLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := m.CreateTask("fresh admission", "start immediately", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
+	if task.Status != "created" {
+		t.Fatalf("CreateTask status=%q, want created", task.Status)
+	}
+
+	s := newAdmissionTestServer(m, nil)
+	queued, err := s.admitTask(task, "bootstrap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued || task.Queued {
+		t.Fatalf("fresh task unexpectedly queued: queued=%v task=%+v", queued, task)
+	}
+	if task.Status != "running" {
+		t.Fatalf("in-memory status=%q, want running", task.Status)
+	}
+	stored, err := m.pg.GetTask(mustTaskID(t, task.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.Status != "running" || stored.Queued {
+		t.Fatalf("stored task=%+v, want running and not queued", stored)
+	}
+}
+
+// Resuming a task that was paused while still "created" has the same trap: the
+// worker loops start but the persisted status keeps saying 已创建.
+func TestResumeCreatedTaskMarksRunning(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) - skipping", err)
+	}
+	defer m.Close()
+	defer restoreConcurrencySetting(t, m)()
+	if err := m.SetConcurrency(false, defaultConcurrencyLimit); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := m.CreateTask("paused before first run", "resume now", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
+	if err := m.SetTaskPaused(task.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	s := newAdmissionTestServer(m, nil)
+	s.engine.Pause(task.ID, agent.AbortPausedByUser)
+
+	queued, err := s.admitPausedTask(task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if queued || task.Queued || task.Paused {
+		t.Fatalf("resumed task still queued/paused: queued=%v task=%+v", queued, task)
+	}
+	if task.Status != "running" {
+		t.Fatalf("in-memory status=%q, want running", task.Status)
+	}
+	stored, err := m.pg.GetTask(mustTaskID(t, task.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.Status != "running" || stored.Paused || stored.Queued {
+		t.Fatalf("stored task=%+v, want running and not paused/queued", stored)
+	}
+}
+
 func TestAdmissionDoesNotOverwriteConcurrentTerminalStatus(t *testing.T) {
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
