@@ -10,6 +10,13 @@
 
 ### 变更
 
+- **执行器镜像可重建**：`docker/executor/Dockerfile` 补上构建期 `npm ci` 与编译（此前
+  `node_modules` 被 `.dockerignore` 排除，运行时缺 `zod` 直接起不来）；Node 升到 22
+  （REA 要求 `>=22.19`）；基础镜像升到 Debian 13（gdb 16 / clang 19 / AFL++ 4.21c）；
+  rizin 仅在 x86_64 安装（官方无 Linux arm64 静态包）。`scripts/install_afl_qemu.sh`
+  同步对齐到 AFL++ 4.21c，并补装 `python3-setuptools`（Debian 13 的 Python 3.13 没有
+  `pkg_resources`，QEMU 的 meson 会以此失败）。
+
 - **补丁对比增加函数级差异**：`/api/reverse/compare` 在段/节表之外，按 `objdump` 的符号块
   对指令序列做规范化后哈希，返回新增/删除/修改的函数，把 1-day 的审查范围从整段代码缩到
   几个函数；地址整体平移不会被误判为修改。

@@ -108,6 +108,12 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 `SYS_PTRACE`（`docker-compose.yml` 已加 `cap_add: [SYS_PTRACE]`）。样本放宿主机 `./samples`，
 容器内以只读方式访问 `/samples`。
 
+执行器镜像基于 **Debian 13（trixie）**，随镜像装好 gdb 16 / clang 19 / AFL++ 4.21c / openssh，
+构建期用 Node 22 装好内置 REA 的依赖并编译（见 `docker/executor/Dockerfile`）。注意
+**rizin 只提供 x86_64 静态包，官方没有 Linux arm64 资产**——在 arm64 执行器上，
+`start_rizin_debug_session` 一类的 rizin 工具会如实报不可用（GDB 调试不受影响），需要时
+得从源码构建。
+
 **② 远程执行器（针对异构目标，零代码）**：REA 的 MCP 是 stdio，而平台的 stdio 通道就是
 `exec.Command`，所以 **`command` 可以直接是 `ssh`**。在「系统 → MCP」新增一个 `stdio` 行即可：
 
@@ -188,7 +194,8 @@ Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或�
 详细边界见 [mobile-native](skills/reverse-engineer-anything/references/mobile-native.md)。
 
 **Fuzzing 回答「到底能不能打崩」**：binary 模式用 AFL++ 直接跑 ELF 本体，不需要源码；
-执行器装了 QEMU 模式时自动走 `-Q`（覆盖率引导），否则退回 `-n`（无覆盖率，种子与字典
+执行器装了 QEMU 模式时自动走 `-Q`（覆盖率引导；QEMU 模式由 `scripts/install_afl_qemu.sh`
+按 AFL++ 4.21c 源码构建），否则退回 `-n`（无覆盖率，种子与字典
 决定能走到哪）。source 模式把含 `LLVMFuzzerTestOneInput` 的靶子编译成 libFuzzer+ASan
 靶子，有完整覆盖率。source 模式还能从导出符号一键生成 `bytes/cstring/file/none` 四种
 harness 骨架（模板，编译前需核对真实签名）。两种模式都只在 Linux 执行器里跑，有硬上限
@@ -221,6 +228,11 @@ planner/worker 的运行时提示覆盖，不需要逐条人工审批。来源�
 就把该函数送进观察表单；命中结果（静态地址、运行时地址、参数寄存器、调用栈）落库后可在
 「运行」页签回看，刷新不丢。地址换算由平台完成（REA 同时给出 `file_address` 与
 `load_address`），不需要自己解 PIE。
+
+**Windows 运行时无法在本机的 macOS/Linux Docker 里跑**（macOS 上的 Docker 只能跑 Linux
+容器，也没有内置 Windows VM）：要么把 `NEMESIS_WIN_OBSERVE_CMD` 指向一台真实/远程 Windows
+主机（OpenSSH + CDB，见 `scripts/windows/remote_observe.sh`），要么用 CI 的
+`windows-debugger` 作业做自检；Windows 的 `nemesis.exe` 本身仍由 CI 交叉编译发布。
 
 关于**运行观察**的边界，界面上也写明了：
 
