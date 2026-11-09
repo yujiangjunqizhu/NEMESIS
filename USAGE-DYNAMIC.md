@@ -212,12 +212,42 @@ REA 不负责下载；换机器时把路径配到同一环境变量即可。
 调用 wrapper，wrapper 负责把样本送到 Windows 主机、用 CDB/WinDbg 跑一次观察，并按
 `server/reversewin.go` 注释里的同形 JSON 返回（`process` / `breakpoints` / `events`）。
 请求包含 `artifact_path`、`artifact_sha256`、`arguments`、`environment`、
-`breakpoints`、`duration_ms`、`max_events`。`scripts/windows/cdb_observe.ps1` 给出了
-Windows 侧骨架。没有 wrapper 时，PE 的运行观察返回 `windows_debugger_unconfigured`，
-并提示如何配置；不要把它当成“已验证”。没有 Windows 机器时，CI 的 `windows-debugger`
+`breakpoints`、`duration_ms`、`max_events`。没有 wrapper 时，PE 的运行观察返回
+`windows_debugger_unconfigured`，并提示如何配置；不要把它当成“已验证”。
+
+`scripts/windows/cdb_observe.ps1` 是 Windows 侧适配器，已在 Windows 11 ARM64（QEMU VM，
+CDB 10.0.26100.1）上验证：它同时解析 x64（`rax=`、`# Child-SP`）和 ARM64
+（`x0=`、`RetAddr : Args to Child`）的 CDB 输出，返回断点命中地址、符号、寄存器与调用栈。
+在有 Windows 主机的机器上：
+
+```bash
+export NEMESIS_WIN_HOST=user@windows-host   # 或 ~/.ssh/config 里的别名
+scripts/windows/verify.sh                   # notepad.exe → ntdll!RtlUserThreadStart
+```
+
+`verify.sh` 会把样本 `scp` 到 Windows、通过 wrapper 跑一遍并打印观察 JSON。先把
+`scripts/windows/cdb_observe.ps1` 放到 Windows 的 `C:\nemesis\`（或用 `NEMESIS_WIN_PS1`
+指向实际路径），主机还需要 Win32-OpenSSH 与 CDB。服务端侧的全链路可以再跑一次
+opt-in 测试：
+
+```bash
+NEMESIS_WIN_OBSERVE_CMD="$PWD/scripts/windows/remote_observe.sh" \
+NEMESIS_WIN_HOST=user@windows-host \
+NEMESIS_WIN_LIVE_PE=/path/to/notepad.exe \
+go test ./server -run TestWindowsObserveLive -v -count=1
+```
+
+它走 `runWindowsObservation` → wrapper → `cdb_observe.ps1` → CDB，并断言能力卡显示
+Windows 可用、事件里有符号与寄存器。没有 Windows 机器时，CI 的 `windows-debugger`
 作业会在 `windows-latest` 上找到/安装 CDB，先直接用脚本观察 `notepad.exe`，再跑
-`TestWindowsObserveCDB` 走完整的 Go 路径（`runWindowsObservation` → wrapper → cdb）——
-这验证的是平台适配器与 CDB 协议，不是你的目标样本；完整 NEMESIS Windows 部署仍需自测。
+`TestWindowsObserveCDB` 走完整的 Go 路径——这验证的是平台适配器与 CDB 协议，
+不是你的目标样本；完整 NEMESIS Windows 部署仍需自测。
+
+本地用 QEMU/UTM 起 Windows 11 ARM64 时有两个坑（都已在上面的验证中处理）：virtio-net
+需要 NetKVM 驱动，DISM 离线注入后若设备仍是「未安装」，用
+`pnputil /add-driver C:\Windows\INF\oem*.inf /install` 重新绑定；管理员密钥要写到
+`C:\ProgramData\ssh\administrators_authorized_keys`（`Match Group administrators` 分支），
+而不是用户目录下的 `.ssh/authorized_keys`。
 
 ## 7. 对话转任务与报告
 

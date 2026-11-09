@@ -32,6 +32,13 @@
   外部 CDB wrapper（`NEMESIS_WIN_OBSERVE_CMD`，协议与 PowerShell 骨架见 `scripts/windows/`），
   未配置时返回 `windows_debugger_unconfigured`。没有 Windows 机器时可用 CI 的
   `windows-latest` 作业做 CDB 真机自检。
+- **Windows 外部观察链路已真机验证**：在 Windows 11 ARM64（QEMU VM）+ CDB 10.0.26100.1
+  上跑通 `notepad.exe` 断在 `ntdll!RtlUserThreadStart`（命中地址、34 个寄存器）。
+  `scripts/windows/cdb_observe.ps1` 现在同时解析 x64 与 ARM64 的寄存器/栈格式（此前只认
+  `rax=` 与 `# Child-SP`，ARM64 会退化成空事件）；`remote_observe.sh` 修掉 `-File '...'`
+  的单引号被 cmd 原样传给 PowerShell 导致路径解析失败的问题；新增
+  `scripts/windows/verify.sh` 与 opt-in 的 `TestWindowsObserveLive`，后者走服务端
+  `runWindowsObservation` 全链路并断言能力卡可用。
 - **新增已知 CVE 基准集**：`benchmarks/` 收录 14 个真实上游版本（bash/sudo/pkexec/libwebp/
   OpenSSL/nginx/OpenSSH 等），提供构建 recipe、静态符号检查与执行器内动态检查；当前
   12 个已实测构建、12/12 静态通过，动态 8 个通过（bash、dwebp、nginx、openssl 1.0.1f、

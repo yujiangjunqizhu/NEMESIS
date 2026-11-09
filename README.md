@@ -225,14 +225,39 @@ planner/worker 的运行时提示覆盖，不需要逐条人工审批。来源�
 `NEMESIS_WIN_OBSERVE_CMD` wrapper（协议与 PowerShell/CDB 骨架在 `scripts/windows/`），
 没配置时明确报 `windows_debugger_unconfigured`；Android 运行时走 REA 的 Frida 工具族，
 能力卡会在 `adb` / 设备 / `frida-server` 不满足时直接说明，而不是把静态结论冒充成运行时证据。
-就把该函数送进观察表单；命中结果（静态地址、运行时地址、参数寄存器、调用栈）落库后可在
-「运行」页签回看，刷新不丢。地址换算由平台完成（REA 同时给出 `file_address` 与
-`load_address`），不需要自己解 PIE。
+
+**静态符号 → 运行观察**：在函数详情里点「运行观察」，就把该函数送进观察表单；命中结果
+（静态地址、运行时地址、参数寄存器、调用栈）落库后可在「运行」页签回看，刷新不丢。
+地址换算由平台完成（REA 同时给出 `file_address` 与 `load_address`），不需要自己解 PIE。
 
 **Windows 运行时无法在本机的 macOS/Linux Docker 里跑**（macOS 上的 Docker 只能跑 Linux
-容器，也没有内置 Windows VM）：要么把 `NEMESIS_WIN_OBSERVE_CMD` 指向一台真实/远程 Windows
-主机（OpenSSH + CDB，见 `scripts/windows/remote_observe.sh`），要么用 CI 的
+容器，仓库也没有内置 Windows VM）：把 `NEMESIS_WIN_OBSERVE_CMD` 指向一台真实/远程 Windows
+主机（OpenSSH + CDB，见 `scripts/windows/remote_observe.sh`），或用 CI 的
 `windows-debugger` 作业做自检；Windows 的 `nemesis.exe` 本身仍由 CI 交叉编译发布。
+
+本仓库已在本地 QEMU/UTM 的 Windows 11 ARM64 上验证过这条链路（Win32-OpenSSH + CDB
+arm64）：启动后端时带上 wrapper 与主机参数即可，
+
+```bash
+NEMESIS_WIN_OBSERVE_CMD="$PWD/scripts/windows/remote_observe.sh" \
+NEMESIS_WIN_HOST=re-win ./dev.sh
+```
+
+`re-win` 是 `~/.ssh/config` 里的别名，指向本机 `127.0.0.1:2224` 的 VM。验证脚本是
+`scripts/windows/verify.sh`（拉取 `notepad.exe` → 断在 `ntdll!RtlUserThreadStart`）；
+有 wrapper 的机器也可以直接跑
+
+```bash
+NEMESIS_WIN_OBSERVE_CMD="$PWD/scripts/windows/remote_observe.sh" \
+NEMESIS_WIN_HOST=re-win \
+NEMESIS_WIN_LIVE_PE=/path/to/notepad.exe \
+go test ./server -run TestWindowsObserveLive -v -count=1
+```
+
+该测试走服务端的 `runWindowsObservation` → wrapper → `cdb_observe.ps1` → CDB，
+并断言能力卡显示可用、事件里有真实符号与寄存器。VM 自身要注意：virtio-net 需要
+NetKVM 驱动（`pnputil /add-driver C:\Windows\INF\oem*.inf /install` 重新绑定），
+管理员的公钥要放进 `C:\ProgramData\ssh\administrators_authorized_keys`。
 
 关于**运行观察**的边界，界面上也写明了：
 

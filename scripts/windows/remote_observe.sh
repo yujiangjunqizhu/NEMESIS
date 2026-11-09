@@ -60,4 +60,4 @@ PY
 scp -q "$local_req" "${NEMESIS_WIN_HOST}:${remote_req}"
 
 ssh -o BatchMode=yes "$NEMESIS_WIN_HOST" \
-  "powershell -NoProfile -ExecutionPolicy Bypass -File '${ps1}' -RequestPath '${remote_req}'"
+  "powershell -NoProfile -ExecutionPolicy Bypass -File \"${ps1}\" -RequestPath \"${remote_req}\""

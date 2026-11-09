@@ -1,9 +1,9 @@
-# CDB observation adapter (Windows side) — template
+# CDB observation adapter (Windows side)
 #
-# STATUS: skeleton. It has not been run against a Windows host from this
-# repository. Treat it as the contract plus the parsing skeleton, not as a
-# turnkey WinDbg integration. Verify on your own authorized Windows host before
-# relying on it.
+# Verified on Windows 11 ARM64 (QEMU) with CDB 10.0.26100.1: notepad.exe stops at
+# ntdll!RtlUserThreadStart with registers and one stack frame. The parser handles
+# both x64 (rax=..., "# Child-SP") and ARM64 (x0=..., "RetAddr : Args to Child")
+# output shapes.
 #
 # The NEMESIS backend invokes a host-side wrapper configured by
 # NEMESIS_WIN_OBSERVE_CMD. That wrapper must place the sample on the Windows
@@ -45,7 +45,7 @@ $cmdFile = [IO.Path]::GetTempFileName()
 $outFile = [IO.Path]::GetTempFileName()
 $errFile = [IO.Path]::GetTempFileName()
 try {
-    $lines = @('.lines off', '.symfix', '.reload')
+    $lines = @('.symfix', '.reload')
     foreach ($bp in $breakpoints) { $lines += ('bp ' + $bp) }
     $lines += 'g'
     $lines += 'r'
@@ -67,38 +67,76 @@ try {
     if (-not $text) { $text = '' }
     $linesOut = $text -split "`r?`n"
 
-    # Registers: CDB prints "rax=0000000000000000 rbx=..." on one line.
+    # Registers: CDB prints one "name=value" group per line, x64 (rax=...) or
+    # ARM64 (x0=..., pc=...). Collect every register line the dump contains.
     $registers = @()
-    $regLine = $linesOut | Where-Object { $_ -match '^\s*rax=' } | Select-Object -First 1
-    if ($regLine) {
-        foreach ($m in [regex]::Matches($regLine, '([a-z][a-z0-9]{1,4})=([0-9a-fA-F`]+)')) {
+    foreach ($line in $linesOut) {
+        if ($line -notmatch '^\s*[a-z][a-z0-9]{1,4}=[0-9a-fA-F`]+') { continue }
+        foreach ($m in [regex]::Matches($line, '([a-z][a-z0-9]{1,4})=([0-9a-fA-F`]+)')) {
             $registers += @{ name = $m.Groups[1].Value; value = '0x' + ($m.Groups[2].Value -replace '`', '') }
         }
     }
 
-    # Stack: "00 00000000`0014f000 00007ff6`00101000 module!func+0x12"
+    # Breakpoint hit: "Breakpoint 0 hit" then "module!func:" then the address.
+    $hitSymbol = $null
+    $hitAddress = $null
+    for ($i = 0; $i -lt $linesOut.Count; $i++) {
+        if ($linesOut[$i] -notmatch '^Breakpoint \d+ hit') { continue }
+        for ($j = $i + 1; $j -lt [Math]::Min($i + 6, $linesOut.Count); $j++) {
+            $l = $linesOut[$j].Trim()
+            if ($l -eq '') { continue }
+            if (-not $hitSymbol -and $l -match '^(\S+):$') { $hitSymbol = $matches[1]; continue }
+            if ($hitSymbol -and -not $hitAddress -and $l -match '^([0-9a-f`]{8,})\s') {
+                $hitAddress = '0x' + ($matches[1] -replace '`', '')
+            }
+            break
+        }
+        break
+    }
+
+    # Stack: x64 "00 00000000`0014f000 00007ff6`00101000 module!func+0x12"
+    # under "# Child-SP"; ARM64 "00000000`0014f000 : args : module!func"
+    # under "RetAddr : Args to Child : Call Site".
     $backtrace = @()
-    $inStack = $false
+    $stackX64 = $false
+    $stackArm = $false
     foreach ($line in $linesOut) {
-        if ($line -match '^\s*#\s*Child-SP') { $inStack = $true; continue }
-        if (-not $inStack) { continue }
-        if ($line -match '^\s*[0-9a-f]+\s+([0-9a-f`]+)\s+(\S+)') {
-            $frame = @{
+        if ($line -match '^\s*#\s*Child-SP') { $stackX64 = $true; continue }
+        if ($line -match '^RetAddr\s*:') { $stackArm = $true; continue }
+        if ($stackX64 -and $line -match '^\s*[0-9a-f]+\s+([0-9a-f`]+)\s+(\S+)') {
+            $backtrace += @{
                 load_address = '0x' + ($matches[1] -replace '`', '')
                 file_address = $null
                 module       = $null
                 symbol       = $matches[2]
             }
-            $backtrace += $frame
-            if ($backtrace.Count -ge 12) { break }
+        } elseif ($stackArm -and $line -match '^\s*([0-9a-f`]+)\s*:.*:\s*(\S+)\s*$') {
+            $backtrace += @{
+                load_address = '0x' + ($matches[1] -replace '`', '')
+                file_address = $null
+                module       = $null
+                symbol       = $matches[2]
+            }
         }
+        if ($backtrace.Count -ge 12) { break }
     }
 
     # 某些 CDB/符号配置下 kb 的表头或帧格式会变；只要输出里明确有断点命中，
     # 就先合成一帧，别让整个观察因为解析差异变成“没有事件”。
-    if ($backtrace.Count -eq 0 -and $text -match 'Breakpoint \d+ hit|Break instruction exception') {
-        $backtrace += @{ load_address = ''; file_address = $null; module = $null; symbol = 'breakpoint' }
+    if ($backtrace.Count -eq 0 -and ($hitSymbol -or $text -match 'Break instruction exception')) {
+        $fallbackAddress = if ($hitAddress) { $hitAddress } else { '' }
+        $fallbackSymbol = if ($hitSymbol) { $hitSymbol } else { 'breakpoint' }
+        $backtrace += @{
+            load_address = $fallbackAddress
+            file_address = $null
+            module = $null
+            symbol = $fallbackSymbol
+        }
     }
+
+    $eventAddress = if ($hitAddress) { $hitAddress } elseif ($backtrace.Count -gt 0) { $backtrace[0].load_address } else { '' }
+    $eventSymbol = if ($hitSymbol) { $hitSymbol } elseif ($backtrace.Count -gt 0) { $backtrace[0].symbol } else { 'breakpoint' }
+    $eventModule = if ($eventSymbol -match '^(.*?)!') { $matches[1] } else { $null }
 
     $events = @()
     if ($backtrace.Count -gt 0) {
@@ -106,10 +144,10 @@ try {
             sequence     = 1
             thread_id    = 0
             elapsed_ms   = $elapsed
-            load_address = $backtrace[0].load_address
+            load_address = $eventAddress
             file_address = $null
-            module       = $null
-            symbol       = $backtrace[0].symbol
+            module       = $eventModule
+            symbol       = $eventSymbol
             selector     = $null
             registers    = $registers
             backtrace    = $backtrace
