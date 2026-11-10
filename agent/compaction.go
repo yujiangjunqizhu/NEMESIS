@@ -21,14 +21,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/yujiangjunqizhu/nemesis/db"
 )
 
 // Compactor performs background cold-node compaction for many explorations.
@@ -84,6 +85,12 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 	}
 	go func() {
 		defer c.finish(ts.ID())
+		// 压缩是 detached goroutine：一次 panic 会带走整个后端进程（以及所有在跑的任务）。
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[compaction] exp=%d panic: %v\n%s", ts.ID(), r, debug.Stack())
+			}
+		}()
 		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.maxDur)
 		defer cancel()
 		// 压缩是裸 provider 调用（compress 里直接 prov.Complete），不经过 agentcore
@@ -254,6 +261,11 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 // changed, so any member that has since gone hot (revived) is dropped from the
 // covers set. If the block dissolves below K it is skipped.
 func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, b block, nodeByID map[int64]*db.Node, cvers map[int64]int, generation int) {
+	// The task may have been deleted while this detached compaction was queued.
+	// Check before spending an LLM call.
+	if ok, err := ts.Exists(); err != nil || !ok {
+		return
+	}
 	body, err := c.compress(ctx, g, b, nodeByID)
 	if err != nil {
 		log.Printf("[compaction] compress exp=%d block=%v: %v", ts.ID(), b.Members, err)
@@ -262,6 +274,11 @@ func (c *Compactor) foldBlock(ctx context.Context, ts *db.ExplorationStore, g *c
 	// Re-read fresh state and drop any member that revived while we compressed.
 	fresh, _, err := loadColdGraph(ts)
 	if err != nil {
+		return
+	}
+	// Deletion can land during compression; don't write a digest whose parent
+	// exploration is gone (would be an FK error and a wasted LLM call).
+	if ok, err := ts.Exists(); err != nil || !ok {
 		return
 	}
 	freshHot := fresh.hotSet()

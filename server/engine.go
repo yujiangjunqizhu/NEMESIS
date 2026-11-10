@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,6 +152,16 @@ type Engine struct {
 	// readiness reports whether a global LLM provider is configured — the signal behind
 	// Ready()/the llm_configured indicator. Wired once at startup; nil → not ready.
 	readiness func() bool
+
+	// shuttingDown is set by StopAll so a concurrent Run cannot register new task
+	// routines (and thus new writers) after StopAll snapshotted the runtimes.
+	shuttingDown atomic.Bool
+
+	// finalCancel lets a delete/shutdown cancel the terminal planner round. That round
+	// is deliberately immune to pause, but without this a multi-minute LLM call blocks
+	// task deletion until the drain timeout.
+	finalMu     sync.Mutex
+	finalCancel map[string]context.CancelCauseFunc
 }
 
 type taskRuntime struct {
@@ -193,6 +204,9 @@ func (e *Engine) BeginDelete(taskID string) bool {
 	e.paused.Store(taskID, true)
 	e.deleteMu.Unlock()
 	e.cancelExec(taskID, agent.AbortTaskDeleted)
+	// The terminal planner round ignores pause by design; delete must still cancel it
+	// so cleanup isn't blocked behind a multi-minute LLM call.
+	e.cancelFinalRound(taskID, agent.AbortTaskDeleted)
 	return true
 }
 
@@ -207,6 +221,8 @@ func (e *Engine) AbortDelete(taskID string, keepPaused bool) {
 		e.paused.Delete(taskID)
 	}
 	e.deleteMu.Unlock()
+	// A terminal planner round cancelled by BeginDelete is not restarted: the task is
+	// already timeout-terminal, and the round only produces a farewell summary.
 	if !keepPaused && e.m != nil {
 		if t, ok := e.m.Task(taskID); ok {
 			t.Notify()
@@ -237,8 +253,19 @@ func (e *Engine) registerTaskRoutines(parent context.Context, taskID string, cou
 func runTaskRoutine(rt *taskRuntime, fn func(context.Context)) {
 	go func() {
 		defer rt.wg.Done()
+		// 编排层没有 guardPanic 覆盖：一次 DB/回调 panic 会带走整个后端进程和
+		// 所有在跑的任务。宁可让这条循环死掉并留下日志，也不要整进程退出。
+		defer recoverBackground("task routine")
 		fn(rt.ctx)
 	}()
+}
+
+// recoverBackground turns a panic in a detached goroutine into a log line. Use it
+// on every background entry point that is not already covered by a recover.
+func recoverBackground(scope string) {
+	if r := recover(); r != nil {
+		log.Printf("[panic] %s: %v\n%s", scope, r, debug.Stack())
+	}
 }
 
 // StopTask permanently stops every long-lived goroutine and removes all Engine
@@ -265,6 +292,7 @@ func (e *Engine) StopTask(taskID string) {
 //
 // **Wait 是关键**：只 cancel 不 Wait 仍然是竞态，清理照样会撞上正在写的 worker。
 func (e *Engine) StopAll() {
+	e.shuttingDown.Store(true)
 	e.runtimeMu.Lock()
 	ids := make([]string, 0, len(e.runtimes))
 	for id := range e.runtimes {
@@ -282,6 +310,7 @@ func (e *Engine) StopAll() {
 // 全部返回、清掉所有按任务累积的内存状态。删除标记不在这里管，由 StopTask 自己维护。
 func (e *Engine) stopTask(taskID string, cause error) {
 	e.cancelExec(taskID, cause)
+	e.cancelFinalRound(taskID, cause)
 	e.runtimeMu.Lock()
 	rt := e.runtimes[taskID]
 	if rt != nil {
@@ -290,6 +319,12 @@ func (e *Engine) stopTask(taskID string, cause error) {
 	e.runtimeMu.Unlock()
 	if rt != nil {
 		rt.wg.Wait()
+	}
+	// Detached operations (human direct intents, goal decomposition) are counted in
+	// inflight but not in rt.wg. Wait for them before deleting the counter, or
+	// Manager.Close would call pg.Close while they still write.
+	if !e.waitInflight(taskID, 10*time.Second) {
+		log.Printf("[engine] task %s 关停时仍有 %d 个操作未退出（继续关停）", taskID, e.inflightCount(taskID))
 	}
 
 	e.execMu.Lock()
@@ -328,6 +363,49 @@ func (e *Engine) cancelExec(taskID string, cause error) {
 		cancel(cause)
 	}
 	e.execMu.Unlock()
+}
+
+// registerFinalRound records the cancel func for the terminal planner round.
+func (e *Engine) registerFinalRound(taskID string, cancel context.CancelCauseFunc) {
+	e.finalMu.Lock()
+	if e.finalCancel == nil {
+		e.finalCancel = map[string]context.CancelCauseFunc{}
+	}
+	e.finalCancel[taskID] = cancel
+	e.finalMu.Unlock()
+}
+
+func (e *Engine) finishFinalRound(taskID string) {
+	e.finalMu.Lock()
+	delete(e.finalCancel, taskID)
+	e.finalMu.Unlock()
+}
+
+// cancelFinalRound cancels the terminal planner round. Pause deliberately does not
+// call this; delete and shutdown do.
+func (e *Engine) cancelFinalRound(taskID string, cause error) {
+	e.finalMu.Lock()
+	cancel := e.finalCancel[taskID]
+	e.finalMu.Unlock()
+	if cancel != nil {
+		cancel(cause)
+	}
+}
+
+// waitInflight polls a task's admitted-operation counter until it drains or the
+// timeout elapses. Detached operations (human intents, goal decomposition) hold
+// this counter but are not in taskRuntime.wg.
+func (e *Engine) waitInflight(taskID string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if e.inflightCount(taskID) <= 0 {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // Resume un-pauses a task and nudges a fresh planning round. The next exec under
@@ -529,10 +607,13 @@ func (e *Engine) SteerWork(intentID int64, msg string) error {
 	if strings.TrimSpace(msg) == "" {
 		return fmt.Errorf("纠偏消息不能为空")
 	}
+	// Check and append must be atomic: detachWork removes the work AND its steerBox
+	// under workMu → steerMu. Unlocking between the check and the append lets a
+	// finishing work delete the queue in between, leaving the message undrained
+	// (or delivered to the next run that reuses this intent id).
 	e.workMu.Lock()
-	running := e.work[intentID] != nil
-	e.workMu.Unlock()
-	if !running {
+	defer e.workMu.Unlock()
+	if e.work[intentID] == nil {
 		return fmt.Errorf("意图 %d 当前没有运行中的 work（可能已结束或未被领取）", intentID)
 	}
 	e.steerMu.Lock()
@@ -817,6 +898,9 @@ func (e *Engine) ReadyFor(t *Task) bool {
 // but no-op until an LLM is configured (so a task created while idle picks up
 // automatically once LLM is set from the UI).
 func (e *Engine) Run(ctx context.Context, t *Task) {
+	if e.shuttingDown.Load() {
+		return // shutdown already snapshotted the runtimes; don't register new writers
+	}
 	workers := e.m.Workers()
 	e.deleteMu.RLock()
 	if e.IsDeleting(t.ID) {
@@ -888,10 +972,8 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				break drain
 			}
 		}
-		planner, _ := e.snapshotFor(t)
-		if planner == nil {
-			return // idle until LLM configured
-		}
+		// In-memory gates first: don't pay a DB query (snapshotFor → GetAgentByKey)
+		// on every wake-up of a paused/terminal task.
 		if e.IsPaused(t.ID) {
 			return // user-paused: don't plan
 		}
@@ -908,6 +990,10 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// 触发常规规划轮;终局那一轮由协调器(settleTask)直接驱动,不走这里。
 		if e.isSettling(t.ID) {
 			return
+		}
+		planner, _ := e.snapshotFor(t)
+		if planner == nil {
+			return // idle until LLM configured
 		}
 		// goalless（人工直投）分支：任务已无 open 目标时 planner 不跑——跑了会重判
 		// met→cancelExec 杀掉用户经主 agent 直投的意图。是否结束改由 frontier 决定：
@@ -991,13 +1077,8 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 			return
 		default:
 		}
-		_, worker := e.snapshotFor(t)
-		if worker == nil {
-			if sleepCtx(ctx, 1500*time.Millisecond) {
-				return
-			}
-			continue
-		}
+		// Cheap in-memory gates first: a terminal/paused task must not hit the DB
+		// (snapshotFor → GetAgentByKey) on every 1s tick for the rest of the process.
 		if e.IsPaused(t.ID) {
 			if sleepCtx(ctx, 1000*time.Millisecond) {
 				return
@@ -1018,6 +1099,13 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 				return
 			}
 			continue // 任务已终态(done/failed/timeout):停止领取遗留意图,别在完成后空跑 frontier
+		}
+		_, worker := e.snapshotFor(t)
+		if worker == nil {
+			if sleepCtx(ctx, 1500*time.Millisecond) {
+				return
+			}
+			continue
 		}
 		if !e.beginTaskOperation(t.ID) {
 			return
@@ -1279,6 +1367,7 @@ func (e *Engine) runDetachedIntent(ctx context.Context, t *Task, intentID int64,
 	release = false // ownership of the admission passes to the goroutine
 	go func() {
 		defer e.decInflight(t.ID)
+		defer recoverBackground("detached intent")
 		e.runIntent(ctx, t, "chat", worker, node, requestID, agentMessage)
 	}()
 	return nil

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,7 +31,14 @@ func (s *Server) runGDBObservationInExecutor(ctx context.Context, a *db.Artifact
 		probe.Status = "unavailable"
 		probe.Code = "executor_unavailable"
 		probe.Message = "Linux 观察需要 GDB；本机不是 Linux，且 Linux 执行器没有运行"
-		probe.Remediation = "启动执行器：docker compose -f docker-compose.executor.yml up -d --build executor"
+		probe.Remediation = s.executor().Hint()
+		return probe
+	}
+	if out, _ := s.executorRun(ctx, "command -v gdb"); strings.TrimSpace(out) == "" {
+		probe.Status = "unavailable"
+		probe.Code = "debugger_missing"
+		probe.Message = "执行器里找不到 gdb；Linux 观察需要 GDB"
+		probe.Remediation = s.executor().Hint()
 		return probe
 	}
 
@@ -97,12 +103,9 @@ func (s *Server) runGDBObservationInExecutor(ctx context.Context, a *db.Artifact
 		return probe
 	}
 
-	cpCtx, cpCancel := context.WithTimeout(ctx, 30*time.Second)
-	cpOut, cpErr := exec.CommandContext(cpCtx, "docker", "cp", script, "nemesis-executor:"+dir+"/gdb_observe.py").CombinedOutput()
-	cpCancel()
-	if cpErr != nil {
+	if err := s.executor().CopyIn(ctx, script, dir+"/gdb_observe.py"); err != nil {
 		probe.Status = "error"
-		probe.Message = "复制 GDB 脚本到执行器失败：" + firstLine(string(cpOut)+" "+cpErr.Error(), 300)
+		probe.Message = "复制 GDB 脚本到执行器失败：" + firstLine(err.Error(), 300)
 		return probe
 	}
 

@@ -7,7 +7,7 @@
 | 运行观察 | 要知道某个函数被调用时参数/返回/调用栈是什么（真机） | 右栏「运行」→「开始观察」 | macOS: LLDB；Linux ELF: GDB（macOS 上自动路由进 Linux 执行器） |
 | 模拟执行 | 只要一个纯函数的结果（校验/解密/解析），不想跑整程序 | 右栏「模拟执行（Unicorn）」 | `python3` + `unicorn`（PE 还需 `pefile`） |
 | 受控运行 | 想看样本启动后做了什么，但要求断网/只读 | 右栏「受控运行（沙箱）」 | macOS: `sandbox-exec`；Linux: `bubblewrap` + 用户命名空间 |
-| Fuzzing | 要确认畸形输入能不能把样本打崩 | 右栏「Fuzz」 | Linux 执行器（AFL++ / clang） |
+| Fuzzing | 要确认畸形输入能不能把样本打崩（实验性） | 右栏「Fuzz」 | Linux 执行器（AFL++） |
 
 ## 0. 先看「本机能力」
 
@@ -40,49 +40,45 @@ pefile）、受控运行（sandbox-exec / bubblewrap + 用户命名空间）、�
   不会假装本机观察成功。Mach-O 仍走 LLDB。
 - 观察本身不套沙箱：LLDB 的进程归属跟踪依赖 setuid `ps`，沙箱里无法 exec。
 
-## 2. 有界 fuzzing（源码 / 纯二进制）
+## 2. 有界 fuzzing（仅二进制 · 实验性）
 
 路径：`/reverse` → 选中产物 → 右栏「Fuzz」。
 
-两种模式：
+**binary**：AFL++ 直接跑 ELF 本体。不需要源码，闭源样本也能用。执行器里有
+`afl-qemu-trace` 时自动用 `-Q`（QEMU 覆盖率引导）；没有时退回 `-n`（dumb mode，
+无覆盖率反馈，变异是“盲”的，能走到哪里取决于种子和字典）。非 ELF（PE/Mach-O）
+会被拒绝，并提示需要对应平台执行器；执行器架构与目标不一致（例如 aarch64 执行器
+上跑 x86_64 样本）会直接报错，而不是给出误导性的 clean。装 QEMU 模式：
 
-- **binary**：AFL++ 直接跑 ELF 本体。不需要源码，闭源样本也能用。执行器里有
-  `afl-qemu-trace` 时自动用 `-Q`（QEMU 覆盖率引导）；没有时退回 `-n`（dumb mode，
-  无覆盖率反馈，变异是“盲”的，能走到哪里取决于种子和字典）。非 ELF（PE/Mach-O）
-  会被拒绝，并提示需要对应平台执行器。装 QEMU 模式：
+```bash
+./scripts/install_afl_qemu.sh
+```
 
-  ```bash
-  ./scripts/install_afl_qemu.sh
-  ```
+它只在执行器容器里构建一次（约十分钟），装到 `/opt/afl-qemu`；容器重建后需重跑。
 
-  它只在执行器容器里构建一次（约十分钟），装到 `/opt/afl-qemu`；容器重建后需重跑。
-- **source**：把含 `LLVMFuzzerTestOneInput` 的靶子源码编译成 libFuzzer + ASan，覆盖率反馈
-  完整，适合从样本里逆出格式后做定向挖掘。源码由分析者/智能体提供，平台不代写。
-  不想手写入口时，用面板里的「从符号生成 harness」：填导出函数名，选
-  `bytes` / `cstring` / `file` / `none` 四种入参形态之一，平台生成可编译的骨架并填入源码框。
-  它是**模板而非类型推断**——平台不知道真实签名，编译前必须按头文件/反编译结果核对
-  `extern` 声明；符号表里找不到该函数时会给出提示。
+> source 模式与「从符号生成 harness」已移除：它们只编译一段独立的 libFuzzer 靶子，
+> **不链接也不运行产物本身**，证明的是重写代码而不是样本，容易把 harness 的崩溃
+> 误当成样本漏洞。需要函数级回答时用「模拟执行」或「运行观察」。
 
 参数：
 
-- `argv`：binary 模式的命令行，`@@` 是输入文件占位符（默认 `@@`）；勾选 stdin 后不能含 `@@`。
-- 种子：每行一个。binary 模式强依赖种子；没有合法文件头时很难打进解析路径。
-- 字典：每行一个 token（`GET `、`../` 等）；会同时用于 AFL++ 和 libFuzzer。
+- `argv`：命令行，`@@` 是输入文件占位符（默认 `@@`）；勾选 stdin 后不能含 `@@`。
+- 种子：每行一个。强依赖种子；没有合法文件头时很难打进解析路径。
+- 字典：每行一个 token（`GET `、`../` 等），喂给 AFL++。
 - 单次超时、总时长：上限分别 30s / 600s；平台最多每轮归因 5 个崩溃。
 
 结果：
 
-- `ok`：AFL/libFuzzer 保存了崩溃；平台用 gdb 复现，按“信号 + 崩溃点”去重后展示，
+- `ok`：AFL 保存了崩溃；平台用 gdb 复现，按“信号 + 崩溃点”去重后展示，
   并把输入复制到执行器 `/var/crash/fuzz/...`（宿主机 `data/executor/...` 可见）。
 - `clean`：到时间没观察到崩溃——不是“没有漏洞”，只说明这组种子/字典没打到。
-- 纯二进制模式会有大量重复崩溃样本；去重后仍可能把栈被踩坏的不同位置分开列。
+- 这是崩溃分诊，不是漏洞证明：大量重复崩溃样本会被去重，栈被踩坏时不同位置也会分开列。
 
-API 也可以直接调；`seed_inputs_base64` 用来携带任意字节，`env` 可传 `ASAN_OPTIONS` 等：
+API 也可以直接调；`seed_inputs_base64` 用来携带任意字节：
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"mode":"binary","seconds":60,"seed_inputs":["RIFF....WEBP"],"args":["@@"],
-       "env":{"ASAN_OPTIONS":"abort_on_error=1"}}' \
+  -d '{"mode":"binary","seconds":60,"seed_inputs":["RIFF....WEBP"],"args":["@@"]}' \
   http://127.0.0.1:8787/api/reverse/artifacts/<artifact-id>/fuzz
 ```
 
@@ -214,6 +210,16 @@ REA 不负责下载；换机器时把路径配到同一环境变量即可。
 请求包含 `artifact_path`、`artifact_sha256`、`arguments`、`environment`、
 `breakpoints`、`duration_ms`、`max_events`。没有 wrapper 时，PE 的运行观察返回
 `windows_debugger_unconfigured`，并提示如何配置；不要把它当成“已验证”。
+
+本机现成的 Windows 11 ARM64 VM 在 **`tools/winvm/`**（gitignored，含 `win11.qcow2`、
+启动脚本与 CDB wrapper）。启动：
+
+```bash
+tools/winvm/run-win11-boot2.sh       # headless QEMU，SSH 转发 127.0.0.1:2224
+export NEMESIS_WIN_OBSERVE_CMD="$PWD/tools/winvm/win-observe-wrapper.sh"
+export NEMESIS_WIN_HOST=re-win
+tools/winvm/verify-win-observe.sh    # notepad.exe → ntdll!RtlUserThreadStart
+```
 
 `scripts/windows/cdb_observe.ps1` 是 Windows 侧适配器，已在 Windows 11 ARM64（QEMU VM，
 CDB 10.0.26100.1）上验证：它同时解析 x64（`rax=`、`# Child-SP`）和 ARM64

@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -22,28 +21,26 @@ func decodeB64(s string) ([]byte, error) {
 }
 
 // =====================================================================
-// 纯二进制 fuzzing（无源码 / 无插桩）
+// 二进制 fuzzing（AFL++，实验性）
 // =====================================================================
 //
-// 源码级 libFuzzer 要求智能体先写出 LLVMFuzzerTestOneInput 靶子；闭源样本没有
-// 这个条件。这里用执行器里的 AFL++「dumb mode」（-n）直接跑 ELF 本体：没有覆盖
-// 率反馈，靠种子与字典把变异引到解析路径上，靠信号判定崩溃。
+// 用执行器里的 AFL++ 直接跑 ELF 本体：有 qemu_mode 时走 -Q 拿覆盖率反馈，
+// 否则退回 -n（dumb mode，靠种子与字典把变异引到解析路径上）。
 //
-// 这是诚实的能力边界——能回答「这个二进制在畸形输入下会不会崩」，不能回答
-// 「覆盖率走到哪」。有源码时仍应优先用源码模式生成插桩靶子。
+// 这是崩溃分诊，不是漏洞证明——能回答「这个二进制在畸形输入下会不会崩」，
+// 不能回答「覆盖率走到哪」，也不覆盖 PE / Mach-O / 不同架构的 ELF。
 //
-// 安全边界与 observe 相同：样本只在 Linux 执行器容器里执行；目标路径先核对
-// SHA-256 再运行；AFL 的输出目录每次重建，崩溃样本复制到 /var/crash 供取证。
+// 安全边界与 observe 相同：样本只在执行器里执行；目标路径先核对 SHA-256 再运行；
+// 每次会话使用独立目录，崩溃样本复制到 /var/crash 供取证。
 
 const (
-	binFuzzRoot        = "/tmp/nemesis-fuzzbin"
-	binFuzzMaxTarget   = 512 << 20
-	binFuzzMaxSeed     = 64 << 10
-	binFuzzMaxSeeds    = 16
-	binFuzzMaxDict     = 200
-	binFuzzMaxCrash    = 20 // 参与归因的候选上限（AFL 无覆盖率时会存上千份重复崩溃）
-	binFuzzReported    = 5  // 去重后展示的崩溃上限
-	binFuzzExecTimeout = 30 * time.Second
+	binFuzzRoot      = "/tmp/nemesis-fuzzbin"
+	binFuzzMaxTarget = 512 << 20
+	binFuzzMaxSeed   = 64 << 10
+	binFuzzMaxSeeds  = 16
+	binFuzzMaxDict   = 200
+	binFuzzMaxCrash  = 20 // 参与归因的候选上限（AFL 无覆盖率时会存上千份重复崩溃）
+	binFuzzReported  = 5  // 去重后展示的崩溃上限
 )
 
 type fuzzDirs struct {
@@ -63,6 +60,14 @@ type fuzzToolchain struct {
 }
 
 func (s *Server) detectFuzzToolchain(ctx context.Context) fuzzToolchain {
+	s.fuzzToolMu.Lock()
+	if s.fuzzTool.AFLPath != "" && time.Since(s.fuzzToolAt) < time.Minute {
+		tc := s.fuzzTool
+		s.fuzzToolMu.Unlock()
+		return tc
+	}
+	s.fuzzToolMu.Unlock()
+
 	tc := fuzzToolchain{}
 	out, _ := s.executorRun(ctx, "for p in /tmp/AFLplusplus/afl-fuzz /opt/afl-qemu/afl-fuzz /usr/local/bin/afl-fuzz /usr/bin/afl-fuzz; do [ -x \"$p\" ] && { echo \"$p\"; break; }; done")
 	tc.AFLPath = firstLine(strings.TrimSpace(out), 300)
@@ -92,6 +97,10 @@ func (s *Server) detectFuzzToolchain(ctx context.Context) fuzzToolchain {
 		tc.QEMU = true
 		tc.AFLDir = qemuDir
 	}
+	s.fuzzToolMu.Lock()
+	s.fuzzTool = tc
+	s.fuzzToolAt = time.Now()
+	s.fuzzToolMu.Unlock()
 	return tc
 }
 
@@ -102,6 +111,34 @@ func defaultFuzzDirs() fuzzDirs {
 		out:    binFuzzRoot + "/out",
 		target: binFuzzRoot + "/target",
 	}
+}
+
+// fuzzDirsFor gives each fuzz session its own tree. Fixed paths let two
+// concurrent sessions delete each other's corpus/artifacts and swap the target
+// binary between attribution and replay.
+func fuzzDirsFor(runID string) fuzzDirs {
+	root := binFuzzRoot + "-" + runID
+	return fuzzDirs{
+		root:   root,
+		in:     root + "/in",
+		out:    root + "/out",
+		target: root + "/target",
+	}
+}
+
+func newFuzzRunID() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 10)
+}
+
+// cleanupExecutorDir removes a per-session directory after the run. Uses a fresh
+// background context: the request context is often already cancelled by then.
+func (s *Server) cleanupExecutorDir(dir string) {
+	if strings.TrimSpace(dir) == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, _ = s.executorRun(ctx, "rm -rf "+shellQuote(dir))
 }
 
 // buildBinaryFuzzCommand assembles the AFL++ invocation. It is pure so the
@@ -232,9 +269,30 @@ func substituteInput(args []string, input string) []string {
 }
 
 // fuzzTargetIsContainerPath reports whether an artifact path is already the
-// executor's read-only sample mount.
+// executor's read-only sample mount. Clean first: `/samples/../etc/passwd` is a
+// lexically valid prefix but escapes the mount, so it must not be trusted as a
+// container path.
 func fuzzTargetIsContainerPath(p string) bool {
+	p = filepath.Clean(p)
 	return p == "/samples" || strings.HasPrefix(p, "/samples/")
+}
+
+// executorArchMismatch compares `file -b` output with `uname -m`. Only known
+// architectures are judged; unknown values fall through so we never block a
+// legitimate target on parsing noise.
+func executorArchMismatch(fileKind, executorArch string) (bool, string) {
+	f := strings.ToLower(fileKind)
+	e := strings.ToLower(strings.TrimSpace(executorArch))
+	namesAArch64 := strings.Contains(f, "aarch64") || strings.Contains(f, "arm64")
+	namesX86 := strings.Contains(f, "x86-64") || strings.Contains(f, "x86_64") ||
+		strings.Contains(f, "amd64") || strings.Contains(f, "i386") || strings.Contains(f, "i686")
+	switch {
+	case strings.Contains(e, "aarch64") || strings.Contains(e, "arm64"):
+		return namesX86 && !namesAArch64, "aarch64"
+	case e == "x86_64" || e == "amd64" || strings.Contains(e, "x86"):
+		return namesAArch64 && !namesX86, "x86_64"
+	}
+	return false, ""
 }
 
 // normalizeDictLine accepts both AFL's `name="value"` and a bare token, which
@@ -307,6 +365,7 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 		res.Message = "产物没有文件路径；请在请求里显式给出 target。"
 		return res
 	}
+	target = filepath.Clean(target)
 	// 与登记/观察同一条边界：调用方不能借 target 把任意本机文件送进执行器。
 	// 执行器的只读样本挂载点（/samples/...）是部署时显式配置的，单独放行。
 	if !fuzzTargetIsContainerPath(target) {
@@ -318,7 +377,8 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 		target = resolved
 	}
 
-	d := defaultFuzzDirs()
+	d := fuzzDirsFor(newFuzzRunID())
+	defer s.cleanupExecutorDir(d.root)
 	if out, err := s.executorRun(ctx, "rm -rf "+shellQuote(d.root)+" && mkdir -p "+shellQuote(d.in)+" "+shellQuote(d.out)); err != nil && strings.TrimSpace(out) == "" {
 		res.Message = "无法准备执行器工作目录：" + err.Error()
 		return res
@@ -332,9 +392,22 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 
 	kind, _ := s.executorRun(ctx, "file -b "+shellQuote(containerTarget))
 	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		res.Message = "执行器里没有 file 命令，无法判断目标格式；" + s.executor().Hint()
+		return res
+	}
 	if !strings.Contains(kind, "ELF") {
 		res.Message = fmt.Sprintf("纯二进制 fuzz 目前只支持 Linux ELF；该文件是「%s」。PE 需要 Wine/Windows 执行器，Mach-O 需要 macOS 执行器。", firstLine(kind, 160))
 		return res
+	}
+	// 执行器架构必须与目标一致：aarch64 执行器上的 x86_64 样本会被 exec 直接拒绝，
+	// 若不在这里讲清楚，归因会以「clean / AFL 起不来」的误导性结论收场。
+	if arch, aerr := s.executor().Arch(ctx); aerr == nil {
+		if mismatch, want := executorArchMismatch(kind, arch); mismatch {
+			res.Message = fmt.Sprintf("目标架构与执行器不匹配：目标是「%s」，执行器是 %s。请改用 %s 执行器（NEMESIS_EXECUTOR_MODE/SSH 指过去），或换成同架构样本。",
+				firstLine(kind, 120), arch, want)
+			return res
+		}
 	}
 	if _, err := s.executorRun(ctx, "chmod +x "+shellQuote(containerTarget)); err != nil {
 		res.Message = "无法给目标加执行位：" + err.Error()
@@ -413,7 +486,7 @@ func (s *Server) runBinaryFuzzSession(ctx context.Context, a *db.Artifact, req *
 			saved = "0"
 		}
 		res.Message = fmt.Sprintf("跑完 %d 秒未观察到崩溃（saved_crashes=%s，%s）。"+
-			"能走到哪里取决于种子与字典；有源码时应改用源码模式生成插桩靶子。", seconds, saved, coverage)
+			"能走到哪里取决于种子、字典与执行器架构；这只是崩溃分诊，不是“没有漏洞”的证明。", seconds, saved, coverage)
 		return res
 	}
 
@@ -465,10 +538,8 @@ func (s *Server) stageBinaryTarget(ctx context.Context, a *db.Artifact, target, 
 		if st.Size() > binFuzzMaxTarget {
 			return "", fmt.Sprintf("目标超过 %d MiB 上限。", binFuzzMaxTarget>>20)
 		}
-		c, cancel := context.WithTimeout(ctx, binFuzzExecTimeout)
-		defer cancel()
-		if out, err := exec.CommandContext(c, "docker", "cp", host, "nemesis-executor:"+containerPath).CombinedOutput(); err != nil {
-			return "", "复制目标到执行器失败：" + firstLine(string(out)+" "+err.Error(), 300)
+		if err := s.executor().CopyIn(ctx, host, containerPath); err != nil {
+			return "", "复制目标到执行器失败：" + firstLine(err.Error(), 300)
 		}
 	}
 
@@ -482,7 +553,10 @@ func (s *Server) stageBinaryTarget(ctx context.Context, a *db.Artifact, target, 
 	if len(fields) == 0 {
 		return "", "目标摘要为空。"
 	}
-	if a.SHA256 != "" && !strings.EqualFold(fields[0], a.SHA256) {
+	if a.SHA256 == "" {
+		return "", "产物没有登记 SHA-256，拒绝在未核对的样本上运行；请重新登记/重探测该产物。"
+	}
+	if !strings.EqualFold(fields[0], a.SHA256) {
 		return "", fmt.Sprintf("目标 SHA-256 与登记值不一致（登记 %s，执行器 %s）；拒绝在未核对的样本上跑 fuzz。",
 			shortHash(a.SHA256), shortHash(fields[0]))
 	}
@@ -560,6 +634,28 @@ func (s *Server) writeFuzzDict(ctx context.Context, req *fuzzRequest, path strin
 	return path, ""
 }
 
+// binaryReproCommand builds one crash-replay invocation. envPrefix must come before
+// `timeout`: `timeout N VAR=val cmd` makes timeout exec `VAR=val` (exit 127), so
+// the crash would never be reproduced whenever an env var is set.
+func binaryReproCommand(target string, argv []string, envPrefix, input string, stdin bool) string {
+	var b strings.Builder
+	b.WriteString(envPrefix)
+	b.WriteString("timeout 10 ")
+	b.WriteString(shellQuote(target))
+	for _, arg := range argv {
+		b.WriteString(" ")
+		b.WriteString(shellQuote(arg))
+	}
+	if stdin {
+		b.WriteString(" < ")
+		b.WriteString(shellQuote(input))
+	} else {
+		b.WriteString(" </dev/null")
+	}
+	b.WriteString(" 2>&1; echo __NEMESIS_EXIT=$?")
+	return b.String()
+}
+
 // triageBinaryCrashes replays candidates until binFuzzReported distinct crash
 // signatures are found. Without coverage feedback AFL stores one file per
 // crashing execution, so triage is also the de-duplicator.
@@ -589,22 +685,8 @@ func (s *Server) triageBinaryCrashes(ctx context.Context, req *fuzzRequest, targ
 			break
 		}
 		argv := substituteInput(args, candidate)
-		var runCmd strings.Builder
-		runCmd.WriteString("timeout 10 ")
-		runCmd.WriteString(envPrefix)
-		runCmd.WriteString(shellQuote(target))
-		for _, arg := range argv {
-			runCmd.WriteString(" ")
-			runCmd.WriteString(shellQuote(arg))
-		}
-		if req.Stdin {
-			runCmd.WriteString(" < ")
-			runCmd.WriteString(shellQuote(candidate))
-		} else {
-			runCmd.WriteString(" </dev/null")
-		}
-		runCmd.WriteString(" 2>&1; echo __NEMESIS_EXIT=$?")
-		repro, _ := s.executorRun(ctx, runCmd.String())
+		runCmd := binaryReproCommand(target, argv, envPrefix, candidate, req.Stdin)
+		repro, _ := s.executorRun(ctx, runCmd)
 		exit := "-"
 		body := repro
 		if idx := strings.LastIndex(repro, "__NEMESIS_EXIT="); idx >= 0 {
@@ -622,7 +704,7 @@ func (s *Server) triageBinaryCrashes(ctx context.Context, req *fuzzRequest, targ
 
 		backtrace := ""
 		if !req.Stdin {
-			gdbCmd := "timeout 25 gdb -q -nx -batch -ex 'set pagination off' -ex 'set disable-randomization on' " +
+			gdbCmd := envPrefix + "timeout 25 gdb -q -nx -batch -ex 'set pagination off' -ex 'set disable-randomization on' " +
 				"-ex run -ex 'bt 8' --args " + shellQuote(target)
 			for _, arg := range argv {
 				gdbCmd += " " + shellQuote(arg)

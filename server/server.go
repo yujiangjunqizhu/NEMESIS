@@ -52,6 +52,18 @@ type Server struct {
 	// free slots off the same snapshot and over-promote past the limit.
 	concMu sync.Mutex
 
+	// execMu guards the lazily-built executor for platform-native dynamic work
+	// (fuzz / GDB observation / capability probes). See executor.go.
+	execMu   sync.Mutex
+	execInst Executor
+
+	// fuzzTool caches the executor's AFL/QEMU detection for a short while: each
+	// probe is 2-4 executor round trips, and the answer changes only when the image
+	// is rebuilt.
+	fuzzToolMu sync.Mutex
+	fuzzTool   fuzzToolchain
+	fuzzToolAt time.Time
+
 	// mcpSessionMu 保护 mcpSessions。MCP 工具控制台的人手调用必须**复用同一条连接**：
 	// 每次调用新起进程的话，open_binary 这类"先绑定目标、再分析"的会话式工具永远用不了
 	// ——状态活在进程里，调用一返回进程就被 exec.CommandContext 杀掉了。实测踩到过：
@@ -59,6 +71,10 @@ type Server struct {
 	// 连接挂在 s.ctx 上（长生命周期），请求结束不会杀掉它；同一 server 的调用串行复用。
 	mcpSessionMu sync.Mutex
 	mcpSessions  map[int64]*mcpConsoleSession
+	// mcpConns serializes CONNECTS per server id. Holding one global lock for the
+	// whole initialize handshake let a slow/hung server block sessions for every
+	// other MCP. Map access stays under mcpSessionMu.
+	mcpConns map[int64]*sync.Mutex
 
 	cfgMu     sync.Mutex
 	chatAgent *agent.ChatAgent // conversational runner for the chat page; nil w/o LLM
@@ -919,7 +935,6 @@ func (s *Server) Handler() http.Handler {
 	// 有界 fuzzing + 崩溃归因：在 Linux 执行器容器里跑，会执行生成代码，所以同样
 	// 需要审批（见下）。
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/fuzz", s.reverseFuzzArtifact)
-	mux.HandleFunc("POST /api/reverse/artifacts/{id}/harness", s.reverseGenerateHarness)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/observe", s.reverseObserveArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/run", s.reverseRunArtifact)
 	mux.HandleFunc("POST /api/reverse/artifacts/{id}/emulate", s.reverseEmulateArtifact)

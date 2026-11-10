@@ -1,6 +1,7 @@
 package server
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -117,6 +118,60 @@ func TestFuzzTargetIsContainerPath(t *testing.T) {
 	}
 	if fuzzTargetIsContainerPath("/tmp/a") || fuzzTargetIsContainerPath("/samplesx/a") {
 		t.Fatal("non-mount paths should not be recognized")
+	}
+	// 词法前缀可被 .. 绕过：Clean 之后必须落回 /samples 之外。
+	if fuzzTargetIsContainerPath("/samples/../etc/passwd") {
+		t.Fatal("traversal out of /samples must be rejected")
+	}
+	if !fuzzTargetIsContainerPath("/samples/sub/../a") {
+		t.Fatal("an internal .. that stays inside /samples is fine")
+	}
+}
+
+func TestBinaryReproCommandEnvBeforeTimeout(t *testing.T) {
+	cmd := binaryReproCommand("/tmp/target", []string{"@@", "x"}, "ASAN_OPTIONS='abort_on_error=1' ", "/tmp/in/0", false)
+	if !strings.HasPrefix(cmd, "ASAN_OPTIONS=") {
+		t.Fatalf("env assignment must precede timeout: %s", cmd)
+	}
+	if strings.Index(cmd, "ASAN_OPTIONS=") > strings.Index(cmd, "timeout ") {
+		t.Fatalf("env assignment must precede timeout: %s", cmd)
+	}
+	if !strings.Contains(cmd, "timeout 10 '/tmp/target'") {
+		t.Fatalf("unexpected command: %s", cmd)
+	}
+}
+
+func TestBinaryReproCommandQuotesInput(t *testing.T) {
+	// 崩溃文件名来自 AFL 的输出目录，但最终由样本/输入决定，按不可信输入处理。
+	payload := "/tmp/nemesis-fuzzbin-1/out/crashes/id:$(touch /tmp/pwned);`id`"
+	argv := substituteInput([]string{"@@"}, payload)
+	cmd := binaryReproCommand("/tmp/target", argv, "", payload, false)
+	if !strings.Contains(cmd, shellQuote(payload)) {
+		t.Fatalf("崩溃输入没有按 shell 规则引用：%s", cmd)
+	}
+	probe := "printf %s " + shellQuote(payload)
+	out, err := exec.Command("sh", "-c", probe).Output()
+	if err != nil || string(out) != payload {
+		t.Fatalf("shell 改写了参数：%q err=%v", out, err)
+	}
+}
+
+func TestExecutorArchMismatch(t *testing.T) {
+	cases := []struct {
+		file, arch string
+		mismatch   bool
+	}{
+		{"ELF 64-bit LSB pie executable, ARM aarch64", "aarch64", false},
+		{"ELF 64-bit LSB executable, x86-64", "aarch64", true},
+		{"ELF 64-bit LSB executable, x86-64", "x86_64", false},
+		{"ELF 64-bit LSB executable, ARM aarch64", "x86_64", true},
+		{"ELF 64-bit LSB executable, x86-64", "", false},
+		{"ELF 64-bit LSB executable", "aarch64", false},
+	}
+	for _, c := range cases {
+		if got, _ := executorArchMismatch(c.file, c.arch); got != c.mismatch {
+			t.Errorf("executorArchMismatch(%q, %q)=%v want %v", c.file, c.arch, got, c.mismatch)
+		}
 	}
 }
 

@@ -824,6 +824,11 @@ func (m *Manager) Close() error {
 	if m.traffic != nil {
 		m.traffic.Close()
 	}
+	// enrich 的 4 个 worker 会在 pg.Close 之后继续 doDNS/doHTTP → Upsert*，
+	// 错误被吞掉，表现为静默写失败；每个 Manager（包括测试）还会漏掉这 4 个 goroutine。
+	if m.enrich != nil {
+		m.enrich.Close()
+	}
 	return m.pg.Close()
 }
 

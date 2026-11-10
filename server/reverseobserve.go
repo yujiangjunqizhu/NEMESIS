@@ -261,8 +261,10 @@ func (s *Server) reverseObserveArtifact(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// 观察会把样本真的跑起来，所以给它比普通探测更宽的时限。
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	// 观察会把样本真的跑起来，时限必须盖得住请求的 duration_ms（上限 10 分钟）：
+	// 固定 5 分钟会让所有超过 ~4.5 分钟的观察在 GDB 还没写出结果时就被取消。
+	obsBudget := time.Duration(bounded(req.DurationMS, gdbObserveDefaultDurationMS, 100, observeMaxDurationMS))*time.Millisecond + 2*time.Minute
+	ctx, cancel := context.WithTimeout(r.Context(), obsBudget)
 	defer cancel()
 
 	var got *db.ArtifactProbe

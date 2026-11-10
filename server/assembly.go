@@ -70,6 +70,7 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		serverTools := map[string][]string{} // server name → its tool names
 		var allNames, globalNames []string
 		globalSet := map[string]bool{}
+		sawLocalREA := false
 		{
 			mcpIDs, _ := pg.AgentVisible(a.ID, "mcp")
 			want := idSet(mcpIDs)
@@ -89,6 +90,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 					continue
 				}
 				closers = append(closers, cl)
+				if isLocalREA(m) {
+					sawLocalREA = true
+				}
 				ts, err := cl.Tools(ctx)
 				if err != nil {
 					log.Printf("[mcp] %s tools/list 失败: %v", m.Name, err)
@@ -172,6 +176,11 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 		cleanup := func() {
 			for _, c := range closers {
 				_ = c.Close()
+			}
+			// REA 把 Ghidra 拉成孙进程；Close 只杀得掉 node。agent 回合是 REA 的
+			// 主路径，不在这里回收的话孤儿 AnalyzeHeadless 会一直攒到下次重启。
+			if sawLocalREA {
+				reapOrphanedAnalysisEngines()
 			}
 		}
 		def := agent.DeferredInfo{

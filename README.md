@@ -134,7 +134,21 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
   `mcp__rea_win__*` 出现；如果给 agent 配了工具白名单，记得把这个前缀加进去。
 - **同一次分析不要跨执行器混用**：会话、句柄、证据 ID 各自独立，不通用。
 
-**③ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
+**③ 平台原生动态能力的执行后端（fuzz / GDB 观察 / 能力探测）**：这三类能力不走 REA MCP，
+由平台直接执行，位置由 `NEMESIS_EXECUTOR_MODE` 决定（也可写在 `config.json` 的 `executor` 段）：
+
+| 模式 | 行为 | 适用 |
+|---|---|---|
+| `auto`（默认） | 探到本地 `nemesis-executor` 容器就用 docker，否则在本机执行 | 大多数场景 |
+| `docker` | 本地 `docker exec <container>`；容器名由 `NEMESIS_EXECUTOR_CONTAINER` 指定（默认 `nemesis-executor`） | macOS/Windows 宿主 + 执行器容器 |
+| `ssh` | `ssh <host> sh -c ...`，样本用 `scp` 投送；`NEMESIS_EXECUTOR_SSH=user@host`，远端临时目录 `NEMESIS_EXECUTOR_SSH_DIR`（默认 `/tmp`） | 平台在容器里、执行器在另一台机器 |
+| `local` | 直接在平台进程所在机器执行 | 平台本身就在 Linux 执行器镜像里 |
+
+> 纯 `docker-compose.yml` 部署（平台容器内没有 docker CLI/socket）请用 `ssh` 指向执行器，
+> 或改用 `local` 并确保平台镜像内有 `gdb`/AFL++。每次 fuzz 会话使用独立的
+> `/tmp/nemesis-fuzz-<run>` 目录，结束后自动清理。
+
+**④ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
 再**把提取出的二进制交给 REA 分析**。固件走"静态提取 + 静态分析"这条线。
 
 > 安全闸门：REA 的 ~207 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
@@ -165,7 +179,7 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 | **结构** | 段表（加载视图）、节表（objdump）、符号、反汇编 |
 | **内存** | 按地址读原始字节，标准 hex dump（偏移 / 十六进制 / ASCII） |
 | **调试** | 仿 x64dbg 的同屏视图：反汇编 + 寄存器 + 转储，点反汇编的地址即跳转转储 |
-| **Fuzz** | 有界 fuzzing：binary 模式用 AFL++ 直接跑 ELF（闭源可用、无覆盖率反馈），source 模式编译 libFuzzer+ASan 靶子；崩溃自动复现、去重并留取证副本 |
+| **Fuzz** | 有界 fuzzing（实验性）：AFL++ 直接跑 ELF 本体（闭源可用；有 QEMU 时覆盖率引导，否则无覆盖率）；崩溃自动复现、去重并留取证副本。**是崩溃分诊，不是漏洞证明** |
 
 **本机能力一眼可见**：左栏「本机能力」列出运行观察、模拟执行、受控运行、有界 fuzzing、
 Android 设备（ADB + Frida）、Windows 外部 CDB 以及 Ghidra/IDA/JADX 的实际可用性；
@@ -193,14 +207,16 @@ Android `.so`，AArch64/x86_64）按平台调用约定跑一个导出函数或�
 不跑构造器、不做 JNIEnv），但足以回答"这个校验函数返回什么 / 这段解析代码怎么处理输入"。
 详细边界见 [mobile-native](skills/reverse-engineer-anything/references/mobile-native.md)。
 
-**Fuzzing 回答「到底能不能打崩」**：binary 模式用 AFL++ 直接跑 ELF 本体，不需要源码；
+**Fuzzing 回答「到底能不能打崩」（实验性）**：AFL++ 直接跑 ELF 本体，不需要源码；
 执行器装了 QEMU 模式时自动走 `-Q`（覆盖率引导；QEMU 模式由 `scripts/install_afl_qemu.sh`
-按 AFL++ 4.21c 源码构建），否则退回 `-n`（无覆盖率，种子与字典
-决定能走到哪）。source 模式把含 `LLVMFuzzerTestOneInput` 的靶子编译成 libFuzzer+ASan
-靶子，有完整覆盖率。source 模式还能从导出符号一键生成 `bytes/cstring/file/none` 四种
-harness 骨架（模板，编译前需核对真实签名）。两种模式都只在 Linux 执行器里跑，有硬上限
-（时长/内存/事件），崩溃输入会用 gdb 复现并按“信号 + 崩溃点”去重，取证副本留在
-`data/executor/`。
+按 AFL++ 4.21c 源码构建），否则退回 `-n`（无覆盖率，种子与字典决定能走到哪）。只在
+Linux 执行器里跑，有硬上限（时长/内存），崩溃输入会用 gdb 复现并按“信号 + 崩溃点”
+去重，取证副本留在 `data/executor/`。执行器架构必须与目标一致（aarch64 执行器跑不了
+x86_64 ELF），不一致会直接报错。**这是崩溃分诊，不是漏洞证明**；需要函数级回答时用
+「模拟执行」或「运行观察」。
+
+> source 模式与「从符号生成 harness」已移除：它们只编译一段独立的 libFuzzer 靶子，
+> 不链接也不运行产物本身，证明的是重写代码而非样本，容易把 harness 的崩溃误报成样本漏洞。
 
 **有已知 CVE 基准集**：`benchmarks/` 用真实上游发布版本（bash 4.3、sudo 1.9.5p1/1.8.30、
 pkexec 0.105、libwebp 1.3.1、OpenSSL 1.1.1k/1.1.1m、nginx 1.20.0、OpenSSH ×3 等

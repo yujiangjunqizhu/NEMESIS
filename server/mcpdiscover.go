@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/db"
-	"github.com/yujiangjunqizhu/nemesis/mcphttp"
 	"github.com/Autumn-27/norma/mcp"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/mcphttp"
 )
 
 // mcpClient is the shared surface of a connected MCP server (stdio, Streamable HTTP,
@@ -28,7 +29,7 @@ func connectMCP(ctx context.Context, m *db.MCPServer) (mcpClient, error) {
 		if m.Command == "" {
 			return nil, fmt.Errorf("stdio 传输缺少命令")
 		}
-		return mcp.NewStdioClient(ctx, m.Name, m.Command, jsonStrMap(m.Env), jsonStrSlice(m.Args)...)
+		return mcp.NewStdioClient(ctx, m.Name, m.Command, mcpProcessEnv(m), jsonStrSlice(m.Args)...)
 	case "http":
 		if m.URL == "" {
 			return nil, fmt.Errorf("http 传输缺少 URL")
@@ -43,6 +44,37 @@ func connectMCP(ctx context.Context, m *db.MCPServer) (mcpClient, error) {
 	default:
 		return nil, fmt.Errorf("未知传输方式 %q", m.Transport)
 	}
+}
+
+// mcpProcessEnv is the environment for a stdio MCP child. The built-in REA row
+// only carries user settings, so the platform's Ghidra startup budget must be
+// merged here too: without it the agent/console path uses REA's own 330s default
+// while the CLI path (reaProcessEnv) and the audit/warm budgets assume 20 min.
+func mcpProcessEnv(m *db.MCPServer) map[string]string {
+	env := jsonStrMap(m.Env)
+	if isLocalREA(m) {
+		if _, ok := env["REA_GHIDRA_STARTUP_TIMEOUT_MS"]; !ok {
+			env["REA_GHIDRA_STARTUP_TIMEOUT_MS"] = reaGhidraStartupTimeoutMS
+		}
+	}
+	return env
+}
+
+// isLocalREA reports whether this row launches the vendored REA on this host.
+// ssh rows run REA elsewhere; env set on the local ssh process is not forwarded,
+// and the remote host owns its own budget.
+func isLocalREA(m *db.MCPServer) bool {
+	if m == nil || m.Transport != "stdio" {
+		return false
+	}
+	if !strings.Contains(string(m.Args), "rea.mjs") {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(m.Command)) {
+	case "ssh", "scp":
+		return false
+	}
+	return true
 }
 
 // discoverAndCacheMCP connects to one MCP, lists its tools, and persists the tool

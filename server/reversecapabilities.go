@@ -145,47 +145,38 @@ func sandboxCapability() reverseCapability {
 	return reverseCapability{Key: "sandbox", Label: "受控运行", Hint: "目前支持 macOS 与 Linux"}
 }
 
-// fuzzCapability reports whether the Linux executor can actually fuzz. 源码靶子
-// 依赖 clang/libFuzzer，闭源样本依赖 AFL++ 的 dumb mode；两者都在同一镜像里。
+// fuzzCapability reports whether the executor can actually fuzz the artifact
+// with AFL++. Only binary mode exists now; clang/libFuzzer is not required.
 func (s *Server) fuzzCapability() reverseCapability {
-	item := reverseCapability{Key: "fuzz", Label: "有界 fuzzing（AFL++ / libFuzzer）"}
+	item := reverseCapability{Key: "fuzz", Label: "有界 fuzzing（AFL++，实验性）"}
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		item.Hint = "目前通过 Linux 执行器容器运行"
+		item.Hint = "目前通过 Linux 执行器运行"
 		return item
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if !s.executorReachable(ctx) {
-		item.Hint = "启动 Linux 执行器：docker compose -f docker-compose.executor.yml up -d --build executor"
+		item.Hint = s.executor().Hint()
 		return item
 	}
-	out, err := exec.CommandContext(ctx, "docker", "exec", "nemesis-executor", "sh", "-c",
-		"command -v afl-fuzz; command -v clang").Output()
-	if err != nil {
-		item.Hint = "执行器里查不到 AFL++/clang：" + firstLine(err.Error(), 120)
+	out, err := s.executorRun(ctx, "command -v afl-fuzz")
+	if strings.TrimSpace(out) == "" && err != nil {
+		item.Hint = "执行器里查不到 AFL++：" + firstLine(err.Error(), 120)
 		return item
 	}
-	text := string(out)
-	hasAFL := strings.Contains(text, "afl-fuzz")
-	hasClang := strings.Contains(text, "clang")
 	tc := s.detectFuzzToolchain(ctx)
 	qemu := "无覆盖率（-n）"
 	if tc.QEMU {
 		qemu = "覆盖率引导（-Q QEMU）"
 	}
-	switch {
-	case hasAFL && hasClang:
+	if strings.Contains(out, "afl-fuzz") {
 		item.Available = true
-		item.Detail = "Linux 执行器 · AFL++ " + qemu + " · libFuzzer（源码模式）"
+		item.Detail = "Linux 执行器 · AFL++ " + qemu
 		if !tc.QEMU {
 			item.Hint = "可选：在执行器里装 AFL++ qemu_mode 以获得二进制覆盖率，见 scripts/install_afl_qemu.sh"
 		}
-	case hasAFL:
-		item.Available = true
-		item.Detail = "Linux 执行器 · AFL++ " + qemu + "；源码模式需要 clang"
-		item.Hint = "镜像缺少 clang，source 模式不可用"
-	default:
-		item.Hint = "执行器镜像需要安装 afl++ 与 clang"
+	} else {
+		item.Hint = "执行器镜像需要安装 afl++"
 	}
 	return item
 }

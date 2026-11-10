@@ -186,6 +186,14 @@ func (d *DB) Exploration(id int64) *ExplorationStore { return &ExplorationStore{
 
 func (s *ExplorationStore) ID() int64 { return s.expID }
 
+// Exists reports whether the exploration row is still present. Detached work
+// (compaction) uses it to stop before writing into a deleted task.
+func (s *ExplorationStore) Exists() (bool, error) {
+	var ok bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM explorations WHERE id=$1)`, s.expID).Scan(&ok)
+	return ok, err
+}
+
 // Root returns the exploration's description and goal.
 func (s *ExplorationStore) Root() (description, goal string, err error) {
 	var d sql.NullString

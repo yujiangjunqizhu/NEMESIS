@@ -24,10 +24,55 @@ type Database struct {
 	SSLMode  string `json:"sslmode"`
 }
 
+// Executor selects where platform-native dynamic work runs (fuzzing, GDB
+// observation, capability probing). Mode is one of:
+//
+//	auto   (default) docker when a reachable container exists, else local
+//	docker run inside the named container via `docker exec`
+//	ssh    run on a remote host over SSH (for a host without local Docker)
+//	local  run directly on the machine the backend runs on
+type Executor struct {
+	Mode      string `json:"mode"`
+	Container string `json:"container"`
+	SSH       string `json:"ssh"`
+	SSHDir    string `json:"ssh_dir"`
+}
+
 // Config is the on-disk config file shape.
 type Config struct {
 	Database Database `json:"database"`
 	SkillDir string   `json:"skill_dir"`
+	Executor Executor `json:"executor"`
+}
+
+// ExecutorConfig resolves the executor settings with env taking precedence over
+// the config file. Defaults keep the historical behaviour (local Docker
+// container named nemesis-executor) while allowing `local`/`ssh` deployments.
+func ExecutorConfig() Executor {
+	e := Load().Executor
+	if v := strings.TrimSpace(os.Getenv("NEMESIS_EXECUTOR_MODE")); v != "" {
+		e.Mode = v
+	}
+	if v := strings.TrimSpace(os.Getenv("NEMESIS_EXECUTOR_CONTAINER")); v != "" {
+		e.Container = v
+	}
+	if v := strings.TrimSpace(os.Getenv("NEMESIS_EXECUTOR_SSH")); v != "" {
+		e.SSH = v
+	}
+	if v := strings.TrimSpace(os.Getenv("NEMESIS_EXECUTOR_SSH_DIR")); v != "" {
+		e.SSHDir = v
+	}
+	e.Mode = strings.ToLower(strings.TrimSpace(e.Mode))
+	if e.Mode == "" {
+		e.Mode = "auto"
+	}
+	if e.Container == "" {
+		e.Container = "nemesis-executor"
+	}
+	if e.SSHDir == "" {
+		e.SSHDir = "/tmp"
+	}
+	return e
 }
 
 // BaseDir is the directory that anchors all runtime artifacts (config.json and

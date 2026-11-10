@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Autumn-27/norma/llm"
+	"github.com/Autumn-27/norma/transcript"
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/yujiangjunqizhu/nemesis/llmrec"
 	"github.com/yujiangjunqizhu/nemesis/sidequestion"
-	"github.com/Autumn-27/norma/llm"
-	"github.com/Autumn-27/norma/transcript"
 )
 
 type sideRun struct {
@@ -81,13 +81,20 @@ func (s *Server) initSideQuestions() {
 		for {
 			select {
 			case <-tick.C:
-				s.flushSideSnapshots()
+				s.safeFlushSideSnapshots()
 			case <-s.ctx.Done():
-				s.flushSideSnapshots()
+				s.safeFlushSideSnapshots()
 				return
 			}
 		}
 	}()
+}
+
+// safeFlushSideSnapshots keeps a DB/panic failure from killing the long-lived
+// snapshot watcher (and with it every future side-question update).
+func (s *Server) safeFlushSideSnapshots() {
+	defer recoverBackground("side-question flush")
+	s.flushSideSnapshots()
 }
 
 func (s *Server) flushSideSnapshots() {
@@ -435,6 +442,7 @@ func (s *Server) runSide(ctx context.Context, cancel context.CancelFunc, e sideq
 	// Deletions can race between request insertion and registration. Observe the
 	// persisted lifecycle even while a provider is blocked without emitting text.
 	go func() {
+		defer recoverBackground("side-question watcher")
 		tick := time.NewTicker(500 * time.Millisecond)
 		defer tick.Stop()
 		for {

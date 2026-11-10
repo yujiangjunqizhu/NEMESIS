@@ -247,7 +247,11 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task) (met bool) {
 		planner, _ = e.snapshotFor(t)
 	}
 	// 独立 ctx(不挂 execCancel,避免 pause/硬 cancel 打断这最后一轮),带 Final 注入任务超时词。
-	fctx := e.clockCtx(ctx, t, true)
+	// 但删除/关停必须能取消它：否则一次数分钟的 LLM 调用会把删除卡到 drain 超时。
+	fctx, cancelFinal := context.WithCancelCause(e.clockCtx(ctx, t, true))
+	e.registerFinalRound(t.ID, cancelFinal)
+	defer e.finishFinalRound(t.ID)
+	defer cancelFinal(nil)
 	if !e.beginTaskOperation(t.ID) {
 		return false
 	}

@@ -242,6 +242,7 @@ func (s *Server) startAdmittedTask(t *Task, mode string) {
 		}
 		go func() {
 			defer s.engine.decInflight(t.ID)
+			defer recoverBackground("start task engine")
 			s.startTaskEngine(t)
 		}()
 		return

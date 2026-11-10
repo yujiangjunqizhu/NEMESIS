@@ -151,6 +151,10 @@ func run() int {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutdownCtx)
+	// The stdio MCP client spawns via exec.Command, so cancelling ctx does not kill
+	// the child. Close the cached sessions explicitly, or `node rea.mjs mcp` (and the
+	// REA console) survives the backend process.
+	srv.Close()
 	return code
 }
 

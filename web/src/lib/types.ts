@@ -1487,15 +1487,15 @@ export interface FuzzCrash {
 export interface FuzzReply {
   status: "ok" | "clean" | "error";
   message?: string;
-  engine?: "libfuzzer" | "afl-qemu" | "afl-dumb" | string;
+  engine?: "afl-qemu" | "afl-dumb" | string;
   crashes?: FuzzCrash[];
   stats?: string;
   log?: string;
 }
 
 export interface FuzzRequest {
-  mode?: "source" | "binary";
-  source?: string;
+  // 仅支持 binary（AFL++ 直接跑 ELF 本体）；source 模式已移除。
+  mode?: "binary";
   target?: string;
   args?: string[];
   stdin?: boolean;
@@ -1503,19 +1503,9 @@ export interface FuzzRequest {
   env?: Record<string, string>;
   seed_inputs?: string[];
   seed_inputs_base64?: string[];
-  engine?: "libfuzzer";
   seconds?: number;
   dictionary?: string[];
   note?: string;
-}
-
-export interface HarnessReply {
-  function: string;
-  mode: string;
-  language: string;
-  code: string;
-  found: boolean;
-  warning?: string;
 }
 
 // 跨任务经验：从已完成任务的已确认漏洞提炼，规划时作为假设召回。

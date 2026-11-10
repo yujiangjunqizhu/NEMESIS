@@ -30,6 +30,12 @@ services:
       NEMESIS_LLM_MODEL: ${NEMESIS_LLM_MODEL:-}
       NEMESIS_LLM_BASE_URL: ${NEMESIS_LLM_BASE_URL:-}
       NEMESIS_LLM_PROXY: ${NEMESIS_LLM_PROXY:-}
+      # 平台原生动态能力（fuzz / GDB 观察）在哪执行：auto|docker|ssh|local。
+      # 纯 compose 部署没有 docker CLI/socket，建议用 ssh 指向执行器，或 local。
+      NEMESIS_EXECUTOR_MODE: ${NEMESIS_EXECUTOR_MODE:-}
+      NEMESIS_EXECUTOR_CONTAINER: ${NEMESIS_EXECUTOR_CONTAINER:-}
+      NEMESIS_EXECUTOR_SSH: ${NEMESIS_EXECUTOR_SSH:-}
+      NEMESIS_EXECUTOR_SSH_DIR: ${NEMESIS_EXECUTOR_SSH_DIR:-}
     ports:
       - "8787:8787"
       - "127.0.0.1:8788:8788"

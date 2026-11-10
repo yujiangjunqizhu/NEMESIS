@@ -10,6 +10,32 @@
 
 ### 变更
 
+- **并发与资源占用再优化**：MCP 建连由全局锁改为按 server 的锁，某个 server 的 90 秒
+  握手不再阻塞其它 MCP 的会话创建；控制台/审计共用同一连接时会话级信号量与
+  `tools/list` 缓存继续复用；冷图压缩在压缩前和写回前都确认 exploration 仍存在，
+  任务被删除时不再白跑一次 LLM 或写回一个会撞 FK 的 digest。
+- **收尾/关停/REA 会话三处并发收紧**：超时收尾的终局 planner 轮现在可被删除/关停取消
+  （pause 仍刻意不打断），删除不再被数分钟的 LLM 调用卡到 drain 超时；`StopAll` 设置
+  关停屏障阻止并发 `Run` 注册新循环，并等待 `inflight` 里的直达意图/目标分解退出后再关库；
+  REA 控制台会话由 `sync.Mutex` 改为 ctx-aware 信号量（等待方可在请求超时后放弃，而不是
+  被 25 分钟预热永久阻塞），并缓存 `tools/list`，审计不再逐符号重复枚举。
+- **修复一批生命周期/通信缺陷**：REA 的 Ghidra 20 分钟超时现在也注入 stdio MCP 路径
+  （此前 agent/审计仍用 REA 默认 330 秒）；MCP 建连握手加 90 秒上限，避免持有全局锁
+  无限等待；后端退出时显式关闭缓存的 MCP 会话（norma 用 `exec.Command`，ctx 取消杀不到
+  node）；agent 回合结束回收 Ghidra 孤儿进程；`Manager.Close` 关闭 enrich worker，
+  不再在 `pg.Close` 之后继续写库；任务循环、直达意图、会话回合、目标分解、侧问 flush、
+  冷图压缩等后台 goroutine 加 panic 兜底；`steer_work` 的存在性检查与入队改为原子；
+  终态/暂停任务先做内存态判断再查库，去掉每秒一次的 `GetAgentByKey`。
+- **移除 fuzz 的 source 模式与 harness 生成**：source 模式只把一段
+  `LLVMFuzzerTestOneInput` 靶子编译后 fuzz，**不链接也不运行产物本身**，证明的是重写
+  代码而非样本，容易把 harness 的崩溃误报成样本漏洞。`POST /api/reverse/artifacts/{id}/harness`
+  与工作台的模式选择/source 输入/「从符号生成 harness」一并移除；binary 模式（AFL++ 直接跑
+  ELF 本体）保留，并在 UI/文档中标注为「实验性 · 崩溃分诊，不是漏洞证明」。
+- **有界 fuzzing 的执行后端可配置**：fuzz / GDB 观察 / 能力探测不再硬编码
+  `docker exec nemesis-executor`，改为 `NEMESIS_EXECUTOR_MODE=auto|docker|ssh|local`
+  （容器名 `NEMESIS_EXECUTOR_CONTAINER`、远程 `NEMESIS_EXECUTOR_SSH`/`_SSH_DIR`）。
+  每次 fuzz 使用独立目录并自动清理；崩溃复现修正 env 赋值与 `timeout` 的顺序（此前
+  带 `env` 时复现命令会 exit 127，导致假 clean）；加 GDB 内层超时与架构一致性检查。
 - **执行器镜像可重建**：`docker/executor/Dockerfile` 补上构建期 `npm ci` 与编译（此前
   `node_modules` 被 `.dockerignore` 排除，运行时缺 `zod` 直接起不来）；Node 升到 22
   （REA 要求 `>=22.19`）；基础镜像升到 Debian 13（gdb 16 / clang 19 / AFL++ 4.21c）；

@@ -97,31 +97,32 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 	if err != nil {
 		return nil, &reaUnavailableError{Msg: "连接 rea MCP 失败：" + err.Error()}
 	}
-	sess.mu.Lock()
-	defer sess.mu.Unlock()
 
 	// 上限必须盖得住 REA 那边的分析超时（reaGhidraStartupTimeoutMS，平台注入默认 20 分钟）：
 	// 比它短就等于永远切在 REA 还正常分析的中间。原来这里是 10 分钟，对上百 MB 的二进制
 	// 不够——实测 132MB 的 Electron Framework：每次调用都在 10 分钟处被切断、会话被丢弃、
 	// 下一次从头导入，预热跑满 25 分钟也收敛不了。
 	//
-	// 保留这层上限（而不是直接用 ctx）是为了兜住"调用方忘了设期限"的情形：持锁期间挂着
-	// 一个无期限的调用会把整条 REA 通道堵死。
+	// 保留这层上限（而不是直接用 ctx）是为了兜住"调用方忘了设期限"的情形：持有会话期间
+	// 挂着一个无期限的调用会把整条 REA 通道堵死。
 	callCtx, cancel := context.WithTimeout(ctx, reaMaxCallBudget)
 	defer cancel()
+	if err := sess.acquire(callCtx); err != nil {
+		return nil, &reaUnavailableError{Msg: "等待 rea 会话空闲超时：" + err.Error()}
+	}
+	defer sess.release()
 
-	ts, err := sess.cl.Tools(callCtx)
-	if err != nil {
+	if _, err := sess.toolList(callCtx); err != nil {
 		s.dropConsoleSession(target.ID, sess)
 		return nil, &reaUnavailableError{Msg: "枚举 REA 工具失败：" + err.Error()}
 	}
 	ensure := func(name string) (actool.CoreTool, bool) {
-		for _, t := range ts {
-			if t.Name() == "mcp__rea__"+name {
-				return t, true
-			}
+		t, ok, err := sess.findTool(callCtx, "mcp__rea__"+name)
+		if err != nil {
+			s.dropConsoleSession(target.ID, sess)
+			return nil, false
 		}
-		return nil, false
+		return t, ok
 	}
 	call := func(t actool.CoreTool, a map[string]any) (string, error) {
 		raw, _ := json.Marshal(a)
