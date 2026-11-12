@@ -2,13 +2,21 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,8 +36,8 @@ import (
 // （batch_decompile，智能体经 MCP 会话发起）。
 //
 // 数据全部来自 REA，平台只聚合排序。实测打通的调用链：
-//   search_procedures / search_strings（外部符号 "KERNEL32.DLL::CreateProcessW"）
-//   → xrefs --address <那个名字> → 调用点地址列表
+//   search_procedures（正则匹配过程/导入名，结果里带可用的 address）
+//   → xrefs --address <该 address> → 调用点地址列表
 //
 // 性能：必须走 MCP 会话。CLI 一次一进程、每次都让 Ghidra 重新导入分析（实测
 // 30 秒/次），九组查询必超时；会话里 Ghidra 只导入一次，九组 1.2 秒跑完。
@@ -40,7 +48,7 @@ var dangerPatterns = []struct {
 	Re    *regexp.Regexp
 }{
 	{"进程注入/代码执行", regexp.MustCompile(`CreateRemoteThread|WriteProcessMemory|NtWriteVirtualMemory|SetThreadContext|NtCreateThreadEx|QueueUserAPC`)},
-	{"进程创建", regexp.MustCompile(`CreateProcess|WinExec|ShellExecute|posix_spawn|popen`)},
+	{"进程创建", regexp.MustCompile(`CreateProcess|WinExec|ShellExecute|posix_spawn|(^|[^A-Za-z0-9])popen([^A-Za-z0-9]|$)`)},
 	{"动态库加载", regexp.MustCompile(`LoadLibrary|GetProcAddress|dlopen|dlsym`)},
 	{"内存属性修改", regexp.MustCompile(`VirtualAlloc|VirtualProtect|mprotect`)},
 	{"注册表持久化", regexp.MustCompile(`RegSetValue|RegCreateKey|RegDeleteValue`)},
@@ -48,6 +56,10 @@ var dangerPatterns = []struct {
 	{"凭据/加密", regexp.MustCompile(`CryptProtectData|CryptUnprotectData|BCryptEncrypt|CryptEncrypt|CredWrite`)},
 	{"反调试/反分析", regexp.MustCompile(`IsDebuggerPresent|CheckRemoteDebuggerPresent|NtQueryInformationProcess`)},
 	{"提权", regexp.MustCompile(`AdjustTokenPrivileges|LookupPrivilegeValue|OpenProcessToken|Impersonate`)},
+	// Unix/macOS 目标走不到上面那批 Win32 API，但这几类才是它们真正的危险面：
+	// 安装器/代理常用 AuthorizationExecuteWithPrivileges 或 NSTask 以管理员身份起子进程。
+	{"提权（Unix）", regexp.MustCompile(`AuthorizationExecuteWithPrivileges|AuthorizationCreate|(^|[^A-Za-z0-9])(setuid|seteuid|setgid|setgroups)([^A-Za-z0-9]|$)`)},
+	{"命令执行（Unix）", regexp.MustCompile(`(^|[^A-Za-z0-9])(system|execl|execlp|execle|execv|execvp|execve|posix_spawn|fork)([^A-Za-z0-9]|$)|NSTask::launch`)},
 }
 
 // auditHit 是一个敏感 API 及其全部调用点。
@@ -141,7 +153,7 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 
 	// 绑定目标（幂等）。
 	if ob, ok := ensure("open_binary"); ok {
-		if _, err := call(ob, map[string]any{"path": filepath.ToSlash(path)}); err != nil {
+		if _, err := call(ob, map[string]any{"path": filepath.ToSlash(reaAnalyzablePath(s.dataDir, path))}); err != nil {
 			return nil, &reaUnavailableError{Msg: "open_binary 失败：" + err.Error()}
 		}
 	}
@@ -167,6 +179,11 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 		Message    string          `json:"message"`
 	}
 	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		// REA 自己也会截断超大结果（实测 200k 字符处插入 "[N characters truncated]"），
+		// 截断后的文本不是 JSON。把它和"真返回了说明文本"分开报，否则日志会误导。
+		if strings.Contains(out, "characters truncated") {
+			return nil, &reaUnavailableError{Msg: tool + " 返回被截断（结果过大，>200k 字符）"}
+		}
 		// 非 JSON：REA 偶尔直接吐说明文本。这不是证据，当失败处理。
 		return nil, &reaUnavailableError{Msg: tool + " 返回无法解析：" + firstLine(out, 120)}
 	}
@@ -181,6 +198,73 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 		return env.Normalized, nil
 	}
 	return json.RawMessage(out), nil
+}
+
+// reaAnalyzablePath 把 REA 不能直接导入的目标换成可分析的等价路径。
+//
+// Ghidra v1 对 universal Mach-O 直接拒绝："cannot enforce the selected
+// architecture when importing a universal Mach-O; analyze a thinned Mach-O
+// slice instead." 平台的产物登记保留原始 fat 文件是对的（签名、分发身份都在
+// 里面），但审计/对话走 REA 前必须先抽薄。切片按 源路径+大小+mtime+架构 缓存到
+// data/rea-thin，同一产物只执行一次 lipo。
+func reaAnalyzablePath(dataDir, path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return path
+	}
+	var magic [4]byte
+	_, err = io.ReadFull(f, magic[:])
+	f.Close()
+	if err != nil {
+		return path
+	}
+	be := binary.BigEndian.Uint32(magic[:])
+	le := binary.LittleEndian.Uint32(magic[:])
+	// FAT_MAGIC / FAT_CIGAM / FAT_MAGIC_64 / FAT_CIGAM_64，两种字节序都认。
+	isFat := be == 0xcafebabe || be == 0xbebafeca || be == 0xcafebabf || be == 0xbfbafeca ||
+		le == 0xcafebabe || le == 0xbebafeca || le == 0xcafebabf || le == 0xbfbafeca
+	if !isFat {
+		return path
+	}
+
+	arch := "arm64"
+	if runtime.GOARCH == "amd64" {
+		arch = "x86_64"
+	}
+	if out, err := exec.Command("lipo", "-archs", path).Output(); err == nil {
+		archs := strings.Fields(string(out))
+		if len(archs) > 0 && !slices.Contains(archs, arch) {
+			arch = archs[0]
+		}
+	}
+
+	st, err := os.Stat(path)
+	if err != nil {
+		return path
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s|%d|%d|%s", path, st.Size(), st.ModTime().UnixNano(), arch)
+	key := hex.EncodeToString(h.Sum(nil))[:16]
+	dir := filepath.Join(dataDir, "rea-thin")
+	cached := filepath.Join(dir, key+"-"+arch)
+	if cs, err := os.Stat(cached); err == nil && cs.Size() > 0 {
+		return cached
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return path
+	}
+	tmp := fmt.Sprintf("%s.tmp-%d", cached, os.Getpid())
+	if err := exec.Command("lipo", "-thin", arch, "-output", tmp, path).Run(); err != nil {
+		os.Remove(tmp)
+		log.Printf("[rea] 抽取 %s 切片失败，回退原路径：%v", arch, err)
+		return path
+	}
+	if err := os.Rename(tmp, cached); err != nil {
+		os.Remove(tmp)
+		return path
+	}
+	log.Printf("[rea] universal Mach-O 已抽薄为 %s 切片：%s", arch, cached)
+	return cached
 }
 
 // WarmREASession 让 rea MCP 会话提前把 target 导入并分析完。
@@ -218,9 +302,7 @@ func (s *Server) WarmREASession(artifactPath string) {
 		defer cancel()
 		deadline := time.Now().Add(22 * time.Minute)
 		for {
-			_, err := s.reaSessionCall(ctx, artifactPath, "search_procedures", map[string]any{
-				"pattern": ".", "mode": "regex",
-			})
+			_, err := s.reaSessionCall(ctx, artifactPath, "binary_session", map[string]any{})
 			if err == nil {
 				log.Printf("[audit] REA 会话已预热：%s", artifactPath)
 				return
@@ -281,14 +363,23 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 		// 每次探测单独给一个**短**预算：热会话是毫秒级返回的，探测存在只是为了确认
 		// "会话在不在"。用整个请求预算（4 分钟）会让冷的大产物把用户按在这里干等——
 		// 实测 132MB 的框架要等满 4 分钟才拿到一句"引擎还没就绪"，而这句话 45 秒就能给。
+		// 探测用 binary_session 而不是 search_procedures(".")：后者会把上万条过程名
+		// 一次吐出来，超过 REA 的 200k 截断阈值，正文被切成非法 JSON——于是引擎明明
+		// 已经热了，审计却永远判定"还没就绪"（实测踩到）。binary_session 只回绑定目标
+		// 与能力摘要，输出恒定很小。
 		pctx, pcancel := context.WithTimeout(ctx, 45*time.Second)
-		probe, err := s.reaSessionCall(pctx, a.Path, "search_procedures", map[string]any{
-			"pattern": ".", "mode": "regex",
-		})
+		probe, err := s.reaSessionCall(pctx, a.Path, "binary_session", map[string]any{})
 		pcancel()
 		if err == nil && len(probe) > 2 {
 			probeReady = true
 			break
+		}
+		// 探测失败以前完全不可见：审计只会等满 2 分钟然后说"引擎还没就绪"，日志里
+		// 一个字都没有，没法判断是冷启动、会话被别的调用占着、还是 REA 报错。
+		if err != nil {
+			log.Printf("[audit] 预热探测失败：%v", err)
+		} else {
+			log.Printf("[audit] 预热探测返回过短（%d 字节）", len(probe))
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			break
@@ -323,7 +414,7 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 
 		// 1) 该组匹配到的外部符号（Ghidra 的过程符号，含导入的外部引用）。
 		nr, err := s.reaSessionCall(ctx, a.Path, "search_procedures", map[string]any{
-			"pattern": dp.Re.String(), "mode": "regex",
+			"pattern": dp.Re.String(), "mode": "regex", "case_sensitive": true,
 		})
 		if err != nil {
 			idx.Errors = append(idx.Errors, dp.Group+"："+err.Error())
@@ -340,46 +431,51 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// 2) 逐个外部符号：先解析成 REA 的编码地址（EXTERNAL:0x…），再查调用点。
-		//    xrefs 的 address 只收十六进制/编码地址，不收符号名——MCP 的 schema 比
-		//    CLI 严格（实测：同名 CLI 接受、MCP 报 invalid_format）。
+		// 2) 逐个符号查调用点。搜索结果的 address 就是 xrefs 能吃的编码地址（内部过
+		//    程 0x…，导入 EXTERNAL:0x…），不需要再走 procedure_address——那条路对
+		//    Mach-O 的导入名会报 invalid_request（实测），于是 macOS/Security 这类
+		//    目标永远查不到调用点。同一个导入会有两条记录（带库前缀的 EXTERNAL 与
+		//    裸名代码地址），按 API 短名合并调用点：通常只有裸名那条有 xref。
+		var groupKeys []string
 		for _, sym := range syms {
 			name := sym.Value
 			if name == "" {
 				continue
 			}
-			hit, ok := seen[name]
-			if !ok {
-				anr, err := s.reaSessionCall(ctx, a.Path, "procedure_address", map[string]any{
-					"procedure": name,
-				})
-				if err != nil {
-					continue
-				}
-				var encoded string
-				if json.Unmarshal(anr, &encoded) != nil || encoded == "" {
-					continue
-				}
-				nr, err := s.reaSessionCall(ctx, a.Path, "xrefs", map[string]any{"address": encoded})
-				if err != nil {
-					log.Printf("[audit] %s（%s）xrefs 失败：%v", name, encoded, err)
-					continue // 单个符号失败不影响其它
-				}
-				var addrs []string
-				if json.Unmarshal(nr, &addrs) != nil || len(addrs) == 0 {
-					continue // 无调用点（如只被动态解析）
-				}
-				log.Printf("[audit] %s → %d 个调用点", name, len(addrs))
-				sort.Strings(addrs)
-				hit = &auditHit{API: apiName(name), External: name, Callers: addrs}
-				seen[name] = hit
+			addr := sym.Address
+			if addr == "" {
+				continue
 			}
-			// 同一 API 落多组：组名并进去，命中只存一份。
-			if !strings.Contains(hit.Group, dp.Group) {
-				if hit.Group == "" {
-					hit.Group = dp.Group
+			nr, err := s.reaSessionCall(ctx, a.Path, "xrefs", map[string]any{"address": addr})
+			if err != nil {
+				log.Printf("[audit] %s（%s）xrefs 失败：%v", name, addr, err)
+				continue // 单个符号失败不影响其它
+			}
+			var addrs []string
+			if json.Unmarshal(nr, &addrs) != nil || len(addrs) == 0 {
+				continue // 无调用点（如只被动态解析）
+			}
+			key := apiName(name)
+			hit, ok := seen[key]
+			if !ok {
+				hit = &auditHit{API: key, External: name, Callers: []string{}}
+				seen[key] = hit
+				groupKeys = append(groupKeys, key)
+			}
+			log.Printf("[audit] %s（%s）→ %d 个调用点", name, addr, len(addrs))
+			hit.Callers = mergeAddrs(hit.Callers, addrs)
+		}
+		// 同一 API 落多组：组名并进去，命中只存一份。
+		for _, key := range groupKeys {
+			h := seen[key]
+			if h == nil {
+				continue
+			}
+			if !strings.Contains(h.Group, dp.Group) {
+				if h.Group == "" {
+					h.Group = dp.Group
 				} else {
-					hit.Group += "、" + dp.Group
+					h.Group += "、" + dp.Group
 				}
 			}
 		}
@@ -397,9 +493,34 @@ func (s *Server) reverseAuditIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiName 从 "KERNEL32.DLL::CreateProcessW" 取出 "CreateProcessW"。
+// 只有库/DLL 前缀（含 "/" 或 "."）才剥掉；"NSTask::launch" 这类 Objective-C
+// 选择器保留类名，否则结果里只剩一个 "launch"，看不出是谁在起进程。
 func apiName(external string) string {
-	if i := strings.Index(external, "::"); i >= 0 {
-		return external[i+2:]
+	i := strings.Index(external, "::")
+	if i < 0 {
+		return external
 	}
-	return external
+	if !strings.ContainsAny(external[:i], "/.") {
+		return external
+	}
+	return external[i+2:]
+}
+
+// mergeAddrs 合并调用点、去重并排序。一个导入会同时以
+// "libX.dylib::_foo"（EXTERNAL）与 "_foo"（裸名代码地址）两条过程名出现，
+// 两条 xref 结果可能重叠。
+func mergeAddrs(dst, addrs []string) []string {
+	set := make(map[string]struct{}, len(dst)+len(addrs))
+	for _, a := range dst {
+		set[a] = struct{}{}
+	}
+	for _, a := range addrs {
+		set[a] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for a := range set {
+		out = append(out, a)
+	}
+	sort.Strings(out)
+	return out
 }
