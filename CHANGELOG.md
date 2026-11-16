@@ -10,6 +10,18 @@
 
 ### 变更
 
+- **内置 REA 升级到 6.9.0**（自 6.7.0）：源码按上游源码树整体替换，`npm ci` 后重建
+  `dist/`。工具面明显扩大——MCP **207 → 255**、CLI **153 → 196** 个命令；`db/testdata/rea-mcp-tools.txt`
+  已按真实 `tools/list` 刷新（新增 48 个、移除 0 个）。6.9.0 带来 AgentEnv 环境与桌面构建机
+  （`start_build_computer` / `act_on_build_computer`）、Android JNI 绑定与 R8 mapping、更多
+  交付产物静态检查（PE 证书/导入/load-config、ELF notes/unwind、IL2CPP、Python pyc、V8 code cache、
+  NTFS journal 等）、以及 `retained-evidence` 引用与分页视图。
+  **Node 门槛提高到 `^22.23.4 || ^24.22.1 || >=26.12.1`**（22.19/24.11 不再被入口接受）；
+  Dockerfile 与部署文档同步。技能侧同步了上游 5 篇 references，并新增 `environments.md` /
+  `desktop-build.md` 两篇；平台版 `SKILL.md` 保留 NEMESIS 改造，只补了新能力的目标路由。
+  技能自检的单篇 references 行数预算由 800 调到 1000，按上游原文保留而不是删知识。
+  安全闸门把构建机动作并入「附加/执行」族（`act_on_build_*` / `stop_build_*`），并新增
+  v4 迁移：只更新仍是 v2 模式的行，用户改过的规则不动。
 - **并发与资源占用再优化**：MCP 建连由全局锁改为按 server 的锁，某个 server 的 90 秒
   握手不再阻塞其它 MCP 的会话创建；控制台/审计共用同一连接时会话级信号量与
   `tools/list` 缓存继续复用；冷图压缩在压缩前和写回前都确认 exploration 仍存在，

@@ -16,7 +16,10 @@ import { fileURLToPath } from "node:url";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKILLS = join(ROOT, "skills");
 const SKILL_BUDGET = 450;
-const REFERENCE_BUDGET = 800;
+// 上游 REA 6.9.0 的 native-and-artifacts / desktop-build 分别为 944 / 861 行。这些
+// references 是按需读取的，不会整篇进上下文，所以按上游原文保留，不为一刀切的行数
+// 预算去删知识或拆文件。
+const REFERENCE_BUDGET = 1000;
 
 const errors = [];
 const warnings = [];

@@ -910,7 +910,7 @@ type MCPTool struct {
 
 // MCPToolsDetailed returns the cached tools (name + description + input schema) for
 // a server. The schema is what lets a human see what a tool actually takes — with
-// 191 tools on one server, guessing the arguments is not an option.
+// 255 tools on one server, guessing the arguments is not an option.
 func (d *DB) MCPToolsDetailed(serverID int64) ([]MCPTool, error) {
 	rows, err := d.Query(`SELECT tool_name, COALESCE(description,''), schema FROM mcp_tools_cache WHERE server_id=$1 ORDER BY tool_name`, serverID)
 	if err != nil {

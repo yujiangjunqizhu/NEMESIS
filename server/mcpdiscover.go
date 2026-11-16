@@ -92,7 +92,7 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 	tools := make([]db.MCPTool, 0, len(ts))
 	for _, t := range ts {
 		// Cache the input schema too: the MCP console shows a human what a tool
-		// actually takes, and with ~191 tools on one server that is the difference
+		// actually takes, and with ~255 tools on one server that is the difference
 		// between usable and guessing.
 		var schema json.RawMessage
 		if s := t.InputSchema(); len(s) > 0 {

@@ -131,6 +131,16 @@ explicit path or endpoint and do not need it.
   `capture_browser_scenario` with declared actions. See
   [runtime observation](references/runtime-observation.md) for connect/launch
   and the focused follow-up browser tools.
+- Agent environment (AgentEnv bundle) of a web application: read
+  [environments](references/environments.md) before recording; it records with
+  `capture_browser_scenario` and writes the bundle with `export_environment_bundle`.
+- Task for a desktop application's exported environment, from a
+  `capture-desktop-application` folder: read
+  [desktop application tasks](references/environments.md#tasks-for-a-desktop-application-environment).
+- Environment of a Linux desktop app with a task, from a request such as
+  "build me an Inkscape environment where the agent changes a poster's
+  headline": read [desktop builds](references/desktop-build.md). You drive the
+  app on a build computer from `start_build_computer`, then export and witness.
 - Fiddler Everywhere traffic or a native `.saz` capture: read the
   [Fiddler workflow](references/runtime-observation.md#fiddler-everywhere-traffic-debugging).
   Inspect saved SAZ with `inspect_web_network_capture` and `format: "saz"`;
@@ -356,6 +366,11 @@ as complete while required questions remain open.
 - Browser/Electron observation (passive and scenario) and static/runtime
   reconciliation:
   [references/runtime-observation.md](references/runtime-observation.md)
+- AgentEnv bundles from a live web app, capture or prompt, and tasks for an
+  exported desktop environment:
+  [references/environments.md](references/environments.md)
+- Building and witnessing a Linux desktop app environment on a build computer:
+  [references/desktop-build.md](references/desktop-build.md)
 - Evidence paging, comparisons, residual unknowns, and verification:
   [references/evidence-workflows.md](references/evidence-workflows.md)
 - Address mismatches between listing, decompiler, memory and runtime

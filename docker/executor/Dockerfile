@@ -33,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       locales ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Node 22：REA 的 engines 是 ^22.19 || ^24.11 || >=26。bookworm 自带的 apt
+# Node 22：REA 的 engines 是 ^22.23.4 || ^24.22.1 || >=26.12.1。bookworm 自带的 apt
 # nodejs 是 18，REA 起不来；与主镜像保持一致，从 NodeSource 装 22.x。
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
  && apt-get install -y --no-install-recommends nodejs \

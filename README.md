@@ -40,9 +40,9 @@
 NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把「对着交付产物挖漏洞」
 做成了平台的一等能力，而不是外挂一个 CLI：
 
-- **源码内置、离线可用**：REA v6.7.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
-  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **207 个**逆向分析工具。
-- **按需取说明，不污染工具表**：207 个工具的 schema 合计约 3.4 MB，全量塞进工具表不现实。
+- **源码内置、离线可用**：REA v6.9.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
+  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **255 个**逆向分析工具。
+- **按需取说明，不污染工具表**：255 个工具的 schema 合计约 4.7 MB，全量塞进工具表不现实。
   平台只把 8 个最常用工具（`open_binary` / `search_procedures` / `xrefs` / `read_bytes` …）
   直接放进工具表，其余走按需路径：用 `SearchExtraTools` 查工具说明（中位数约 3k token），
   再用 `ExecuteExtraTool` 调用——**用到哪个才取哪个**。
@@ -56,7 +56,7 @@ NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把
   按需接入；未提供时对应工具如实报告不可用并给出补救建议（`/reverse` 工作台与 MCP 页的「环境自检」
   都能看到同一份结论）。
 
-> 运行时依赖 **Node ≥ 22**（REA 要求 `^22.19 || ^24.11 || >=26`）。Docker 镜像已内置；裸机安装
+> 运行时依赖 **Node ≥ 22.23.4 或 ≥ 24.22.1**（REA 要求 `^22.23.4 || ^24.22.1 || >=26.12.1`）。Docker 镜像已内置；裸机安装
 > 由 `install.sh` 负责编译，缺失 Node 会给出提示。
 
 ### 让分析引擎可用
@@ -151,9 +151,9 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 **④ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
 再**把提取出的二进制交给 REA 分析**。固件走"静态提取 + 静态分析"这条线。
 
-> 安全闸门：REA 的 ~207 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
+> 安全闸门：REA 的 ~255 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
 > 的规则约束。平台已默认播种四条 `ask` 规则，覆盖**附加/执行目标进程、运行时抓取、读取真实设备、
-> 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"207 次点头"。
+> 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"255 次点头"。
 
 ---
 
@@ -367,7 +367,7 @@ docker compose up -d          # 拉取 ghcr.io/yujiangjunqizhu/nemesis 镜像 + 
 到 [Releases](https://github.com/yujiangjunqizhu/NEMESIS/releases) 下载对应平台的 zip，解压后得到 `nemesis` + `start.sh`（Windows 为 `start.bat`）+ `skills/` + `scripts/`（GDB/PE/ELF 辅助脚本）+ `rea/`（源码）+ `config.example.json`：
 
 ```bash
-cd rea && npm ci && npm run compile && cd ..   # 一次性：编译内置的逆向能力（需 Node ≥ 22）
+cd rea && npm ci && npm run compile && cd ..   # 一次性：编译内置的逆向能力（需 Node ≥ 22.23.4 或 ≥ 24.22.1）
 cp config.example.json config.json             # 填好 database 连接
 ./start.sh                                     # → http://localhost:8787
 ```

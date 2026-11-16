@@ -7,8 +7,8 @@
 
 ## 1. 背景与问题
 
-NEMESIS 已把 REA（v6.7.0，MIT）作为**内置能力**接入：源码在 `rea/`，平台以 stdio MCP 拉起
-（`node rea/scripts/rea.mjs mcp`），实测暴露 **207 个**工具。工具的 `schema` 按需获取
+NEMESIS 已把 REA（v6.9.0，MIT）作为**内置能力**接入：源码在 `rea/`，平台以 stdio MCP 拉起
+（`node rea/scripts/rea.mjs mcp`），实测暴露 **255 个**工具。工具的 `schema` 按需获取
 （`SearchExtraTools` 查说明 → `ExecuteExtraTool` 调用），8 个最常用的直接进工具表；
 `skills/reverse-engineer-anything` 只作使用说明、不门控工具。
 
@@ -49,7 +49,7 @@ NEMESIS 已把 REA（v6.7.0，MIT）作为**内置能力**接入：源码在 `re
 | stdio MCP 通道就是 `exec.Command` | `server/mcpdiscover.go:24-45`（`mcp.NewStdioClient(ctx, name, command, env, args...)`），子进程继承父环境并叠加该行 `env` | **只要 `command` 可执行、能用 stdio 说 JSON-RPC，任何东西都能当执行器** |
 | MCP 工具表 | `db/schema.sql:833-855`：`transport CHECK IN ('stdio','http','sse')`、`command`/`args`/`env`/`url`/`insecure` | 执行器只是若干 MCP 行，UI 可增删 |
 | 已有 stdio 先例 | `db/db.go` seed `browser` = `npx @playwright/mcp --headless`；本仓库新增 seed `rea` = `node <BaseDir>/rea/scripts/rea.mjs mcp` | 模式已确立，扩展执行器=再加行 |
-| MCP 工具**绕过** `tools` 表 | `server/assembly.go:262`：无 `tools` 行的工具 `continue` 原样放行（不做按 agent 的启停/绑定，也不吃 DB 的描述覆盖） | 207 个 REA 工具**不受 tools 表管控** |
+| MCP 工具**绕过** `tools` 表 | `server/assembly.go:262`：无 `tools` 行的工具 `continue` 原样放行（不做按 agent 的启停/绑定，也不吃 DB 的描述覆盖） | 255 个 REA 工具**不受 tools 表管控** |
 | 但**全部**过 `guard` | `guard/guard.go:3`「Every tool call passes through the PreToolUse hook」；`applyIntercept` `guard/guard.go:83` | **拦截规则是管住 REA 工具的唯一闸门** |
 | 拦截规则能力 | `db/schema.sql:1033-1048`：`match_target IN ('tool_name','tool_input')`、`match_type IN ('string','regex')`、`action IN ('allow','deny','ask')`、`timeout_*`（超时可 fail-closed） | 可按工具名正则精确设闸 |
 | 容器现状 | `docker-compose.yml` **无** `cap_add` / `security_opt` / `devices` / `pid` | 默认 seccomp、无 `SYS_PTRACE` → ptrace 类动态分析被挡 |
@@ -78,7 +78,7 @@ NEMESIS 已把 REA（v6.7.0，MIT）作为**内置能力**接入：源码在 `re
 1. 让动态分析在**它能成立的地方**真正可用（同架构 Linux 目标优先）。
 2. 给出"需要异构宿主/虚拟机/模拟器"时的**通用解法**，且**不新增平台核心代码**。
 3. 把"哪些工具能用、为什么不能用"变成**可探测、可解释**的。
-4. 让自主 agent 用上这 207 个工具时**不会静默执行目标或覆盖证据**。
+4. 让自主 agent 用上这 255 个工具时**不会静默执行目标或覆盖证据**。
 
 **非目标**
 
@@ -170,7 +170,7 @@ QEMU/`qemu-user`/firmware-analysis-toolkit 这类**全系统仿真**不在 REA �
 - 主容器执行器：`rea`（已有）。
 - 远程执行器：`rea_<宿主>`（`rea_win` / `rea_android` / `rea_mac` / `rea_gpu`…）。
 
-工具名形如 `mcp__rea_win__open_binary`。**注意**：各执行器的工具名高度重叠（都是同一套 ~207 个名字），
+工具名形如 `mcp__rea_win__open_binary`。**注意**：各执行器的工具名高度重叠（都是同一套 ~255 个名字），
 这带来两个必须处理的问题：**上下文膨胀** 与 **选错执行器**。
 
 ### 5.2 路由策略
@@ -212,7 +212,7 @@ QEMU/`qemu-user`/firmware-analysis-toolkit 这类**全系统仿真**不在 REA �
 
 ---
 
-## 7. 安全设计：给这 207 个工具装闸门
+## 7. 安全设计：给这 255 个工具装闸门
 
 ### 7.1 为什么必须做
 
@@ -228,7 +228,7 @@ MCP 工具**绕过** `tools` 表（`server/assembly.go:262`），所以不存在
 | 运行时抓取 | `capture_process_scenario`、`capture_browser_scenario`、`capture_electron_scenario`、`capture_native_ui_scenario`、`observe_web_execution`、`observe_javascript_runtime` | 拉起真实运行时 | `ask` |
 | 设备交互 | `list_adb_devices`、`inspect_adb_device`、`pull_adb_package`、`pull_adb_file`、`capture_adb_screen`、`read_adb_logcat` | 会读**真实设备**上的数据 | `ask`（`pull_adb_*` 尤其） |
 | 落盘写入 | `extract_firmware`、`export_evidence_bundle`、`export_web_scripts` | 写文件系统、可能覆盖证据 | `ask`（指定输出目录时放行） |
-| 只读分析 | `inspect_*`、`list_*`、`trace_*`、`decompile`、`binary_session`、`open_binary` | 低 | **不设闸**（否则 207 个工具会变成 207 次点头，REA 直接不可用） |
+| 只读分析 | `inspect_*`、`list_*`、`trace_*`、`decompile`、`binary_session`、`open_binary` | 低 | **不设闸**（否则 255 个工具会变成 255 次点头，REA 直接不可用） |
 
 ### 7.3 规则形态（示意，非最终文案）
 
@@ -275,7 +275,7 @@ MCP 工具**绕过** `tools` 表（`server/assembly.go:262`），所以不存在
 | 层 | 验证 |
 |---|---|
 | L1 | 容器内 `start_frida_session` 能附加一个自带的 Linux 测试进程；`ptrace` 不再被 seccomp 拒 |
-| L2 | `node rea/scripts/rea.mjs mcp` 走 SSH 冒烟：initialize + `tools/list` 能返回 207 个工具（与本地一致的握手） |
+| L2 | `node rea/scripts/rea.mjs mcp` 走 SSH 冒烟：initialize + `tools/list` 能返回 255 个工具（与本地一致的握手） |
 | 多执行器 | 不同执行器的工具分别以 `mcp__rea_win__*` 等出现；同一会话内不混用句柄 |
 | 安全 | 触发 `start_frida_session` 时命中 `ask` 并进入审批；`inspect_*` 不触发审批；审批超时按 deny 收场 |
 | 预检 | 故意不装 Ghidra，doctor 应报 `missing_analysis_engine` 且给出 remediation |

@@ -10,7 +10,7 @@ import (
 
 // REA 的工具没有 tools 表行，绕过按 agent 的启停，只受「命令拦截」规则约束。
 // 因此这些规则一旦静默失效（正则不再命中，或误伤只读工具），是没有可见症状的：
-// 前者等于把闸门悄悄打开，后者等于把逆向变成"191 次点头"从而被绕过。这里把两类
+// 前者等于把闸门悄悄打开，后者等于把逆向变成"255 次点头"从而被绕过。这里把两类
 // 行为都钉住。
 func TestREInterceptRulesGateLiveActionsOnly(t *testing.T) {
 	rules := reInterceptRules()
@@ -69,6 +69,11 @@ func TestREInterceptRulesGateLiveActionsOnly(t *testing.T) {
 		"mcp__rea__extract_artifact",
 		"mcp__rea__extract_firmware",
 		"mcp__rea__export_evidence_bundle",
+		// 构建机执行/抓取（6.9.0 新增）
+		"mcp__rea__act_on_build_computer",
+		"mcp__rea__start_build_computer",
+		"mcp__rea__start_build_capture",
+		"mcp__rea__stop_build_capture",
 		// 远程执行器
 		"mcp__rea_win__start_frida_session",
 		"mcp__rea_win__capture_process_scenario",
@@ -116,9 +121,9 @@ func TestREInterceptRulesAnchoredToREANamespace(t *testing.T) {
 // dynamicFamily 描述"哪些工具算危险动作"——与 reInterceptRules 的族一致。
 // 它作用在裸工具名上（去掉 mcp__rea__ 前缀）。
 var dynamicFamily = regexp.MustCompile(
-	`^(start|resume|load|install|push)_|_(console|command)$|^(capture|observe|pull_adb|read_adb|extract|export)_|^inspect_adb_device$`)
+	`^(start|resume|load|install|push)_|^act_on_build_|^stop_build_|_(console|command)$|^(capture|observe|pull_adb|read_adb|extract|export)_|^inspect_adb_device$`)
 
-// 这条测试是给"下次升级 rea"用的护栏。规则原本是枚举工具名的，结果上游 207 个工具里
+// 这条测试是给"下次升级 rea"用的护栏。规则原本是枚举工具名的，结果上游当初 207 个工具里
 // 有 14 个动态工具漏在闸门外（其中 start_adb_app / capture_web_screenshot /
 // observe_native_* / extract_artifact 在旧版就已存在）。改成族规则后，这里用一份真实
 // 工具清单快照反过来验证：凡属危险族的工具都必须被命中。升级 rea 时刷新 testdata

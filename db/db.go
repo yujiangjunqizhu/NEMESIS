@@ -328,6 +328,10 @@ ON CONFLICT (name) DO NOTHING`, reaMCPUArgs()); err != nil {
 	if err := d.seedREInterceptRulesV3(); err != nil {
 		return fmt.Errorf("gate wrapped RE calls: %w", err)
 	}
+	// v4 扩执行族：REA 6.9.0 的构建机动作与停止抓取在旧 body 之外。
+	if err := d.seedREInterceptRulesV4(); err != nil {
+		return fmt.Errorf("widen RE execution family: %w", err)
+	}
 	// 规则写对还不够：guard 另有一层「哪些工具进闸门系统」的白名单，REA 整族从来
 	// 不在里面，导致上面的规则一次都没被查询过。
 	if err := d.seedInterceptEnabledToolsREA(); err != nil {
@@ -733,7 +737,7 @@ const wrappedREAInputPrefix = `"tool_name"\s*:\s*"mcp__rea(_\w+)?__`
 // `^mcp__rea(_<executor>)?__` prefix so executors registered later (rea_win /
 // rea_android / …, see design/re-dynamic-analysis.md) are covered without new// rules. Read-only families are deliberately absent — see seedREInterceptRules.
 //
-// 按【动词族】设闸而不是枚举工具名：一开始是枚举的，结果上游 207 个工具里有 14 个
+// 按【动词族】设闸而不是枚举工具名：一开始是枚举的，结果上游当初 207 个工具里有 14 个
 // "真执行/真抓取/真落盘"的工具漏在闸门外（其中 start_adb_app、capture_web_screenshot、
 // observe_native_*、extract_artifact 在旧版就已存在）。枚举法每次上游加一个调试器
 // 都要人工补一次，迟早再漏；族规则只描述"什么算危险动作"。
@@ -751,8 +755,8 @@ func reVerbFamilies() []reVerbFamily {
 	return []reVerbFamily{
 		{
 			Name:    "[内置] 逆向 · 附加/执行目标进程",
-			Body:    `(start|resume|load|install|push)_\w+|gdb_console|\w+_command`,
-			Message: "逆向工具要真实附加/执行目标（Frida / GDB / Rizin / Cutter 调试会话、任意引擎命令，或向设备安装/写入），可能改变目标状态。请确认目标与动作都在授权范围内",
+			Body:    `(start|resume|load|install|push)_\w+|act_on_build_\w+|stop_build_\w+|gdb_console|\w+_command`,
+			Message: "逆向工具要真实附加/执行目标（Frida / GDB / Rizin / Cutter 调试会话、任意引擎命令、构建机上的动作，或向设备安装/写入），可能改变目标状态。请确认目标与动作都在授权范围内",
 		},
 		{
 			Name:    "[内置] 逆向 · 运行时抓取",
@@ -806,12 +810,12 @@ func reWrappedInterceptRules() []reInterceptRule {
 }
 
 // seedREInterceptRules gates the destructive / live-target actions that the bundled
-// REA MCP (~191 tools) introduces. Those tools have NO `tools` row, so they bypass
+// REA MCP (~255 tools) introduces. Those tools have NO `tools` row, so they bypass
 // the tools-table filter entirely (server/assembly.go) — the intercept rules are the
 // only brake on them, since every call still passes guard's PreToolUse hook.
 //
 // The read-only families (inspect_* / list_* / trace_* / decompile / binary_session
-// / open_binary) are deliberately NOT gated: wrapping all 191 tools in approvals
+// / open_binary) are deliberately NOT gated: wrapping all 255 tools in approvals
 // would make reverse engineering unusable. Only the families that execute a real
 // target, pull data off a real device, or write to disk are set to `ask`.
 //
@@ -894,6 +898,49 @@ WHERE NOT EXISTS (SELECT 1 FROM intercept_rules WHERE name = $1)`,
 		}
 	}
 	return d.SetSetting("intercept_re_rules_v3", "done")
+}
+
+// reInterceptRulesV2Body is the "附加/执行" family body shipped by v2/v3, before
+// REA 6.9.0 added build-computer actions. Kept so v4 can recognise — and only
+// touch — a row the user has not rewritten.
+const reInterceptRulesV2Body = `(start|resume|load|install|push)_\w+|gdb_console|\w+_command`
+
+// seedREInterceptRulesV4 widens the execution family for REA 6.9.0's build
+// computer: act_on_build_computer runs tasks on a real build host and
+// stop_build_capture ends a live capture, but the v2 body matched neither.
+//
+// Updated in place, and only when the pattern still equals the v2 one, so a
+// rule the user rewrote stays theirs.
+func (d *DB) seedREInterceptRulesV4() error {
+	const flag = "intercept_re_rules_v4"
+	if v, _, _ := d.GetSetting(flag); v == "done" {
+		return nil
+	}
+	// Family 0 is the execution family; reVerbFamilies keeps that order.
+	f := reVerbFamilies()[0]
+	rows := []struct{ name, old, pattern, message string }{
+		{
+			name:    f.Name,
+			old:     `^mcp__rea(_\w+)?__(` + reInterceptRulesV2Body + `)$`,
+			pattern: `^mcp__rea(_\w+)?__(` + f.Body + `)$`,
+			message: f.Message,
+		},
+		{
+			name:    f.Name + "（包装调用）",
+			old:     wrappedREAInputPrefix + `(` + reInterceptRulesV2Body + `)"`,
+			pattern: wrappedREAInputPrefix + `(` + f.Body + `)"`,
+			message: f.Message,
+		},
+	}
+	for _, r := range rows {
+		if _, err := d.Exec(`
+UPDATE intercept_rules SET pattern = $3, message = $4
+WHERE name = $1 AND pattern = $2`,
+			r.name, r.old, r.pattern, r.message); err != nil {
+			return fmt.Errorf("widen rule %q: %w", r.name, err)
+		}
+	}
+	return d.SetSetting(flag, "done")
 }
 
 // reaGateTools are the entries appended to intercept_enabled_tools so the REA

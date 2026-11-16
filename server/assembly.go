@@ -357,7 +357,7 @@ func contains(ss []string, v string) bool {
 // reaCoreDirectTools 是逆向下最常用的一批 REA 工具：它们直接进工具表（带 schema），
 // 不走 SearchExtraTools → ExecuteExtraTool 两步。
 //
-// 为什么只放这一批：REA 全套 207 个工具的 schema 合起来约 3.4 MB ≈ 98 万 token，
+// 为什么只放这一批：REA 全套 255 个工具的 schema 合起来约 4.7 MB ≈ 134 万 token，
 // 全量直通会撑爆任何上下文，所以延迟机制本身必须保留。这一批是日常静态/动态分析的
 // 快路径，其余工具仍走按需取说明。
 //
