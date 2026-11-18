@@ -13,7 +13,8 @@
     "check:fix": "biome check --write",
     "test": "node --experimental-strip-types --test src/lib/*.test.mjs",
     "prepare": "husky",
-    "generate:presets": "ts-node -P tsconfig.scripts.json src/scripts/generate-theme-presets.ts"
+    "generate:presets": "ts-node -P tsconfig.scripts.json src/scripts/generate-theme-presets.ts",
+    "e2e": "playwright test"
   },
   "lint-staged": {
     "*.{js,ts,jsx,tsx}": [
@@ -28,6 +29,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@fullcalendar/react": "^7.0.0",
     "@shadcn/react": "^0.1.0",
+    "@xyflow/react": "^12.3.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -54,11 +56,11 @@
     "temporal-polyfill": "^1.0.1",
     "vaul": "^1.1.2",
     "zod": "^4.4.3",
-    "zustand": "^5.0.14",
-    "@xyflow/react": "^12.3.0"
+    "zustand": "^5.0.14"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.1",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.2",
     "@types/node": "^22.20.0",
     "@types/react": "^19.2.17",

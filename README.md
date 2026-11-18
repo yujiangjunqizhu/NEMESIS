@@ -581,6 +581,9 @@ server {
   密码默认 `nemesis`，本仓库的 docker-compose 用的是 `nemesisdev`，用环境变量覆盖。
 
 - Mock 预览（无后端）：`cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
+- 端到端冒烟：`cd web && npm ci && npx playwright install chromium`，然后
+  `NEMESIS_PG_DSN=... ./scripts/e2e.sh`（自动构建内嵌前端、启动后端并跑 Playwright：
+  setup/login、仪表盘渲染、OpenAPI、安全响应头）。CI 的 `e2e` 作业跑同一套用例。
 - 技能自检：`node scripts/skillcheck.mjs`（frontmatter、相对链接、体积预算、本机路径）
 
 #### PostgreSQL 容器的重启策略

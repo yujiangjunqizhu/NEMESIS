@@ -33,6 +33,9 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **端到端冒烟**：新增 Playwright 用例（`web/e2e/smoke.spec.ts`）覆盖 health、首次初始化/
+  登录与未授权拒绝、登录后仪表盘渲染、OpenAPI 文档与安全响应头；`scripts/e2e.sh` 可本地
+  一键构建内嵌前端 + 启动后端 + 跑用例，CI 新增独立 `e2e` 作业（PostgreSQL service）。
 - **就绪探针与连接池指标**：新增 `GET /api/ready`（数据库不可达返回 503；`/api/health` 仍是纯进程
   存活检查，避免数据库抖动导致容器反复重启）；`/metrics` 增加 `nemesis_db_connections{state}` 与
   `nemesis_db_wait_total`。

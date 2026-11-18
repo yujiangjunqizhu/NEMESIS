@@ -65,3 +65,8 @@ Thumbs.db
 
 # Windows 分析 VM（QEMU/UTM 磁盘与 ISO，本机大文件，绝不入库）
 /tools/winvm/
+
+# Playwright e2e artifacts
+web/playwright-report/
+web/test-results/
+/data-e2e/
