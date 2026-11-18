@@ -49,7 +49,7 @@ func (s *Server) routeSnapshot() []routeInfo {
 // authExempt reports whether a path is reachable without a JWT (mirrors
 // requireAuth's exemption rule).
 func authExempt(path string) bool {
-	return strings.HasPrefix(path, "/api/auth/") || path == "/api/health"
+	return strings.HasPrefix(path, "/api/auth/") || path == "/api/health" || path == "/api/ready"
 }
 
 // openAPISpec renders a minimal but accurate OpenAPI 3.1 document: every route

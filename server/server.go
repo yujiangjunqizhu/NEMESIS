@@ -208,6 +208,17 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		}
 		return out
 	})
+	obs.GaugeFuncLabels("nemesis_db_connections", "Database pool connections by state.", func() map[string]float64 {
+		st := s.m.pg.Stats()
+		return map[string]float64{
+			"open":   float64(st.OpenConnections),
+			"in_use": float64(st.InUse),
+			"idle":   float64(st.Idle),
+		}
+	})
+	obs.GaugeFunc("nemesis_db_wait_total", "Cumulative connections that had to wait for the pool.", func() float64 {
+		return float64(s.m.pg.Stats().WaitCount)
+	})
 	// Load the persisted token epoch. A failure here must not block startup: the
 	// zero epoch is the pre-revocation value, and every token issued before the
 	// feature existed decodes as 0, so auth keeps working exactly as before.
@@ -754,6 +765,24 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "service": "nemesis", "version": BuildVersion})
+}
+
+// ready is the readiness probe: it reports whether the backend can serve work,
+// which for this service means the database is reachable. Liveness (/api/health)
+// stays a pure process check so a DB outage does not get the process restarted
+// in a loop.
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if s.m == nil || s.m.pg == nil {
+		writeJSON(w, 503, map[string]any{"ok": false, "reason": "database not configured"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.m.pg.PingContext(ctx); err != nil {
+		writeJSON(w, 503, map[string]any{"ok": false, "reason": "database unreachable"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "database": "ok"})
 }
 
 // metrics serves the Prometheus text endpoint. Loopback and a configured shared

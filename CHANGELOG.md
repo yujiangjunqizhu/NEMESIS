@@ -33,6 +33,9 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **就绪探针与连接池指标**：新增 `GET /api/ready`（数据库不可达返回 503；`/api/health` 仍是纯进程
+  存活检查，避免数据库抖动导致容器反复重启）；`/metrics` 增加 `nemesis_db_connections{state}` 与
+  `nemesis_db_wait_total`。
 - **成本估算**：LLM 配置页新增「成本估算」标签，可按 profile 配置 USD / 百万 token 的四类价格
   （输入/输出/缓存读/缓存写），保存后仪表盘 Token 用量卡显示预计成本。价格只用于展示，
   数据源仍是常开的 `llm_usage` 账本；新接口 `GET/PUT /api/tokens/pricing`。

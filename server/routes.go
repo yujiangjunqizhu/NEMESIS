@@ -13,6 +13,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.route(mux, "POST /api/auth/logout", s.authLogout)
 
 	s.route(mux, "GET /api/health", s.health)
+	s.route(mux, "GET /api/ready", s.ready)
 	s.route(mux, "GET /api/stats", s.stats)
 	s.route(mux, "GET /api/logs", s.getLogs)
 	s.route(mux, "GET /api/logs/history", s.getLogsHistory)
