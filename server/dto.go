@@ -314,10 +314,13 @@ type FindingDTO struct {
 	VulnClass string `json:"vulnclass"`
 	Name      string `json:"name,omitempty"` // 漏洞名称;为空时前端回退展示 vulnclass
 	Severity  string `json:"severity"`       // critical | high | medium | low
-	Status    string `json:"status"`         // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
-	Summary   string `json:"summary"`
-	Evidence  string `json:"evidence"`
-	Report    string `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
+	// CVSS 评估（可选）：score 0–10，vector 形如 CVSS:3.1/AV:N/...。仅在详情接口返回。
+	CVSSScore  *float64 `json:"cvss_score,omitempty"`
+	CVSSVector string   `json:"cvss_vector,omitempty"`
+	Status     string   `json:"status"` // pending | in_progress | confirmed | resolved | fixed | false_positive | ignored | duplicate | risk_accepted
+	Summary    string   `json:"summary"`
+	Evidence   string   `json:"evidence"`
+	Report     string   `json:"report,omitempty"` // 详细报告(Markdown);仅详情接口返回,列表为空
 
 	IntentID        string            `json:"intent_id,omitempty"`
 	ParamID         string            `json:"param_id,omitempty"`

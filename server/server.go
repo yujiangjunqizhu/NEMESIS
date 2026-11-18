@@ -2083,7 +2083,7 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	assets := s.resolveAssetIDs(f.AssetIDs)
 	artifacts := s.resolveArtifactIDs(f.ArtifactIDs)
-	dto := findingFromDB(f, assets, artifacts)
+	dto := s.findingDTOWithCVSS(id, f, assets, artifacts)
 	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
 		contextTask := s.m.ResolveTask(contextTaskID)
 		if contextTask == nil {
@@ -2345,18 +2345,49 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Status    *string `json:"status"`
-		Severity  *string `json:"severity"`
-		Name      *string `json:"name"`
-		VulnClass *string `json:"vulnclass"`
+		Status     *string  `json:"status"`
+		Severity   *string  `json:"severity"`
+		Name       *string  `json:"name"`
+		VulnClass  *string  `json:"vulnclass"`
+		CVSSScore  *float64 `json:"cvss_score"`
+		CVSSVector *string  `json:"cvss_vector"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
-	if body.Status == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil {
-		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass")
+	if body.Status == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil &&
+		body.CVSSScore == nil && body.CVSSVector == nil {
+		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/cvss")
 		return
+	}
+	if (body.CVSSScore == nil) != (body.CVSSVector == nil) {
+		writeErr(w, 400, "cvss_score and cvss_vector must be provided together")
+		return
+	}
+	if body.CVSSScore != nil {
+		score := *body.CVSSScore
+		if score < 0 || score > 10 {
+			writeErr(w, 400, "cvss_score must be between 0 and 10")
+			return
+		}
+		vector := strings.TrimSpace(*body.CVSSVector)
+		if vector != "" && !strings.HasPrefix(vector, "CVSS:3.") {
+			writeErr(w, 400, "cvss_vector must start with CVSS:3.0/ or CVSS:3.1/")
+			return
+		}
+		if len(vector) > 256 {
+			writeErr(w, 400, "cvss_vector too long")
+			return
+		}
+		if err := s.m.pg.SetFindingCVSS(id, score, vector); err != nil {
+			if errors.Is(err, db.ErrFindingCVSSNotFound) {
+				writeErr(w, 404, "finding not found")
+				return
+			}
+			writeErr(w, 500, err.Error())
+			return
+		}
 	}
 	if body.Status != nil {
 		if !db.ValidFindingStatus(*body.Status) {
@@ -2425,7 +2456,20 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "finding not found")
 		return
 	}
-	writeJSON(w, 200, findingFromDB(f, s.resolveAssetIDs(f.AssetIDs), s.resolveArtifactIDs(f.ArtifactIDs)))
+	writeJSON(w, 200, s.findingDTOWithCVSS(id, f, s.resolveAssetIDs(f.AssetIDs), s.resolveArtifactIDs(f.ArtifactIDs)))
+}
+
+// findingDTOWithCVSS builds the detail DTO and attaches the optional CVSS row.
+// List endpoints intentionally skip this lookup (one query per finding would be
+// wasteful); CVSS is a detail-page concern.
+func (s *Server) findingDTOWithCVSS(id int64, f *db.DBFinding, assets map[int64]*db.Asset, artifacts map[int64]*db.Artifact) FindingDTO {
+	dto := findingFromDB(f, assets, artifacts)
+	if cv, err := s.m.pg.GetFindingCVSS(id); err == nil && cv != nil {
+		score := cv.Score
+		dto.CVSSScore = &score
+		dto.CVSSVector = cv.Vector
+	}
+	return dto
 }
 
 // deleteFinding removes a finding (findings row + originating exploration node).

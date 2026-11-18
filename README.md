@@ -314,6 +314,9 @@ NetKVM 驱动（`pnputil /add-driver C:\Windows\INF\oem*.inf /install` 重新绑
 > **详细报告**：任务里由 reporter 智能体按触发器自动写；对话里登记的漏洞由
 > `report_finding` 随报告一并提交。历史漏洞可在发现详情页点「重新生成」补写。
 
+**CVSS 评估**：发现详情页可填写 CVSS 3.x 分值与向量（0–10，向量形如 `CVSS:3.1/AV:N/...`），
+与严重等级并存、独立存储；列表接口不返回该字段，详情接口返回。
+
 ---
 
 ## 安装

@@ -33,6 +33,9 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **漏洞 CVSS 评估**：发现详情新增可选 CVSS 3.x 分值（0–10）与向量编辑，走独立的
+  `finding_cvss` 表（随发现级联删除），不改变列表查询的扫描列；`PATCH /api/exploration/findings/{id}`
+  接受 `cvss_score` + `cvss_vector`（必须同时提供，向量需以 `CVSS:3.0/` 或 `CVSS:3.1/` 开头）。
 - **服务端安全基线**：所有响应补 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、
   `Permissions-Policy`、`Cross-Origin-Opener-Policy` 与 CSP（禁外部脚本源，保留 hydration 所需的
   inline 脚本/样式与 SSE/代理连接）；`/api/*` 响应改为 `Cache-Control: no-store`。JSON 请求体

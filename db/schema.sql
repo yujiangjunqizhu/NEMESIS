@@ -1113,8 +1113,15 @@ ALTER TABLE findings ADD COLUMN IF NOT EXISTS report TEXT NOT NULL DEFAULT '';
 -- 产物关联：一条发现可以来自一个或多个交付产物（逆向工作台）。与 asset_ids 并列，
 -- 而不是合并——资产回答"打到哪"，产物回答"分析了什么"。
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS artifact_ids JSONB NOT NULL DEFAULT '[]';
-CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
+-- CVSS 评分独立成表：findings 列表的扫描路径（findingSelectCols/scanFindings）
+-- 不改动，详情页与更新接口按需读取；删除发现时随 FK 级联清理。
+CREATE TABLE IF NOT EXISTS finding_cvss (
+    finding_id BIGINT PRIMARY KEY REFERENCES findings(id) ON DELETE CASCADE,
+    score      DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (score >= 0 AND score <= 10),
+    vector     TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_findings_task ON findings(task_id, created_at DESC);CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_findings_status ON findings(status, created_at DESC);
 -- 「按资产」视图靠 asset_ids @> '[<id>]' 反查发现,没有这个 GIN 索引就是全表扫。
 CREATE INDEX IF NOT EXISTS idx_findings_asset_ids ON findings USING GIN(asset_ids jsonb_path_ops);

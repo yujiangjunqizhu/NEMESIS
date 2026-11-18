@@ -508,6 +508,9 @@ export interface Finding {
   name?: string; // 漏洞名称;为空时展示回退到 vulnclass
   severity: Severity;
   status: FindingStatus;
+  // 可选 CVSS 评估；仅详情接口返回。
+  cvss_score?: number;
+  cvss_vector?: string;
   summary: string;
   evidence: string;
   report?: string; // 详细报告(Markdown);仅详情接口返回,列表为空

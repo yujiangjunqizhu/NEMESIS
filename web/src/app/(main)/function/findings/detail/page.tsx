@@ -17,6 +17,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -61,6 +62,15 @@ function FindingDetailInner() {
   const [finding, setFinding] = React.useState<Finding | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [tab, setTab] = React.useState("overview");
+  // CVSS 编辑缓冲：finding 变化（加载/保存后）时同步回填。
+  const [cvssScore, setCvssScore] = React.useState("");
+  const [cvssVector, setCvssVector] = React.useState("");
+
+  React.useEffect(() => {
+    if (!finding) return;
+    setCvssScore(finding.cvss_score != null ? String(finding.cvss_score) : "");
+    setCvssVector(finding.cvss_vector ?? "");
+  }, [finding]);
 
   const load = React.useCallback(() => {
     if (!id) {
@@ -110,6 +120,25 @@ function FindingDetailInner() {
     },
     [finding, id],
   );
+
+  const saveCVSS = React.useCallback(async () => {
+    if (!finding || finding.inherited) return;
+    const score = Number(cvssScore);
+    if (!Number.isFinite(score) || score < 0 || score > 10) {
+      toast.error("CVSS 分值需在 0–10 之间");
+      return;
+    }
+    try {
+      const updated = await api.updateFinding(id, {
+        cvss_score: score,
+        cvss_vector: cvssVector.trim(),
+      });
+      setFinding(updated);
+      toast.success("CVSS 已保存");
+    } catch (e) {
+      toast.error("保存失败：" + (e as Error).message);
+    }
+  }, [cvssScore, cvssVector, finding, id]);
 
   // 人工让 reporter 重写详细报告。reporter 是一整个智能体回合（读节点证据、
   // 读流量、写 Markdown），所以这里是异步的：触发后轮询，直到报告变长/变化。
@@ -308,6 +337,42 @@ function FindingDetailInner() {
                         </SelectGroup>
                       </SelectContent>
                     </Select>
+                  )}
+                </FieldRow>
+
+                {/* CVSS 评估（可选） */}
+                <FieldRow label="CVSS">
+                  {finding.inherited ? (
+                    <span className="text-sm">
+                      {finding.cvss_score != null
+                        ? `${finding.cvss_score.toFixed(1)} · ${finding.cvss_vector || "（无向量）"}`
+                        : "—"}
+                    </span>
+                  ) : (
+                    <div className="flex w-full min-w-56 flex-col items-end gap-1">
+                      <div className="flex items-center gap-1">
+                        <Input
+                          aria-label="CVSS 分值"
+                          className="h-7 w-16 text-right"
+                          type="number"
+                          min={0}
+                          max={10}
+                          step={0.1}
+                          value={cvssScore}
+                          onChange={(e) => setCvssScore(e.target.value)}
+                        />
+                        <Button size="sm" variant="outline" className="h-7" onClick={() => void saveCVSS()}>
+                          保存
+                        </Button>
+                      </div>
+                      <Input
+                        aria-label="CVSS 向量"
+                        className="h-7 w-full font-mono text-xs"
+                        placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+                        value={cvssVector}
+                        onChange={(e) => setCvssVector(e.target.value)}
+                      />
+                    </div>
                   )}
                 </FieldRow>
 
