@@ -504,7 +504,7 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 | `NEMESIS_SECRET_KEY` | 32 字节原始值 / 64 位十六进制 / base64；启用后 LLM API Key 以 AES-256-GCM 加密落库 | 空（明文，启动日志会提示） |
 
 - **日志**：启动日志、请求错误与慢请求（> 5s）走结构化字段，并汇入「系统 → 日志」的实时流；级别由 `NEMESIS_LOG_LEVEL` 控制。
-- **指标**：`GET /metrics` 输出 Prometheus 文本格式（请求数/延迟、goroutine、堆占用、运行时长）。本机可直接抓取；跨机抓取需配 `NEMESIS_METRICS_TOKEN`，或使用登录 token。
+- **指标**：`GET /metrics` 输出 Prometheus 文本格式：HTTP 请求数/延迟、goroutine、堆占用、运行时长，以及应用级指标（`nemesis_tasks_active`、`nemesis_intercept_pending`、`nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}`、`nemesis_llm_tokens_total{direction}`）。本机可直接抓取；跨机抓取需配 `NEMESIS_METRICS_TOKEN`，或使用登录 token。
 - **性能剖析**：`NEMESIS_PPROF=1` 后 `go tool pprof http://127.0.0.1:8787/debug/pprof/heap`。只接受本机请求。
 - **审计**：每次经护栏放行/拦截的工具调用除内存环形缓冲外，还会落 `tool_audit` 表（重启不丢）。任务详情用 `GET /api/audit?task=<id>`，全量历史用 `GET /api/audit/history?task=&limit=`。命令原文会一并保存（可能包含凭据），请按敏感数据保护该表。
 - **登录限速与令牌吊销**：同一来源 15 分钟内失败 5 次后返回 429；修改密码会推进令牌世代，所有旧 token 立即失效（当前页面自动换用新 token）。

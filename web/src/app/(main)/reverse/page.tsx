@@ -365,7 +365,7 @@ export default function ReversePage() {
     api
       .reverseCapabilities()
       .then(setCaps)
-      .catch(() => {});
+      .catch(() => { /* ignore */ });
   }, []);
 
   // 当前产物的相关发现数：给顶栏一个「按产物看漏洞」的入口。
@@ -426,7 +426,7 @@ export default function ReversePage() {
       .then((list) =>
         setChatAgents(list.filter((a) => a.role === "assistant").map((a) => ({ key: a.key, name: a.name }))),
       )
-      .catch(() => {});
+      .catch(() => { /* ignore */ });
   }, []);
 
   // 智能体列表还没加载出来、或该 key 不在列表里时，宁可不显示名字，也不要把 "reverse"
@@ -468,6 +468,7 @@ export default function ReversePage() {
   }, []);
 
   // 进页面就选中第一个产物，别让中间和右边空着。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: select 依赖 conversations，放进依赖会反复触发；这里只求开屏选一次
   React.useEffect(() => {
     void (async () => {
       const list = await loadList();
@@ -482,8 +483,6 @@ export default function ReversePage() {
       const target = list.find((a) => a.id === wanted) ?? list[0];
       if (target) void select(target.id);
     })();
-    // select 依赖 conversations，放进依赖会反复触发；这里只求开屏选一次。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadList]);
 
   // 版本对比的两个下拉。以前每次都要先点两次选产物；现在默认「左=当前产物、右=另一个
@@ -522,7 +521,7 @@ export default function ReversePage() {
     void api
       .conversations()
       .then(setConversations)
-      .catch(() => {});
+      .catch(() => { /* ignore */ });
   }
 
   async function register(path: string, name: string, note: string) {

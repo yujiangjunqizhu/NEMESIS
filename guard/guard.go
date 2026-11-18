@@ -17,7 +17,12 @@ import (
 
 	"github.com/Autumn-27/norma/hook"
 	"github.com/yujiangjunqizhu/nemesis/intercept"
+	"github.com/yujiangjunqizhu/nemesis/obs"
 )
+
+// toolCalls counts every gated call by tool and action (allow|block). Tool names
+// are bounded by the configured tool set, so this stays low-cardinality.
+var toolCalls = obs.Counter("nemesis_tool_calls_total", "Gated tool calls by tool and action.")
 
 // AuditEntry records one gated tool call.
 type AuditEntry struct {
@@ -213,6 +218,7 @@ func (g *Guard) record(ctx context.Context, tool, action, reason, cmd string) {
 	}
 	sink := g.sink
 	g.mu.Unlock()
+	toolCalls.Inc(tool, action)
 	// Call the durable writer outside the lock: it must never be able to deadlock
 	// a tool call on the in-memory ring's mutex.
 	if sink != nil {

@@ -106,3 +106,19 @@ func TestStatusRecorderKeepsFlusher(t *testing.T) {
 		t.Fatalf("handler saw %q, want a working Flusher", got)
 	}
 }
+
+func TestGaugeFuncIsEvaluatedAtScrape(t *testing.T) {
+	value := 3.0
+	GaugeFunc("nemesis_test_gauge", "gauge used by tests", func() float64 { return value })
+	value = 7
+
+	rec := httptest.NewRecorder()
+	Handler()(rec, httptest.NewRequest("GET", "/metrics", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, "nemesis_test_gauge 7") {
+		t.Fatalf("gauge not evaluated at scrape time:\n%s", body)
+	}
+	if !strings.Contains(body, "# TYPE nemesis_test_gauge gauge") {
+		t.Fatal("gauge type declaration missing")
+	}
+}

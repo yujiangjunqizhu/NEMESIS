@@ -29,10 +29,17 @@
   通知渠道凭据（webhook token / SMTP 密码）不在本次范围内，仍为明文。
 - **schema 迁移快路径**：新增 `schema_migrations` 表，启动时按 `schema.sql` 的 SHA-256 版本
   判断是否需要重放 DDL；版本未变只做内置数据播种，不再每次启动重放 1600+ 行建表语句。
-- **前端依赖与 CI**：移除 7 个零引用依赖（`@antv/graphin`、`@xyflow/react`、
-  `@tanstack/react-table`、`d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）
-  及其类型包；CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），
-  Biome 以 advisory 方式先跑起来。
+- **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
+  `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
+  CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **应用级指标与路由拆分**：`/metrics` 增加 `nemesis_tasks_active`、`nemesis_intercept_pending`、
+  `nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}` 与
+  `nemesis_llm_tokens_total{direction}`；这些指标在抓取时从权威状态计算，不做生命周期记账。
+  283 条 `/api` 路由从 `server.go` 拆到 `server/routes.go`。
+- **前端静态检查清理**：修复了条件调用 Hook（调试视图的 `useIsLg`）、`forEach` 回调返回值、
+  浮动 Promise、空 `catch` 块等 error 级 lint 问题；`exploration-graph.tsx` 中的 NUL 分隔符
+  改为 `\u0000` 转义（文件此前被工具当成二进制，导致依赖扫描漏判）。剩余约 33 个
+  `a11y`（label 关联、可点击静态元素）问题保留为 advisory，待专门的可访问性整理。
 
 ### 变更（此前未发布）
 

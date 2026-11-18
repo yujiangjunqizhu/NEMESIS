@@ -89,6 +89,7 @@ export function ChatLane({
   }
 
   // 换会话就重载：历史 + 游标都归零，否则会把上一条会话的步骤混进来。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onProgress 是父级每次渲染新建的函数，加入依赖会无限重载（仅在换会话时重置）
   React.useEffect(() => {
     if (conversationId == null) {
       setMessages([]);
@@ -120,10 +121,10 @@ export function ChatLane({
       cancelled = true;
     };
     // onProgress 有意不入依赖：它是父级每次渲染新建的函数，放进来会无限重载。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
 
   // 运行中才轮询；停下来就不再发请求。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: onProgress 同上是父级新建的函数；轮询只随会话与运行状态重启
   React.useEffect(() => {
     if (conversationId == null || !running) return;
     let live = true;

@@ -362,6 +362,9 @@ function DumpPane({
 }
 
 export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null; panel: ConvREAPanel | null }) {
+  // useIsLg must run before the early return: hooks may not be called
+  // conditionally, or the hook order changes between renders.
+  const isLg = useIsLg();
   // 转储窗口的当前起点。初值给该格式的默认加载基址——第一次进来就是一段有内容的
   // 内存，而不是空窗格等着用户去猜地址。
   const [memAddr, setMemAddr] = React.useState<string | null>(() => defaultAddress(detail?.format));
@@ -375,7 +378,6 @@ export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null
     return <p className="text-muted-foreground py-6 text-sm">还没有选中产物，打不开调试视图。</p>;
   }
 
-  const isLg = useIsLg();
   return (
     // 反汇编与寄存器并排（宽屏），转储在下——三个面同时可见。整块用 h-full 撑满页签，
     // 各窗格各自滚动；两条分隔线都可拖动，否则长函数/多寄存器时只能二选一。

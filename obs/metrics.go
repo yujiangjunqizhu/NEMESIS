@@ -48,7 +48,10 @@ func Counter(name, help string) *Series {
 
 // Inc increments the series for the given label values (label order is fixed by
 // the call site).
-func (s *Series) Inc(labels ...string) {
+func (s *Series) Inc(labels ...string) { s.Add(1, labels...) }
+
+// Add increases the series by n for the given label values.
+func (s *Series) Add(n uint64, labels ...string) {
 	key := strings.Join(labels, "\x00")
 	s.mu.Lock()
 	c, ok := s.vals[key]
@@ -57,7 +60,7 @@ func (s *Series) Inc(labels ...string) {
 		s.vals[key] = c
 	}
 	s.mu.Unlock()
-	c.Inc()
+	c.Add(n)
 }
 
 // Value reads one label combination (used by tests).
@@ -109,9 +112,33 @@ func (h *SeriesHist) observe(key string, d time.Duration) {
 type registry struct {
 	mu     sync.Mutex
 	series map[string]*Series
+	gauges []gaugeEntry
+}
+
+type gaugeEntry struct {
+	name, help string
+	fn         func() float64
 }
 
 var global = &registry{series: map[string]*Series{}}
+
+// GaugeFunc registers a callback evaluated at scrape time. Use it for state that
+// is cheaper to count on demand than to keep in sync on every transition (active
+// tasks, pending approvals). Re-registering the same name replaces it.
+func GaugeFunc(name, help string, fn func() float64) {
+	if fn == nil {
+		return
+	}
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	for i, g := range global.gauges {
+		if g.name == name {
+			global.gauges[i] = gaugeEntry{name: name, help: help, fn: fn}
+			return
+		}
+	}
+	global.gauges = append(global.gauges, gaugeEntry{name: name, help: help, fn: fn})
+}
 
 // Handler serves the Prometheus text exposition format.
 func Handler() http.HandlerFunc {
@@ -181,6 +208,13 @@ func Handler() http.HandlerFunc {
 		httpDur.mu.Unlock()
 
 		// Application counters registered by other packages.
+		global.mu.Lock()
+		gauges := append([]gaugeEntry(nil), global.gauges...)
+		global.mu.Unlock()
+		for _, g := range gauges {
+			fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n%s %g\n", g.name, g.help, g.name, g.name, g.fn())
+		}
+
 		global.mu.Lock()
 		names := make([]string, 0, len(global.series))
 		for n := range global.series {

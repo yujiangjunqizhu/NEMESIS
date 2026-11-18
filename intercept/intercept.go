@@ -851,3 +851,14 @@ func (i *Interceptor) Decide(pendingID int64, allowed bool) error {
 	i.pending.resolve(pendingID, allowed)
 	return nil
 }
+
+// PendingCount reports how many "ask" calls are currently waiting for a human
+// decision. Used by the metrics gauge; the map is the authoritative state.
+func (i *Interceptor) PendingCount() int {
+	if i == nil || i.pending == nil {
+		return 0
+	}
+	i.pending.mu.Lock()
+	defer i.pending.mu.Unlock()
+	return len(i.pending.ch)
+}

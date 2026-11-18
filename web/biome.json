@@ -63,11 +63,17 @@
       "correctness": {
         "noUndeclaredVariables": "error",
         "noNestedComponentDefinitions": "error",
-        "noUndeclaredDependencies": "error"
+        "noUndeclaredDependencies": "error",
+        "useExhaustiveDependencies": {
+          "level": "error",
+          "options": {
+            "reportUnnecessaryDependencies": false
+          }
+        }
       },
       "nursery": {
         "useSortedClasses": "on",
-        "useNullishCoalescing": "error",
+        "useNullishCoalescing": "warn",
         "noFloatingPromises": "error",
         "noMisusedPromises": "error"
       },

@@ -115,10 +115,10 @@ jobs:
         run: npm test
         working-directory: web
 
-      # Biome is configured in the tree but still reports ~70 rule violations
-      # (floating promises, exhaustive deps, empty blocks). Run it as a visible
-      # advisory until a dedicated cleanup lands, so it does not block unrelated
-      # changes while still surfacing regressions.
+      # Biome is configured in the tree and still reports ~33 a11y errors
+      # (label/control association, clickable static elements). Run it as a
+      # visible advisory until the accessibility pass lands, so it does not block
+      # unrelated changes while still surfacing regressions.
       - name: lint (advisory)
         run: npx biome lint --diagnostic-level=error
         working-directory: web

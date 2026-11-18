@@ -1405,3 +1405,15 @@ func (e *Engine) claimNext(t *Task, name string) *db.Node {
 	}
 	return nil
 }
+
+// ActiveTasks reports how many task loop sets are currently registered. It is
+// exported for the metrics gauge: counting here is cheaper than keeping a
+// counter in sync across every start/stop path (including aborts).
+func (e *Engine) ActiveTasks() int {
+	n := 0
+	e.started.Range(func(_, _ any) bool {
+		n++
+		return true
+	})
+	return n
+}

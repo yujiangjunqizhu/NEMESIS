@@ -11,9 +11,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/yujiangjunqizhu/nemesis/db"
+	"github.com/yujiangjunqizhu/nemesis/obs"
+)
+
+// Metering that is cheap to keep in memory and useful at scrape time. Token
+// counts mirror what is written to llm_usage; the DB remains the source for
+// per-task history, these counters answer "how much is this process doing".
+var (
+	llmCalls  = obs.Counter("nemesis_llm_calls_total", "LLM stream calls by outcome.")
+	llmTokens = obs.Counter("nemesis_llm_tokens_total", "LLM tokens by direction.")
 )
 
 type taskIDContextKey struct{}
@@ -168,6 +177,19 @@ func (r *Recorder) Stream(ctx context.Context, req llm.CompletionRequest) iter.S
 			}
 			// Lightweight metering row — always written.
 			r.recordUsage(taskID, expID, worker, usage, int(time.Since(start).Milliseconds()), status)
+			llmCalls.Inc(status)
+			if usage.InputTokens > 0 {
+				llmTokens.Add(uint64(usage.InputTokens), "input")
+			}
+			if usage.OutputTokens > 0 {
+				llmTokens.Add(uint64(usage.OutputTokens), "output")
+			}
+			if usage.CacheReadTokens > 0 {
+				llmTokens.Add(uint64(usage.CacheReadTokens), "cache_read")
+			}
+			if usage.CacheWriteTokens > 0 {
+				llmTokens.Add(uint64(usage.CacheWriteTokens), "cache_write")
+			}
 			// Heavy trace row — only when body recording is on.
 			if recordBodies {
 				r.record(req, session, taskID, worker, reqBody, capt, start, textBuf.String(), thinkingBuf.String(), usage, stopReason, err)
