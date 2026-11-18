@@ -36,10 +36,11 @@
 - **API 描述**：新增 `GET /api/openapi.json`。路由在注册时同步记录，文档由实际路由表生成
   （OpenAPI 3.1，含方法、路径与鉴权要求；`/api/auth/*` 与 `/api/health` 标记为免鉴权），
   因此不会与 mux 漂移。请求/响应体为自由 JSON，文档不臆造 schema。
-- **应用级指标与路由拆分**：`/metrics` 增加 `nemesis_tasks_active`、`nemesis_intercept_pending`、
-  `nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}` 与
-  `nemesis_llm_tokens_total{direction}`；这些指标在抓取时从权威状态计算，不做生命周期记账。
-  283 条 `/api` 路由从 `server.go` 拆到 `server/routes.go`。
+- **应用级指标与路由拆分**：`/metrics` 增加 `nemesis_tasks_active`、`nemesis_tasks{label=状态}`
+  （含 `queued` 桶）、`nemesis_intercept_pending`、`nemesis_tool_calls_total{tool,action}`、
+  `nemesis_llm_calls_total{outcome}` 与 `nemesis_llm_tokens_total{direction}`；这些指标在抓取时
+  从权威状态计算，不做生命周期记账。每个响应新增 `X-Request-ID`（沿用调用方值），5xx 与慢请求
+  日志会带上它。283 条 `/api` 路由从 `server.go` 拆到 `server/routes.go`。
 - **前端静态检查清理**：修复了条件调用 Hook（调试视图的 `useIsLg`）、`forEach` 回调返回值、
   浮动 Promise、空 `catch` 块等 error 级 lint 问题；补齐了表单 label 与控件的 `htmlFor`/`id`
   关联，并为可点击的产物行、Skill 树节点补上 `role="button"`、`tabIndex` 与 Enter/Space

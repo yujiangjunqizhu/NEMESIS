@@ -122,3 +122,38 @@ func TestGaugeFuncIsEvaluatedAtScrape(t *testing.T) {
 		t.Fatal("gauge type declaration missing")
 	}
 }
+
+func TestGaugeFuncLabelsAreSortedAndRendered(t *testing.T) {
+	GaugeFuncLabels("nemesis_test_task_states", "labelled gauge used by tests", func() map[string]float64 {
+		return map[string]float64{"running": 2, "queued": 1}
+	})
+	rec := httptest.NewRecorder()
+	Handler()(rec, httptest.NewRequest("GET", "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		`nemesis_test_task_states{label="queued"} 1`,
+		`nemesis_test_task_states{label="running"} 2`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q in:\n%s", want, body)
+		}
+	}
+}
+
+func TestHTTPMiddlewareEchoesOrGeneratesRequestID(t *testing.T) {
+	h := HTTPMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.Header.Set("X-Request-ID", "caller-supplied")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("X-Request-ID"); got != "caller-supplied" {
+		t.Fatalf("X-Request-ID=%q, want the caller value echoed", got)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/x", nil))
+	if got := rec.Header().Get("X-Request-ID"); len(got) != 16 {
+		t.Fatalf("generated X-Request-ID=%q, want 16 hex chars", got)
+	}
+}

@@ -201,6 +201,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	obs.GaugeFunc("nemesis_intercept_pending", "Tool calls awaiting a human approval decision.", func() float64 {
 		return float64(s.m.interceptor.PendingCount())
 	})
+	obs.GaugeFuncLabels("nemesis_tasks", "Tasks by lifecycle status; queued is a separate bucket.", func() map[string]float64 {
+		out := map[string]float64{}
+		for status, n := range s.m.StateCounts() {
+			out[status] = float64(n)
+		}
+		return out
+	})
 	// Load the persisted token epoch. A failure here must not block startup: the
 	// zero epoch is the pre-revocation value, and every token issued before the
 	// feature existed decodes as 0, so auth keeps working exactly as before.

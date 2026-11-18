@@ -1,6 +1,8 @@
 package obs
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net"
@@ -110,14 +112,20 @@ func (h *SeriesHist) observe(key string, d time.Duration) {
 }
 
 type registry struct {
-	mu     sync.Mutex
-	series map[string]*Series
-	gauges []gaugeEntry
+	mu       sync.Mutex
+	series   map[string]*Series
+	gauges   []gaugeEntry
+	families []gaugeFamily
 }
 
 type gaugeEntry struct {
 	name, help string
 	fn         func() float64
+}
+
+type gaugeFamily struct {
+	name, help string
+	fn         func() map[string]float64
 }
 
 var global = &registry{series: map[string]*Series{}}
@@ -138,6 +146,23 @@ func GaugeFunc(name, help string, fn func() float64) {
 		}
 	}
 	global.gauges = append(global.gauges, gaugeEntry{name: name, help: help, fn: fn})
+}
+
+// GaugeFuncLabels registers a labelled gauge evaluated at scrape time. The
+// callback returns label value → number (e.g. task status → count).
+func GaugeFuncLabels(name, help string, fn func() map[string]float64) {
+	if fn == nil {
+		return
+	}
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	for i, g := range global.families {
+		if g.name == name {
+			global.families[i] = gaugeFamily{name: name, help: help, fn: fn}
+			return
+		}
+	}
+	global.families = append(global.families, gaugeFamily{name: name, help: help, fn: fn})
 }
 
 // Handler serves the Prometheus text exposition format.
@@ -210,9 +235,22 @@ func Handler() http.HandlerFunc {
 		// Application counters registered by other packages.
 		global.mu.Lock()
 		gauges := append([]gaugeEntry(nil), global.gauges...)
+		families := append([]gaugeFamily(nil), global.families...)
 		global.mu.Unlock()
 		for _, g := range gauges {
 			fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n%s %g\n", g.name, g.help, g.name, g.name, g.fn())
+		}
+		for _, g := range families {
+			fmt.Fprintf(&b, "# HELP %s %s\n# TYPE %s gauge\n", g.name, g.help, g.name)
+			vals := g.fn()
+			keys := make([]string, 0, len(vals))
+			for k := range vals {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				fmt.Fprintf(&b, "%s{label=%q} %g\n", g.name, k, vals[k])
+			}
 		}
 
 		global.mu.Lock()
@@ -295,11 +333,30 @@ func (s *statusRecorder) Flush() {
 	}
 }
 
+// requestSeq is the fallback source when crypto/rand fails (never in practice).
+var requestSeq atomic.Uint64
+
+// requestID echoes a caller-supplied X-Request-ID (bounded) or generates one.
+// The ID is returned in the response header and attached to failure/slow logs,
+// so a user-reported error can be traced to backend lines.
+func requestID(r *http.Request) string {
+	if id := strings.TrimSpace(r.Header.Get("X-Request-ID")); id != "" && len(id) <= 128 {
+		return id
+	}
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return strconv.FormatUint(requestSeq.Add(1), 10)
+}
+
 // HTTPMiddleware records every request into the metrics registry. It is the
 // outermost handler so auth rejections are counted too.
 func HTTPMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		id := requestID(r)
+		w.Header().Set("X-Request-ID", id)
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
 		if rec.status == 0 {
@@ -321,9 +378,9 @@ func HTTPMiddleware(next http.Handler) http.Handler {
 
 		switch {
 		case rec.status >= 500:
-			Logger().Error("http request failed", slog.String("method", r.Method), slog.String("route", route), slog.Int("status", rec.status), slog.Duration("dur", time.Since(start)))
+			Logger().Error("http request failed", slog.String("request_id", id), slog.String("method", r.Method), slog.String("route", route), slog.Int("status", rec.status), slog.Duration("dur", time.Since(start)))
 		case time.Since(start) > 5*time.Second:
-			Logger().Warn("slow http request", slog.String("method", r.Method), slog.String("route", route), slog.Duration("dur", time.Since(start)))
+			Logger().Warn("slow http request", slog.String("request_id", id), slog.String("method", r.Method), slog.String("route", route), slog.Duration("dur", time.Since(start)))
 		}
 	})
 }

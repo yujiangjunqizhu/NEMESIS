@@ -1938,3 +1938,25 @@ func (t *Task) drainTriggers() []agent.TriggerEvent {
 	t.pendingTriggers = nil
 	return ev
 }
+
+// StateCounts returns the number of loaded tasks per lifecycle status, plus a
+// separate "queued" bucket. Used by the metrics gauge; the copy avoids holding
+// m.mu while each task takes its lifecycle lock.
+func (m *Manager) StateCounts() map[string]int {
+	m.mu.RLock()
+	tasks := make([]*Task, 0, len(m.tasks))
+	for _, t := range m.tasks {
+		tasks = append(tasks, t)
+	}
+	m.mu.RUnlock()
+
+	out := map[string]int{}
+	for _, t := range tasks {
+		lc := t.lifecycleSnapshot()
+		out[lc.Status]++
+		if lc.Queued {
+			out["queued"]++
+		}
+	}
+	return out
+}
