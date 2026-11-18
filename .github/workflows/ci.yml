@@ -115,14 +115,12 @@ jobs:
         run: npm test
         working-directory: web
 
-      # Biome is configured in the tree and still reports ~33 a11y errors
-      # (label/control association, clickable static elements). Run it as a
-      # visible advisory until the accessibility pass lands, so it does not block
-      # unrelated changes while still surfacing regressions.
-      - name: lint (advisory)
+      # Error-level lint is now clean: the a11y sweep landed (label/control
+      # association, keyboard reachability for clickable rows) and the remaining
+      # nursery/style findings are warnings. Failures here block the PR.
+      - name: lint
         run: npx biome lint --diagnostic-level=error
         working-directory: web
-        continue-on-error: true
 
   windows-debugger:
     # 没有 Windows 开发机时，用 GitHub hosted runner 做一次真机自检：

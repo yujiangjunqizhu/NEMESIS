@@ -413,8 +413,9 @@ export default function MCPPage() {
               value={form.url}
               onChange={(e) => setF({ url: e.target.value })}
             />
-            <label className="flex items-center gap-2 text-sm">
+            <label htmlFor="mcp-insecure" className="flex items-center gap-2 text-sm">
               <Checkbox
+                id="mcp-insecure"
                 checked={form.insecure}
                 onCheckedChange={(v) => setF({ insecure: v === true })}
               />
@@ -657,17 +658,21 @@ export default function MCPPage() {
                 <Badge variant="outline" className="uppercase">
                   {s.transport}
                 </Badge>
-                <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                <div className="ml-auto flex items-center gap-2">
                   <Switch
                     checked={s.enabled}
                     onCheckedChange={() => toggleEnabled(s)}
+                    onClick={(e) => e.stopPropagation()}
                     aria-label="启用"
                   />
                   <Button
                     size="icon"
                     variant="outline"
                     aria-label="删除"
-                    onClick={() => removeServer(s)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void removeServer(s);
+                    }}
                   >
                     <Trash2Icon className="text-destructive" />
                   </Button>
@@ -678,14 +683,16 @@ export default function MCPPage() {
               <p className="text-muted-foreground text-sm">
                 {s.tools && s.tools.length > 0 ? `${s.tools.length} 个工具` : "尚未发现工具"}
               </p>
-              <div className="grid gap-2" onClick={(e) => e.stopPropagation()}>
+              <div className="grid gap-2">
                 <span className="text-muted-foreground text-xs">可见性（按 Agent 授权）</span>
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
                   {agents.map((a) => (
-                    <label key={a.key} className="flex items-center gap-2 text-sm">
+                    <label key={a.key} htmlFor={`mcp-vis-${s.id}-${a.id}`} className="flex items-center gap-2 text-sm">
                       <Checkbox
+                        id={`mcp-vis-${s.id}-${a.id}`}
                         checked={(visibility[s.id] ?? []).includes(a.id)}
                         onCheckedChange={() => toggleVisibility(s.id, a.id, a.name)}
+                        onClick={(e) => e.stopPropagation()}
                       />
                       {a.name}
                     </label>

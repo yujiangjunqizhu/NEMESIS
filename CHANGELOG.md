@@ -38,9 +38,12 @@
   `nemesis_llm_tokens_total{direction}`；这些指标在抓取时从权威状态计算，不做生命周期记账。
   283 条 `/api` 路由从 `server.go` 拆到 `server/routes.go`。
 - **前端静态检查清理**：修复了条件调用 Hook（调试视图的 `useIsLg`）、`forEach` 回调返回值、
-  浮动 Promise、空 `catch` 块等 error 级 lint 问题；`exploration-graph.tsx` 中的 NUL 分隔符
-  改为 `\u0000` 转义（文件此前被工具当成二进制，导致依赖扫描漏判）。剩余约 33 个
-  `a11y`（label 关联、可点击静态元素）问题保留为 advisory，待专门的可访问性整理。
+  浮动 Promise、空 `catch` 块等 error 级 lint 问题；补齐了表单 label 与控件的 `htmlFor`/`id`
+  关联，并为可点击的产物行、Skill 树节点补上 `role="button"`、`tabIndex` 与 Enter/Space
+  键盘处理（原本只有鼠标用户可用）。`exploration-graph.tsx` 中的 NUL 分隔符改为 `\u0000`
+  转义（文件此前被工具当成二进制，导致依赖扫描漏判）。error 级 lint 现为 0，CI 由
+  advisory 改为阻塞门禁；仅 `useSemanticElements` 因“容器内含按钮、不能嵌套 button”
+  降为 warning。
 
 ### 变更（此前未发布）
 

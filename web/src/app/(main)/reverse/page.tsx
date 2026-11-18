@@ -679,6 +679,14 @@ export default function ReversePage() {
                     artifacts.map((a) => (
                       <div
                         key={a.id}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            void select(a.id);
+                          }
+                        }}
                         className={`hover:bg-accent flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 ${
                           detail?.id === a.id ? "border-primary" : ""
                         }`}
