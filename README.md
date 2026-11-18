@@ -509,6 +509,7 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 - **审计**：每次经护栏放行/拦截的工具调用除内存环形缓冲外，还会落 `tool_audit` 表（重启不丢）。任务详情用 `GET /api/audit?task=<id>`，全量历史用 `GET /api/audit/history?task=&limit=`。命令原文会一并保存（可能包含凭据），请按敏感数据保护该表。
 - **登录限速与令牌吊销**：同一来源 15 分钟内失败 5 次后返回 429；修改密码会推进令牌世代，所有旧 token 立即失效（当前页面自动换用新 token）。
 - **schema 迁移**：启动时按 `schema_migrations` 记录的版本号判断是否需要重放 `schema.sql`；版本未变则跳过 DDL，只做内置数据播种。
+- **API 描述**：`GET /api/openapi.json` 在启动时根据实际注册的路由表生成 OpenAPI 3.1 文档（方法、路径、鉴权要求）；请求/响应体是自由 JSON，文档不臆造 schema，字段以 handler 与本文档为准。
 - **密钥加密**：设置 `NEMESIS_SECRET_KEY` 后，LLM profile 的 `api_key` 以 `enc:v1:` 前缀的 AES-256-GCM 密文落库；未加密的历史明文行可照常读取，下次保存时自动转为密文。密钥丢失则只能重新填写 API Key / 通知凭据。通知渠道的凭据字段（Webhook 地址、签名密钥、bot token、SMTP 密码、自定义请求头）使用同一把密钥加密。
 
 ### 反向代理部署（HTTPS / 只开放 443）

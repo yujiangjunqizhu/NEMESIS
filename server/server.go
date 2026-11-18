@@ -59,6 +59,10 @@ type Server struct {
 	loginMu  sync.Mutex
 	loginLim *loginLimiter
 
+	// routes records every registered /api pattern for the generated OpenAPI
+	// document. Populated by Handler(), read by GET /api/openapi.json.
+	routes routeTable
+
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
 	// scheduler tick and an HTTP settings change / task creation can't both count
 	// free slots off the same snapshot and over-promote past the limit.
@@ -709,6 +713,7 @@ func (s *Server) chatAgentRef() *agent.ChatAgent {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.resetRouteTable()
 	s.registerSideRoutes(mux)
 
 	s.registerRoutes(mux)

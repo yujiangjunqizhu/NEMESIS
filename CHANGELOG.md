@@ -33,6 +33,9 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **API 描述**：新增 `GET /api/openapi.json`。路由在注册时同步记录，文档由实际路由表生成
+  （OpenAPI 3.1，含方法、路径与鉴权要求；`/api/auth/*` 与 `/api/health` 标记为免鉴权），
+  因此不会与 mux 漂移。请求/响应体为自由 JSON，文档不臆造 schema。
 - **应用级指标与路由拆分**：`/metrics` 增加 `nemesis_tasks_active`、`nemesis_intercept_pending`、
   `nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}` 与
   `nemesis_llm_tokens_total{direction}`；这些指标在抓取时从权威状态计算，不做生命周期记账。
