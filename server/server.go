@@ -744,8 +744,10 @@ func (s *Server) Handler() http.Handler {
 
 	root.Handle("/", s.webuiHandler())
 	// Record every request — including the ones the auth layer rejects — before
-	// panic recovery so a crashing handler still shows up as a 500.
-	return obs.HTTPMiddleware(recoverPanic(root))
+	// panic recovery so a crashing handler still shows up as a 500. Security
+	// headers and body limits sit inside recovery so a rejected oversized body
+	// still returns JSON rather than a dropped connection.
+	return obs.HTTPMiddleware(recoverPanic(securityHeaders(limitRequestBody(root))))
 }
 
 // --- handlers ---

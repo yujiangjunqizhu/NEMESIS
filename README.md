@@ -506,6 +506,8 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 - **日志**：启动日志、请求错误与慢请求（> 5s）走结构化字段，并汇入「系统 → 日志」的实时流；级别由 `NEMESIS_LOG_LEVEL` 控制。
 - **指标**：`GET /metrics` 输出 Prometheus 文本格式：HTTP 请求数/延迟、goroutine、堆占用、运行时长，以及应用级指标（`nemesis_tasks_active`、`nemesis_tasks{label=状态}`、`nemesis_intercept_pending`、`nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}`、`nemesis_llm_tokens_total{direction}`）。本机可直接抓取；跨机抓取需配 `NEMESIS_METRICS_TOKEN`，或使用登录 token。
 - **请求 ID**：每个响应都带 `X-Request-ID`（沿用调用方提供的值），5xx 与慢请求日志会带上它，便于把用户报错对应到后端日志行。
+- **安全响应头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy` 与 CSP（禁止外部脚本源；SSE/代理所需的连接源保持放开）；`/api/*` 响应不允许缓存。
+- **请求体上限**：JSON 接口单请求上限 16 MiB；`/api/workspace/upload`、`/api/chat/upload`、`/api/skills/upload` 保持各自的流式上限。
 - **性能剖析**：`NEMESIS_PPROF=1` 后 `go tool pprof http://127.0.0.1:8787/debug/pprof/heap`。只接受本机请求。
 - **审计**：每次经护栏放行/拦截的工具调用除内存环形缓冲外，还会落 `tool_audit` 表（重启不丢）。任务详情用 `GET /api/audit?task=<id>`，全量历史用 `GET /api/audit/history?task=&limit=`。命令原文会一并保存（可能包含凭据），请按敏感数据保护该表。
 - **登录限速与令牌吊销**：同一来源 15 分钟内失败 5 次后返回 429；修改密码会推进令牌世代，所有旧 token 立即失效（当前页面自动换用新 token）。

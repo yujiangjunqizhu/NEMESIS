@@ -33,6 +33,10 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **服务端安全基线**：所有响应补 `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、
+  `Permissions-Policy`、`Cross-Origin-Opener-Policy` 与 CSP（禁外部脚本源，保留 hydration 所需的
+  inline 脚本/样式与 SSE/代理连接）；`/api/*` 响应改为 `Cache-Control: no-store`。JSON 请求体
+  统一限制 16 MiB，三个上传接口保持原有流式上限。
 - **API 描述**：新增 `GET /api/openapi.json`。路由在注册时同步记录，文档由实际路由表生成
   （OpenAPI 3.1，含方法、路径与鉴权要求；`/api/auth/*` 与 `/api/health` 标记为免鉴权），
   因此不会与 mux 漂移。请求/响应体为自由 JSON，文档不臆造 schema。
