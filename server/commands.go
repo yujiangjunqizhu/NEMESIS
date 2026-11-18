@@ -115,7 +115,16 @@ func (s *Server) pgUsageStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"by_profile": byProfile, "daily": daily})
+	pricing := s.tokenPricing()
+	costTotal, costByProfile := estimateCosts(byProfile, pricing)
+	writeJSON(w, 200, map[string]any{
+		"by_profile":         byProfile,
+		"daily":              daily,
+		"pricing":            pricing,
+		"pricing_configured": pricing.configured(),
+		"cost_total_usd":     costTotal,
+		"cost_by_profile":    costByProfile,
+	})
 }
 
 // pgLLMTasks returns distinct recorded tasks with counts, for the page's task

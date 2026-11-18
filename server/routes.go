@@ -152,6 +152,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	s.route(mux, "GET /api/tokens/daily", s.tokenDailyStats)
 	s.route(mux, "GET /api/tokens/conversations", s.conversationTokens)
 	s.route(mux, "GET /api/tokens/usage", s.pgUsageStats) // 全局 llm_usage 聚合（仪表盘新版视图）
+	s.route(mux, "GET /api/tokens/pricing", s.getTokenPricing)
+	s.route(mux, "PUT /api/tokens/pricing", s.putTokenPricing)
 
 	s.route(mux, "GET /api/openapi.json", s.openAPI)
 	s.route(mux, "GET /api/audit", s.getAudit)

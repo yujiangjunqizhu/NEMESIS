@@ -123,6 +123,7 @@ import type {
   TaskScopeRow,
   TaskTemplate,
   TokenTotal,
+  TokenPricing,
   TokenUsage,
   Tool,
   ToolStat,
@@ -477,6 +478,8 @@ export const api = {
   taskCoverageGraph: (id: string) => get<CoverageGraphData>(`/tasks/${id}/coverage-graph`),
   // 全局 llm_usage 聚合（仪表盘新版 token 视图）：按 profile 总量 + 按天分桶。
   usageStats: (days = 365) => get<UsageStats>(`/tokens/usage?days=${days}`),
+  tokenPricing: () => get<TokenPricing>("/tokens/pricing"),
+  setTokenPricing: (pricing: TokenPricing) => put<TokenPricing>("/tokens/pricing", pricing),
   // ---- 目标管理（总览）----
   // 本任务全部目标（text/vulnclass/state）。
   taskGoals: (id: string) =>

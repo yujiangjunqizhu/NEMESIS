@@ -481,6 +481,20 @@ export default function DashboardPage() {
 
   const dailyTokenData = tokenVersion === "new" ? dailyTokenDataNew : dailyTokenDataOld;
 
+  // 成本估算：只有配置了价格才有意义；按当前 profile 分栏汇总。
+  const displayedCost = React.useMemo<number | null>(() => {
+    if (!usageStats?.pricing_configured) return null;
+    const rows = usageStats.cost_by_profile ?? [];
+    if (!rows.length) return null;
+    if (tokenTab === "all") return usageStats.cost_total_usd ?? rows.reduce((sum, r) => sum + r.cost_usd, 0);
+    let sum = 0;
+    for (const r of rows) {
+      const id = profileIdByName.get(r.profile_name) ?? defaultProfileId;
+      if (id === tokenTab) sum += r.cost_usd;
+    }
+    return sum;
+  }, [usageStats, tokenTab, profileIdByName, defaultProfileId]);
+
   // activity kind label
   function kindLabel(a: Activity): string {
     if (a.kind === "tool_use") return a.tool ?? "tool_use";
@@ -593,6 +607,7 @@ export default function DashboardPage() {
           <CardContent className="text-[10px] text-muted-foreground">
             入 {fmtTokens(displayedTokens.input)}（含缓存 {fmtTokens(displayedTokens.cacheRead)}）· 出{" "}
             {fmtTokens(displayedTokens.output)}
+            {displayedCost != null && <> · 预计 ${displayedCost.toFixed(2)}</>}
           </CardContent>
         </Card>
       </div>

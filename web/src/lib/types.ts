@@ -883,6 +883,23 @@ export interface ProfileDayUsage {
 export interface UsageStats {
   by_profile: ProfileUsage[];
   daily: ProfileDayUsage[];
+  // 可选成本估算（价格由 GET/PUT /api/tokens/pricing 配置，USD / 百万 token）。
+  pricing?: TokenPricing;
+  pricing_configured?: boolean;
+  cost_total_usd?: number;
+  cost_by_profile?: { profile_name: string; cost_usd: number }[];
+}
+
+export interface TokenPrice {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+export interface TokenPricing {
+  default: TokenPrice;
+  profiles: Record<string, TokenPrice>;
 }
 
 // Per-model token usage for one task (GET /api/llm/records/by-model), from the

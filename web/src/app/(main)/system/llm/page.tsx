@@ -17,7 +17,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -26,9 +26,10 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { startPolling } from "@/lib/polling";
-import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride } from "@/lib/types";
+import type { LLMPoolMember, LLMPoolStatus, LLMProfile, LLMRetryOverride, TokenPricing } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { ProfileRetryFields, RetryPolicyPanel, ZERO_OVERRIDE } from "./_components/retry";
@@ -799,6 +800,37 @@ export default function LLMPage() {
     setEditOpen(true);
   }, []);
 
+  // 成本估算价格（USD / 百万 token）。只用于仪表盘展示，不参与任何计费。
+  const [pricingText, setPricingText] = React.useState("");
+  React.useEffect(() => {
+    api
+      .tokenPricing()
+      .then((p) => setPricingText(JSON.stringify(p, null, 2)))
+      .catch(() => {
+        /* 读取失败时留空，保存会覆盖 */
+      });
+  }, []);
+  function savePricing() {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(pricingText);
+    } catch (e) {
+      toast.error("JSON 解析失败：" + (e as Error).message);
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      toast.error("价格配置必须是 JSON 对象");
+      return;
+    }
+    api
+      .setTokenPricing(parsed as TokenPricing)
+      .then((saved) => {
+        setPricingText(JSON.stringify(saved, null, 2));
+        toast.success("价格已保存");
+      })
+      .catch((e) => toast.error("保存失败：" + (e as Error).message));
+  }
+
   const loadPool = React.useCallback(async () => {
     try {
       setPool(await api.llmPool());
@@ -881,6 +913,7 @@ export default function LLMPage() {
         <TabsList>
           <TabsTrigger value="profiles">模型配置</TabsTrigger>
           <TabsTrigger value="retry">重试与退避</TabsTrigger>
+          <TabsTrigger value="pricing">成本估算</TabsTrigger>
         </TabsList>
 
         <TabsContent value="profiles" className="mt-4">
@@ -981,6 +1014,31 @@ export default function LLMPage() {
 
         <TabsContent value="retry" className="mt-4">
           <RetryPolicyPanel />
+        </TabsContent>
+
+        <TabsContent value="pricing" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Token 价格（USD / 百万 token）</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              <p className="text-xs text-muted-foreground">
+                用于仪表盘的成本估算，只影响展示、不参与计费。按 profile 名匹配价格，未匹配的走
+                {" default"}。示例：{"{ \"default\": {\"input\": 15, \"output\": 75, \"cache_read\": 1.5, \"cache_write\": 18.75}, \"profiles\": {\"生产\": {\"input\": 3, \"output\": 15, \"cache_read\": 0, \"cache_write\": 0}} }"}
+              </p>
+              <Textarea
+                className="min-h-56 font-mono text-xs"
+                spellCheck={false}
+                value={pricingText}
+                onChange={(e) => setPricingText(e.target.value)}
+              />
+              <div className="flex justify-end">
+                <Button size="sm" onClick={savePricing}>
+                  <SaveIcon /> 保存价格
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 
