@@ -10,6 +10,32 @@
 
 ### 变更
 
+- **可观测性**：新增 `obs` 包。日志改为结构化 `slog`（仍汇入「系统 → 日志」实时流，级别由
+  `NEMESIS_LOG_LEVEL` 控制），HTTP 链路记录请求数/状态/延迟并对 5xx 与慢请求（> 5s）打点；
+  新增 `GET /metrics`（Prometheus 文本，本机免鉴权、跨机需 `NEMESIS_METRICS_TOKEN` 或登录 token）
+  与 `NEMESIS_PPROF=1` 下的本机 `/debug/pprof/`。
+- **审计持久化**：护栏审计不再只留在进程内（上限 2000 条、重启即失），改为异步写入 `tool_audit`
+  表；新增 `GET /api/audit/history`，`GET /api/audit` 同时返回持久化历史。写入走带缓冲通道，
+  缓冲满时丢弃历史而不是阻塞 agent 工具调用；`Manager.Close` 会先排空再关连接池。
+- **认证加固**：登录失败限速（同源 15 分钟 5 次 → 429，反代后可用 `NEMESIS_TRUST_PROXY=1`
+  信任 `X-Forwarded-For`）；JWT 增加 `epoch` 声明并持久化到 `settings.auth.token_epoch`，
+  修改密码即提升世代、所有旧 token 立即失效（改密接口随响应下发新 token，前端自动换用）；
+  新增 `POST /api/auth/logout` 清理 cookie。
+- **CORS 收紧**：API 不再无条件返回 `Access-Control-Allow-Origin: *`。默认同源；需要跨域时用
+  `NEMESIS_CORS_ORIGINS` 显式列出来源（`*` 可恢复旧行为），预检头补上 `Authorization`。
+- **密钥落盘加密（可选）**：设置 `NEMESIS_SECRET_KEY`（32 字节 / 64 位 hex / base64）后，
+  LLM profile 的 `api_key` 以 AES-256-GCM 加密为 `enc:v1:` 密文；历史明文行透明兼容，
+  下次保存自动迁移。密钥配置非法时启动直接报错而不是静默退回明文；未配置时启动日志提示一次。
+  通知渠道凭据（webhook token / SMTP 密码）不在本次范围内，仍为明文。
+- **schema 迁移快路径**：新增 `schema_migrations` 表，启动时按 `schema.sql` 的 SHA-256 版本
+  判断是否需要重放 DDL；版本未变只做内置数据播种，不再每次启动重放 1600+ 行建表语句。
+- **前端依赖与 CI**：移除 7 个零引用依赖（`@antv/graphin`、`@xyflow/react`、
+  `@tanstack/react-table`、`d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）
+  及其类型包；CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），
+  Biome 以 advisory 方式先跑起来。
+
+### 变更（此前未发布）
+
 - **内置 REA 升级到 6.9.0**（自 6.7.0）：源码按上游源码树整体替换，`npm ci` 后重建
   `dist/`。工具面明显扩大——MCP **207 → 255**、CLI **153 → 196** 个命令；`db/testdata/rea-mcp-tools.txt`
   已按真实 `tools/list` 刷新（新增 48 个、移除 0 个）。6.9.0 带来 AgentEnv 环境与桌面构建机

@@ -18,6 +18,7 @@ import (
 
 	"github.com/yujiangjunqizhu/nemesis/agent"
 	"github.com/yujiangjunqizhu/nemesis/config"
+	"github.com/yujiangjunqizhu/nemesis/obs"
 	"github.com/yujiangjunqizhu/nemesis/selfupdate"
 	"github.com/yujiangjunqizhu/nemesis/server"
 )
@@ -67,6 +68,10 @@ func run() int {
 	// capture backend logs into the in-memory sink (still to stderr) so the /logs
 	// page can show a live log stream. Do this first, to catch startup logs too.
 	server.StartLogCapture()
+	// Structured logger: it writes through the standard log package, so its lines
+	// land in the same sink/SSE stream as everything else. Level via
+	// NEMESIS_LOG_LEVEL.
+	obs.Setup()
 
 	// Self-update bootstrap: swap in a staged binary, or count a post-swap boot
 	// attempt and roll back if the new build keeps dying. Must run before we open

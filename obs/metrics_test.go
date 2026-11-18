@@ -1,0 +1,108 @@
+package obs
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestHTTPMiddlewareRecordsRouteAndStatus(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /test/route", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	h := HTTPMiddleware(mux)
+
+	req := httptest.NewRequest("GET", "/test/route", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := httpRequests.Value("GET", "/test/route", "418"); got != 1 {
+		t.Fatalf("request counter = %d, want 1", got)
+	}
+	if rec.Code != http.StatusTeapot {
+		t.Fatalf("handler status was not passed through: %d", rec.Code)
+	}
+}
+
+func TestHTTPMiddlewareLabelsUnmatchedRequests(t *testing.T) {
+	// An auth-style rejection happens before the mux runs; the route label must
+	// stay bounded instead of indexing by the requested path.
+	h := HTTPMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	req := httptest.NewRequest("GET", "/api/tasks/secret-id", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := httpRequests.Value("GET", "unmatched", "401"); got != 1 {
+		t.Fatalf("unmatched counter = %d, want 1", got)
+	}
+}
+
+func TestMetricsHandlerExposesProcessGauges(t *testing.T) {
+	req := httptest.NewRequest("GET", "/metrics", nil)
+	req.RemoteAddr = "127.0.0.1:5555"
+	rec := httptest.NewRecorder()
+	Handler()(rec, req)
+
+	body := rec.Body.String()
+	for _, want := range []string{
+		"nemesis_uptime_seconds",
+		"nemesis_goroutines",
+		"go_info",
+		"nemesis_http_requests_total",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics body missing %q", want)
+		}
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
+		t.Errorf("Content-Type=%q, want Prometheus text", ct)
+	}
+}
+
+func TestMetricsAccessRule(t *testing.T) {
+	loopback := httptest.NewRequest("GET", "/metrics", nil)
+	loopback.RemoteAddr = "127.0.0.1:1"
+	if !ExternalURLAllowedForMetrics(loopback) {
+		t.Fatal("loopback must be allowed without a token")
+	}
+
+	remote := httptest.NewRequest("GET", "/metrics", nil)
+	remote.RemoteAddr = "203.0.113.9:1"
+	if ExternalURLAllowedForMetrics(remote) {
+		t.Fatal("a remote address must not be allowed without a token")
+	}
+
+	t.Setenv("NEMESIS_METRICS_TOKEN", "s3cret")
+	remote.Header.Set("X-Metrics-Token", "s3cret")
+	if !ExternalURLAllowedForMetrics(remote) {
+		t.Fatal("matching X-Metrics-Token must be allowed")
+	}
+
+	t.Setenv("NEMESIS_METRICS", "0")
+	if ExternalURLAllowedForMetrics(loopback) {
+		t.Fatal("NEMESIS_METRICS=0 must disable the endpoint")
+	}
+}
+
+func TestStatusRecorderKeepsFlusher(t *testing.T) {
+	// SSE handlers assert http.Flusher directly; the metrics wrapper must still
+	// satisfy that assertion or every streaming route breaks.
+	var got string
+	h := HTTPMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f, ok := w.(http.Flusher)
+		if !ok {
+			got = "not-a-flusher"
+			return
+		}
+		got = "flusher"
+		_, _ = w.Write([]byte("x"))
+		f.Flush()
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/stream", nil))
+	if got != "flusher" {
+		t.Fatalf("handler saw %q, want a working Flusher", got)
+	}
+}

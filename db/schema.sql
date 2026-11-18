@@ -4,6 +4,14 @@
 -- =====================================================================
 -- 0. 通用：updated_at 触发器
 -- =====================================================================
+-- Applied-revision bookkeeping. The Go open path creates this table itself and
+-- uses it to skip replaying the whole file on every boot; it is declared here so
+-- a raw `psql < schema.sql` produces the same shape.
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $$
 BEGIN NEW.updated_at = now(); RETURN NEW; END;
 $$ LANGUAGE plpgsql;
@@ -1189,6 +1197,22 @@ CREATE TABLE IF NOT EXISTS server_logs (
     text       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_server_logs_id ON server_logs(id DESC);
+
+-- Durable tool-call audit. The guard keeps a capped in-memory ring for the live
+-- view; this table is the record that survives a restart. No FK on task_id on
+-- purpose: deleting a task must not erase evidence of what was executed under it.
+CREATE TABLE IF NOT EXISTS tool_audit (
+    id              BIGSERIAL PRIMARY KEY,
+    ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+    task_id         BIGINT,
+    conversation_id BIGINT,
+    tool            TEXT NOT NULL DEFAULT '',
+    action          TEXT NOT NULL DEFAULT '',
+    reason          TEXT NOT NULL DEFAULT '',
+    command         TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_tool_audit_task ON tool_audit(task_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_tool_audit_ts ON tool_audit(ts DESC);
 
 -- Independent /btw history and the latest provider-ready main checkpoint.
 CREATE TABLE IF NOT EXISTS side_question_sessions (

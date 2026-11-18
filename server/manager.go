@@ -254,6 +254,9 @@ type Manager struct {
 	// 经验提炼：任务进入终态后异步跑一次，避免阻塞状态写入；learningTasks 去重。
 	learningMu    sync.Mutex
 	learningTasks map[int64]bool
+
+	// audit persists gated tool calls; nil when the DB is unavailable.
+	audit *auditWriter
 }
 
 // Settings keys the UI toggles at runtime.
@@ -383,6 +386,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		log.Printf("[llmusage] create table: %v", err)
 	}
 	m := &Manager{dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg)}
+	m.audit = newAuditWriter(pg)
 	if proxyAddr != "" {
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
 		if err != nil {
@@ -829,6 +833,8 @@ func (m *Manager) Close() error {
 	if m.enrich != nil {
 		m.enrich.Close()
 	}
+	// Drain buffered audit rows before the pool goes away.
+	m.audit.Close()
 	return m.pg.Close()
 }
 
@@ -851,7 +857,9 @@ func unixNanoOrZero(t *time.Time) int64 {
 	return t.UnixNano()
 }
 
-func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Interceptor) *Task {
+func (m *Manager) taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Interceptor) *Task {
+	g := guard.NewWithInterceptor(ic)
+	g.SetAuditSink(m.audit.sink(pt.ID))
 	return &Task{
 		ID: strconv.FormatInt(pt.ID, 10), ExpID: pt.ExplorationID,
 		Name:       pt.Name,
@@ -869,7 +877,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: guard.NewWithInterceptor(ic), notify: make(chan struct{}, 1),
+		Store: store, Guard: g, notify: make(chan struct{}, 1),
 	}
 }
 
@@ -920,7 +928,7 @@ func (m *Manager) CreateTaskWithOptions(description, goal string, opts pgdb.Task
 	if err != nil {
 		return nil, err
 	}
-	t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+	t := m.taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
 	m.mu.Lock()
 	m.tasks[t.ID] = t
 	m.active = t.ID
@@ -1119,7 +1127,7 @@ func (m *Manager) LoadExisting() []*Task {
 		if _, ok := m.tasks[id]; ok {
 			continue
 		}
-		t := taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
+		t := m.taskFromPG(pt, m.pg.Exploration(pt.ExplorationID), m.interceptor)
 		m.tasks[id] = t
 		loaded = append(loaded, t)
 	}

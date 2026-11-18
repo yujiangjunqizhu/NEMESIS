@@ -109,6 +109,21 @@ jobs:
         run: npx tsc --noEmit
         working-directory: web
 
+      # The frontend already ships node:test files under src/lib; without this
+      # step nothing ever ran them.
+      - name: unit tests
+        run: npm test
+        working-directory: web
+
+      # Biome is configured in the tree but still reports ~70 rule violations
+      # (floating promises, exhaustive deps, empty blocks). Run it as a visible
+      # advisory until a dedicated cleanup lands, so it does not block unrelated
+      # changes while still surfacing regressions.
+      - name: lint (advisory)
+        run: npx biome lint --diagnostic-level=error
+        working-directory: web
+        continue-on-error: true
+
   windows-debugger:
     # 没有 Windows 开发机时，用 GitHub hosted runner 做一次真机自检：
     # 找到/安装 cdb.exe，用 scripts/windows/cdb_observe.ps1 观察一个系统 PE，

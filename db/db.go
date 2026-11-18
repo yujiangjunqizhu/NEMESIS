@@ -4,11 +4,14 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -21,6 +24,25 @@ import (
 
 //go:embed schema.sql
 var schemaSQL string
+
+// schemaRevision identifies the embedded schema.sql. Startup applies the DDL only
+// when this value changes instead of replaying ~1600 lines of CREATE/ALTER on
+// every boot. schema.sql itself stays idempotent — first installs and the raw
+// `psql < schema.sql` path still rely on that; this is only a fast path.
+var schemaRevision = func() string {
+	sum := sha256.Sum256([]byte(schemaSQL))
+	return hex.EncodeToString(sum[:])
+}()
+
+// SchemaRevision returns the revision of the embedded schema.
+func SchemaRevision() string { return schemaRevision }
+
+// schemaVersionDDL must not depend on schema.sql: it is what records whether
+// schema.sql has ever been applied.
+const schemaVersionDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    TEXT PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+)`
 
 const schemaMigrationLockKey int64 = 7337741001
 
@@ -133,6 +155,12 @@ func ensureDatabase(dsn string) error {
 
 // Open connects, applies the schema (idempotent), and seeds builtin rows.
 func Open(dsn string) (*DB, error) {
+	// A configured-but-malformed secret key must fail loudly here rather than
+	// silently degrade to plaintext storage at the first profile save.
+	if err := ValidateSecretKey(); err != nil {
+		return nil, fmt.Errorf("NEMESIS_SECRET_KEY: %w", err)
+	}
+	warnOncePlaintextSecrets()
 	if err := ensureDatabase(dsn); err != nil {
 		return nil, err
 	}
@@ -159,8 +187,28 @@ func Open(dsn string) (*DB, error) {
 	// Keep the dedicated lock connection checked out until both DDL and seeding
 	// finish so concurrent application instances cannot initialize out of order.
 	err = withSchemaMigrationLock(context.Background(), sqlDB, func(conn *sql.Conn) error {
-		if err := applySchemaWithRetry(context.Background(), conn, time.Sleep); err != nil {
-			return fmt.Errorf("apply schema: %w", err)
+		ctx := context.Background()
+		if _, err := conn.ExecContext(ctx, schemaVersionDDL); err != nil {
+			return fmt.Errorf("schema_migrations: %w", err)
+		}
+		var applied string
+		qerr := conn.QueryRowContext(ctx,
+			`SELECT version FROM schema_migrations ORDER BY applied_at DESC LIMIT 1`).Scan(&applied)
+		if qerr != nil && !errors.Is(qerr, sql.ErrNoRows) {
+			return fmt.Errorf("read schema version: %w", qerr)
+		}
+		if applied != schemaRevision {
+			if err := applySchemaWithRetry(ctx, conn, time.Sleep); err != nil {
+				return fmt.Errorf("apply schema: %w", err)
+			}
+			if _, err := conn.ExecContext(ctx,
+				`INSERT INTO schema_migrations(version) VALUES($1) ON CONFLICT (version) DO NOTHING`,
+				schemaRevision); err != nil {
+				return fmt.Errorf("record schema version: %w", err)
+			}
+			log.Printf("[pg] schema 已应用/更新: %s", shortRevision(schemaRevision))
+		} else {
+			log.Printf("[pg] schema 未变化（%s），跳过 DDL", shortRevision(schemaRevision))
 		}
 		if err := d.seedBuiltins(); err != nil {
 			return fmt.Errorf("seed builtins: %w", err)
@@ -172,6 +220,13 @@ func Open(dsn string) (*DB, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+func shortRevision(rev string) string {
+	if len(rev) > 12 {
+		return rev[:12]
+	}
+	return rev
 }
 
 // builtinAgent describes one of the fixed agents and its prompt-variable catalog.

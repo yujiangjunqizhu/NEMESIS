@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,6 +30,16 @@ const (
 	// ErrPasswordTooLong，提前挡掉好过让用户收到一句含义不明的「密码加密失败」。
 	minPasswordRunes = 8
 	maxPasswordBytes = 72
+
+	// tokenEpochKey 存在 settings 里，是当前令牌世代。改密时 +1，于是所有旧
+	// token（claim 里的 epoch 不再是当前值）立即失效——JWT 无状态，不做这一步
+	// 的话被偷走的 token 会一直有效到 7 天过期。
+	tokenEpochKey = "auth.token_epoch"
+
+	// 登录失败限速：同一来源 15 分钟内失败 5 次后锁到窗口结束。阈值宽松到不会
+	// 影响记错密码的人，但足以让在线爆破不可行。
+	loginFailWindow = 15 * time.Minute
+	loginFailLimit  = 5
 )
 
 // errDataSourceUnavailable 是密码相关读操作失败时统一的回复。这些 handler 绝不能
@@ -83,24 +96,62 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 	return buf, nil
 }
 
-// signJWT issues a 7-day HS256 token for user NEMESIS.
+// tokenClaims carries the token epoch alongside the standard claims. Tokens
+// issued before the epoch existed have no claim and decode as 0, which matches
+// installations that never changed their password after upgrading.
+type tokenClaims struct {
+	Epoch int64 `json:"epoch"`
+	jwt.RegisteredClaims
+}
+
+// signJWT issues a 7-day HS256 token for user NEMESIS at epoch 0. Kept for
+// callers (and tests) that do not care about revocation; the login path uses
+// signJWTEpoch.
 func signJWT(key []byte) (string, error) {
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   "NEMESIS",
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	return signJWTEpoch(key, 0)
+}
+
+func signJWTEpoch(key []byte, epoch int64) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, tokenClaims{
+		Epoch: epoch,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "NEMESIS",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
 	}).SignedString(key)
 }
 
-// verifyJWT returns true when tokenStr is a valid, non-expired HS256 token.
+// verifyJWT returns true when tokenStr is a valid, non-expired HS256 token. It
+// does not check the epoch; verifyJWTAt is the request-path check.
 func verifyJWT(tokenStr string, key []byte) bool {
-	t, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+	_, err := parseJWT(tokenStr, key)
+	return err == nil
+}
+
+// verifyJWTAt additionally requires the token to have been issued at or after
+// the current epoch. A password change bumps the epoch, so every previously
+// issued token stops working without a server-side token store.
+func verifyJWTAt(tokenStr string, key []byte, epoch int64) bool {
+	c, err := parseJWT(tokenStr, key)
+	if err != nil {
+		return false
+	}
+	return c.Epoch >= epoch
+}
+
+func parseJWT(tokenStr string, key []byte) (*tokenClaims, error) {
+	claims := &tokenClaims{}
+	t, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method")
 		}
 		return key, nil
 	})
-	return err == nil && t.Valid
+	if err != nil || !t.Valid {
+		return nil, fmt.Errorf("invalid token")
+	}
+	return claims, nil
 }
 
 // sseStreamPaths are the endpoints served as Server-Sent Events. EventSource cannot
@@ -163,7 +214,7 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "未授权")
 			return
 		}
-		if !verifyJWT(tok, s.jwtKey) {
+		if !verifyJWTAt(tok, s.jwtKey, s.authEpoch.Load()) {
 			writeErr(w, 401, "token 无效或已过期")
 			return
 		}
@@ -231,7 +282,7 @@ func (s *Server) authInit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 403, "密码已设置")
 		return
 	}
-	tok, err := signJWT(s.jwtKey)
+	tok, err := signJWTEpoch(s.jwtKey, s.authEpoch.Load())
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return
@@ -247,7 +298,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !verifyJWT(extractToken(r, false), s.jwtKey) {
+	if !verifyJWTAt(extractToken(r, false), s.jwtKey, s.authEpoch.Load()) {
 		writeErr(w, 401, "未授权")
 		return
 	}
@@ -285,17 +336,44 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "密码加密失败")
 		return
 	}
-	if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
+	// Persist the new token epoch BEFORE the password. If the epoch write fails we
+	// abort with the password untouched (nothing to roll back); if the password
+	// write then fails, the epoch is rolled back. The reverse order would leave a
+	// window where a failed epoch write silently keeps old tokens valid after a
+	// restart.
+	epoch := s.authEpoch.Add(1)
+	if err := pg.SetSetting(tokenEpochKey, strconv.FormatInt(epoch, 10)); err != nil {
+		s.authEpoch.Add(-1)
 		writeErr(w, 500, "保存失败: "+err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"ok": true})
+	if err := pg.SetSetting(authPassKey, string(newHash)); err != nil {
+		s.authEpoch.Add(-1)
+		if rbErr := pg.SetSetting(tokenEpochKey, strconv.FormatInt(epoch-1, 10)); rbErr != nil {
+			log.Printf("[auth] 回滚 token epoch 失败: %v", rbErr)
+		}
+		writeErr(w, 500, "保存失败: "+err.Error())
+		return
+	}
+	tok, err := signJWTEpoch(s.jwtKey, epoch)
+	if err != nil {
+		writeJSON(w, 200, map[string]any{"ok": true})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "token": tok})
 }
 
 // POST /api/auth/login — validates username/password and returns a JWT.
 func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
 	if pg == nil {
+		return
+	}
+	client := clientIP(r)
+	lim := s.loginGuard()
+	if ok, wait := lim.allowed(client); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		writeErr(w, 429, "登录尝试过于频繁，请稍后再试")
 		return
 	}
 	var req struct {
@@ -307,6 +385,7 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Username != "NEMESIS" {
+		lim.fail(client)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
@@ -320,13 +399,133 @@ func (s *Server) authLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		lim.fail(client)
 		writeErr(w, 401, "用户名或密码错误")
 		return
 	}
-	tok, err := signJWT(s.jwtKey)
+	lim.success(client)
+	tok, err := signJWTEpoch(s.jwtKey, s.authEpoch.Load())
 	if err != nil {
 		writeErr(w, 500, "token 生成失败")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"token": tok})
+}
+
+// POST /api/auth/logout — clears the auth cookie. The token itself is stateless;
+// the browser drops its local copy too. Password change is what revokes tokens
+// for every device (see the epoch bump in authChangePassword).
+func (s *Server) authLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     "nemesis_token",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// loginGuard returns the lazily-created login limiter. Constructing a Server as
+// a struct literal (as tests do) leaves it nil, so it is created on first use.
+func (s *Server) loginGuard() *loginLimiter {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	if s.loginLim == nil {
+		s.loginLim = &loginLimiter{
+			fails: map[string]loginFail{},
+			now:   time.Now,
+		}
+	}
+	return s.loginLim
+}
+
+// clientIP resolves the source address for rate limiting. X-Forwarded-For is
+// only honored when the deployment says a trusted proxy is in front
+// (NEMESIS_TRUST_PROXY=1); otherwise it is attacker-controlled and would let
+// a brute-forcer rotate the limiter key at will.
+func clientIP(r *http.Request) string {
+	if os.Getenv("NEMESIS_TRUST_PROXY") == "1" {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if first, _, ok := strings.Cut(xff, ","); ok {
+				return strings.TrimSpace(first)
+			}
+			return strings.TrimSpace(xff)
+		}
+		if xr := r.Header.Get("X-Real-IP"); xr != "" {
+			return strings.TrimSpace(xr)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+type loginFail struct {
+	count int
+	until time.Time
+}
+
+type loginLimiter struct {
+	mu    sync.Mutex
+	fails map[string]loginFail
+	now   func() time.Time
+}
+
+func (l *loginLimiter) allowed(key string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.pruneLocked(now)
+	f, ok := l.fails[key]
+	if !ok {
+		return true, 0
+	}
+	if now.After(f.until) {
+		delete(l.fails, key)
+		return true, 0
+	}
+	if f.count < loginFailLimit {
+		return true, 0
+	}
+	return false, f.until.Sub(now)
+}
+
+func (l *loginLimiter) fail(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	f := l.fails[key]
+	if now.After(f.until) {
+		f = loginFail{until: now.Add(loginFailWindow)}
+	}
+	f.count++
+	// The window is anchored to the first failure; repeated failures extend it
+	// only once the current window has already expired (handled above).
+	if f.until.IsZero() || f.until.Before(now) {
+		f.until = now.Add(loginFailWindow)
+	}
+	l.fails[key] = f
+}
+
+func (l *loginLimiter) success(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.fails, key)
+}
+
+// pruneLocked keeps the map from growing without bound under a distributed
+// brute-force attempt (one key per source address).
+func (l *loginLimiter) pruneLocked(now time.Time) {
+	if len(l.fails) < 1024 {
+		return
+	}
+	for k, f := range l.fails {
+		if now.After(f.until) {
+			delete(l.fails, k)
+		}
+	}
 }

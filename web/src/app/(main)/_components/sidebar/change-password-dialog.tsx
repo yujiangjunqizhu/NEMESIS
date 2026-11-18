@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { auth } from "@/lib/auth";
 
 export function ChangePasswordDialog({
   open,
@@ -51,7 +52,10 @@ export function ChangePasswordDialog({
     setSaving(true);
     api
       .changePassword(oldPassword, newPassword)
-      .then(() => {
+      .then((res) => {
+        // 改密会使所有旧 token 失效，服务端随响应下发一枚新 token，这里换上
+        // 它，当前会话才能继续用，而不是被踢回登录页。
+        if (res.token) auth.setToken(res.token);
         toast.success("密码已修改");
         onOpenChange(false);
       })
@@ -66,7 +70,8 @@ export function ChangePasswordDialog({
           <DialogHeader>
             <DialogTitle>修改密码</DialogTitle>
             <DialogDescription>
-              用户名固定为 <b>NEMESIS</b>。需先输入当前密码验证；修改后已签发的登录 token 仍有效直至过期。
+              用户名固定为 <b>NEMESIS</b>。需先输入当前密码验证；修改后其他设备上的登录
+              会立即失效，当前页面会自动换用新 token。
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 py-4">

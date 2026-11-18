@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/Autumn-27/norma/hook"
+	"github.com/yujiangjunqizhu/nemesis/intercept"
 )
 
 // AuditEntry records one gated tool call.
@@ -26,6 +26,7 @@ type AuditEntry struct {
 	Action  string `json:"action"` // allow|block
 	Reason  string `json:"reason,omitempty"`
 	Command string `json:"command,omitempty"`
+	ConvID  int64  `json:"conv_id,omitempty"` // conversation the call belonged to (0 for tasks)
 }
 
 // Guard enforces the side-effect policy via agent-core hooks.
@@ -35,6 +36,7 @@ type Guard struct {
 	attrib      map[string]int // failure attribution counts (Observer / G5)
 	reg         *hook.Registry
 	interceptor *intercept.Interceptor // optional; nil disables user-configured rules
+	sink        func(AuditEntry)       // optional durable audit writer (set by server)
 }
 
 // New creates a Guard without user-configured intercept rules (used for pentest
@@ -50,6 +52,15 @@ func newGuard(ic *intercept.Interceptor) *Guard {
 		On(hook.PreToolUse, g.preToolUse).
 		On(hook.PostToolUse, g.postToolUse)
 	return g
+}
+
+// SetAuditSink installs a durable writer for every audit entry. The ring buffer
+// stays in memory for the live view; the sink is what survives a restart. The
+// callback must not block: the server's sink drops on backpressure instead.
+func (g *Guard) SetAuditSink(fn func(AuditEntry)) {
+	g.mu.Lock()
+	g.sink = fn
+	g.mu.Unlock()
 }
 
 // Hooks returns the hook registry to attach to an agent session.
@@ -75,7 +86,7 @@ func (g *Guard) preToolUse(ctx context.Context, ev hook.Event) hook.Result {
 		_ = json.Unmarshal(ev.Input, &in)
 		cmd = in.Text
 	}
-	g.record(ev.ToolName, "allow", "", cmd)
+	g.record(ctx, ev.ToolName, "allow", "", cmd)
 	return g.applyIntercept(ctx, ev)
 }
 
@@ -90,7 +101,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	enabled, err := g.interceptor.IsToolEnabled(ev.ToolName)
 	if err != nil {
 		log.Printf("[guard] 拦截规则不可用，按 fail-closed 阻止 %s：%v", ev.ToolName, err)
-		return g.block(ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
+		return g.block(ctx, ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
 	}
 	if !enabled {
 		return hook.Result{}
@@ -99,7 +110,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	dec, matched, err := g.interceptor.Match(ev.ToolName, ev.Input)
 	if err != nil {
 		log.Printf("[guard] 拦截规则读取失败，按 fail-closed 阻止 %s：%v", ev.ToolName, err)
-		return g.block(ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
+		return g.block(ctx, ev.ToolName, systemBlockMessage("拦截规则库暂时不可用（读取失败），本次调用按 fail-closed 被阻止"), "")
 	}
 	if !matched {
 		// No rule matched. Ask the LLM fallback judge (if enabled); when it is off
@@ -114,7 +125,7 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 	case "deny":
 		// 观测:deny 命中不阻塞审批,直接记一条 denied（历史/任务拦截页可见）。
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "denied")
-		return g.block(ev.ToolName, systemBlockMessage(dec.Message), "")
+		return g.block(ctx, ev.ToolName, systemBlockMessage(dec.Message), "")
 	case "allow":
 		// Record explicit rule and model approvals so review details remain auditable.
 		g.interceptor.Log(ctx, intercept.ConvIDFromContext(ctx), dec, ev.ToolName, ev.Input, "allowed")
@@ -124,11 +135,11 @@ func (g *Guard) applyIntercept(ctx context.Context, ev hook.Event) hook.Result {
 		// immediately without creating a pending record — avoids orphaned DB entries
 		// and makes execOne complete fast, reducing the race against drainSynthetic.
 		if ctx.Err() != nil {
-			return g.block(ev.ToolName, systemBlockMessage("工作已取消，平台安全管控阻止执行"), "")
+			return g.block(ctx, ev.ToolName, systemBlockMessage("工作已取消，平台安全管控阻止执行"), "")
 		}
 		convID := intercept.ConvIDFromContext(ctx)
 		if !g.interceptor.HandleAsk(ctx, convID, dec, ev.ToolName, ev.Input) {
-			return g.block(ev.ToolName, systemBlockMessage("人工审批未通过（用户拒绝或审批超时）"), "")
+			return g.block(ctx, ev.ToolName, systemBlockMessage("人工审批未通过（用户拒绝或审批超时）"), "")
 		}
 		return hook.Result{}
 	}
@@ -185,17 +196,27 @@ func (g *Guard) Attributions() map[string]int {
 	return out
 }
 
-func (g *Guard) block(tool, reason, cmd string) hook.Result {
-	g.record(tool, "block", reason, cmd)
+func (g *Guard) block(ctx context.Context, tool, reason, cmd string) hook.Result {
+	g.record(ctx, tool, "block", reason, cmd)
 	return hook.Result{Decision: "block", Message: reason}
 }
 
-func (g *Guard) record(tool, action, reason, cmd string) {
+func (g *Guard) record(ctx context.Context, tool, action, reason, cmd string) {
+	entry := AuditEntry{TS: time.Now().Unix(), Tool: tool, Action: action, Reason: reason, Command: cmd}
+	if ctx != nil {
+		entry.ConvID = intercept.ConvIDFromContext(ctx)
+	}
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.audit = append(g.audit, AuditEntry{TS: time.Now().Unix(), Tool: tool, Action: action, Reason: reason, Command: cmd})
+	g.audit = append(g.audit, entry)
 	if len(g.audit) > 2000 {
 		g.audit = g.audit[len(g.audit)-2000:]
+	}
+	sink := g.sink
+	g.mu.Unlock()
+	// Call the durable writer outside the lock: it must never be able to deadlock
+	// a tool call on the in-memory ring's mutex.
+	if sink != nil {
+		sink(entry)
 	}
 }
 

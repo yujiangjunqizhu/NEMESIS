@@ -491,6 +491,26 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 
 **常用参数**：`./start.sh -addr :8787 -proxy :8788`（`-addr` 前端+API，`-proxy` 流量录制代理）。启动脚本会把参数原样透传给 `nemesis`。
 
+### 运维与可观测性
+
+| 环境变量 | 作用 | 默认 |
+|---|---|---|
+| `NEMESIS_LOG_LEVEL` | 日志级别：`debug` / `info` / `warn` / `error` | `info` |
+| `NEMESIS_METRICS` | 设为 `0` 关闭 `/metrics` | 开启 |
+| `NEMESIS_METRICS_TOKEN` | 允许非本机抓取 `/metrics` 的共享令牌（`X-Metrics-Token` 头或 `?token=`） | 空（仅本机可读） |
+| `NEMESIS_PPROF` | 设为 `1` 在 `/debug/pprof/` 暴露性能剖析（仅本机） | 关闭 |
+| `NEMESIS_CORS_ORIGINS` | 允许跨域的前端源，逗号分隔；`*` 表示任意源 | 空（同源） |
+| `NEMESIS_TRUST_PROXY` | 设为 `1` 时信任 `X-Forwarded-For` / `X-Real-IP`（用于反代后的登录限速） | 关闭 |
+| `NEMESIS_SECRET_KEY` | 32 字节原始值 / 64 位十六进制 / base64；启用后 LLM API Key 以 AES-256-GCM 加密落库 | 空（明文，启动日志会提示） |
+
+- **日志**：启动日志、请求错误与慢请求（> 5s）走结构化字段，并汇入「系统 → 日志」的实时流；级别由 `NEMESIS_LOG_LEVEL` 控制。
+- **指标**：`GET /metrics` 输出 Prometheus 文本格式（请求数/延迟、goroutine、堆占用、运行时长）。本机可直接抓取；跨机抓取需配 `NEMESIS_METRICS_TOKEN`，或使用登录 token。
+- **性能剖析**：`NEMESIS_PPROF=1` 后 `go tool pprof http://127.0.0.1:8787/debug/pprof/heap`。只接受本机请求。
+- **审计**：每次经护栏放行/拦截的工具调用除内存环形缓冲外，还会落 `tool_audit` 表（重启不丢）。任务详情用 `GET /api/audit?task=<id>`，全量历史用 `GET /api/audit/history?task=&limit=`。命令原文会一并保存（可能包含凭据），请按敏感数据保护该表。
+- **登录限速与令牌吊销**：同一来源 15 分钟内失败 5 次后返回 429；修改密码会推进令牌世代，所有旧 token 立即失效（当前页面自动换用新 token）。
+- **schema 迁移**：启动时按 `schema_migrations` 记录的版本号判断是否需要重放 `schema.sql`；版本未变则跳过 DDL，只做内置数据播种。
+- **密钥加密**：设置 `NEMESIS_SECRET_KEY` 后，LLM profile 的 `api_key` 以 `enc:v1:` 前缀的 AES-256-GCM 密文落库；未加密的历史明文行可照常读取，下次保存时自动转为密文。密钥丢失则只能重新填写 API Key。通知渠道凭据（Webhook token / SMTP 密码）目前仍为明文。
+
 ### 反向代理部署（HTTPS / 只开放 443）
 
 前端和 API/SSE 都由同一个后端端口（默认 `:8787`）提供，实时活动流默认走**同源**地址，因此**无需配置 `NEXT_PUBLIC_SSE_BASE`**，公网只开放 443、把 8787 留在内网即可。

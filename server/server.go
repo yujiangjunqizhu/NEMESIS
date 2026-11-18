@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Autumn-27/norma/llm"
@@ -28,6 +29,7 @@ import (
 	"github.com/yujiangjunqizhu/nemesis/intercept"
 	"github.com/yujiangjunqizhu/nemesis/llmpool"
 	"github.com/yujiangjunqizhu/nemesis/llmrec"
+	"github.com/yujiangjunqizhu/nemesis/obs"
 	"github.com/yujiangjunqizhu/nemesis/report"
 	"github.com/yujiangjunqizhu/nemesis/traffic"
 )
@@ -47,6 +49,15 @@ type Server struct {
 	skillDir string // root directory for skill subdirectories
 	dataDir  string // runtime store root; derived caches live under it
 	jwtKey   []byte // HS256 signing key loaded from / generated into dataDir/jwt.key
+
+	// authEpoch is the current token epoch, persisted in settings as
+	// auth.token_epoch. Tokens carry the epoch they were issued under; bumping it
+	// (on password change) invalidates every already-issued token. Held in memory
+	// so the auth check on every request costs no DB round trip.
+	authEpoch atomic.Int64
+	// loginMu guards the lazily-created login rate limiter.
+	loginMu  sync.Mutex
+	loginLim *loginLimiter
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
 	// scheduler tick and an HTTP settings change / task creation can't both count
@@ -178,6 +189,16 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
 		taskAgents: map[string]*taskAgentBundle{}, archiveWake: make(chan struct{}, 1)}
 	s.initSideQuestions()
+	// Load the persisted token epoch. A failure here must not block startup: the
+	// zero epoch is the pre-revocation value, and every token issued before the
+	// feature existed decodes as 0, so auth keeps working exactly as before.
+	if m.pg != nil {
+		if v, ok, err := m.pg.GetSetting(tokenEpochKey); err == nil && ok {
+			if n, perr := strconv.ParseInt(v, 10, 64); perr == nil {
+				s.authEpoch.Store(n)
+			}
+		}
+	}
 	// 熔断阈值/冷却是失败路径上的热参数，启动时把全局重试策略推给 Registry 一次；
 	// 之后每次保存策略再推一次（saveLLMRetryPolicy）。
 	s.applyRetryPolicy()
@@ -687,6 +708,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/init", s.authInit)
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	mux.HandleFunc("POST /api/auth/logout", s.authLogout)
 
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("GET /api/stats", s.stats)
@@ -830,6 +852,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tokens/usage", s.pgUsageStats) // 全局 llm_usage 聚合（仪表盘新版视图）
 
 	mux.HandleFunc("GET /api/audit", s.getAudit)
+	mux.HandleFunc("GET /api/audit/history", s.auditHistory)
 	mux.HandleFunc("GET /api/traffic", s.getTraffic)
 	mux.HandleFunc("GET /api/traffic/hosts", s.getTrafficHosts)
 	mux.HandleFunc("DELETE /api/traffic", s.deleteTraffic)
@@ -1020,14 +1043,38 @@ func (s *Server) Handler() http.Handler {
 	api := recoverPanic(cors(s.requireAuth(mux)))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+
+	// Operational endpoints sit at the root mux, outside the /api JWT wrapper, so
+	// Prometheus can scrape them and pprof can profile the process. Each enforces
+	// its own access rule: /metrics accepts loopback or a shared token (or a normal
+	// login token), /debug/pprof is local-only and opt-in.
+	root.HandleFunc("GET /metrics", s.metrics)
+	if os.Getenv("NEMESIS_PPROF") == "1" {
+		obs.RegisterPprof(root, obs.IsLoopback)
+	}
+
 	root.Handle("/", s.webuiHandler())
-	return root
+	// Record every request — including the ones the auth layer rejects — before
+	// panic recovery so a crashing handler still shows up as a 500.
+	return obs.HTTPMiddleware(recoverPanic(root))
 }
 
 // --- handlers ---
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true, "service": "nemesis", "version": BuildVersion})
+}
+
+// metrics serves the Prometheus text endpoint. Loopback and a configured shared
+// token are accepted without a login; anyone else must present a valid JWT, so
+// enabling scraping from another host never implies an anonymous endpoint.
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	if !obs.ExternalURLAllowedForMetrics(r) &&
+		!verifyJWTAt(extractToken(r, false), s.jwtKey, s.authEpoch.Load()) {
+		writeErr(w, 401, "未授权")
+		return
+	}
+	obs.Handler()(w, r)
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
@@ -4244,7 +4291,30 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, []any{})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"entries": t.Guard.Audit(), "attributions": t.Guard.Attributions()})
+	out := map[string]any{"entries": t.Guard.Audit(), "attributions": t.Guard.Attributions()}
+	// The in-memory ring is capped and dies with the process; include the durable
+	// history so the approval/audit view survives a restart.
+	if id, err := strconv.ParseInt(t.ID, 10, 64); err == nil && id > 0 {
+		if rows, err := s.m.pg.ListToolAudit(id, 200); err == nil {
+			out["persisted"] = rows
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+// GET /api/audit/history — the durable audit trail, independent of a live task
+// handle (so it still works for tasks that are archived or were deleted from
+// memory). Query: task=<id> (0/absent = all), limit=<n>.
+func (s *Server) auditHistory(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	taskID, _ := strconv.ParseInt(q.Get("task"), 10, 64)
+	limit := atoiDefault(q.Get("limit"), 200)
+	rows, err := s.m.pg.ListToolAudit(taskID, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"entries": rows})
 }
 
 // --- utils ---
@@ -4282,17 +4352,45 @@ func recoverPanic(next http.Handler) http.Handler {
 	})
 }
 
+// cors applies cross-origin headers only to origins the operator explicitly
+// allows (NEMESIS_CORS_ORIGINS, comma-separated; "*" for any). The backend and
+// the embedded frontend are same-origin by default, so the previous blanket
+// `Access-Control-Allow-Origin: *` bought nothing and widened an API that can
+// run offensive tooling. Requests without an Origin header (curl, scrapers) are
+// unaffected; browser same-origin requests do not need these headers either.
 func cors(next http.Handler) http.Handler {
+	allowed := parseCORSOrigins(os.Getenv("NEMESIS_CORS_ORIGINS"))
+	allowAny := allowed["*"]
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Add("Vary", "Origin")
+			if allowAny || allowed[origin] {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Metrics-Token")
+				w.Header().Set("Access-Control-Max-Age", "600")
+			} else if r.Method == http.MethodOptions {
+				http.Error(w, "origin not allowed", http.StatusForbidden)
+				return
+			}
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(204)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func parseCORSOrigins(raw string) map[string]bool {
+	out := map[string]bool{}
+	for _, part := range strings.Split(raw, ",") {
+		if o := strings.TrimSpace(part); o != "" {
+			out[o] = true
+		}
+	}
+	return out
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
