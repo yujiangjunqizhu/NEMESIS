@@ -99,6 +99,14 @@ func scanNotificationDelivery(sc interface{ Scan(...any) error }) (*Notification
 	dl.ChannelName = channel.Name
 	dl.ChannelKind = channel.Kind
 	channel.Enabled = &chEnabled
+	// The delivery query joins the channel row directly, so decrypt its secret
+	// fields here too — otherwise dispatchers would try to authenticate with
+	// ciphertext.
+	cfg, err := decryptNotificationConfig(channel.Kind, channel.Config)
+	if err != nil {
+		return nil, err
+	}
+	channel.Config = cfg
 	dl.Channel = &channel
 	return &dl, nil
 }

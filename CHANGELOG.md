@@ -26,7 +26,8 @@
 - **密钥落盘加密（可选）**：设置 `NEMESIS_SECRET_KEY`（32 字节 / 64 位 hex / base64）后，
   LLM profile 的 `api_key` 以 AES-256-GCM 加密为 `enc:v1:` 密文；历史明文行透明兼容，
   下次保存自动迁移。密钥配置非法时启动直接报错而不是静默退回明文；未配置时启动日志提示一次。
-  通知渠道凭据（webhook token / SMTP 密码）不在本次范围内，仍为明文。
+  通知渠道按各渠道声明的 `SecretKeys` 加密对应字段（含 webhook 自定义请求头里的值），
+  读取与投递前透明解密。
 - **schema 迁移快路径**：新增 `schema_migrations` 表，启动时按 `schema.sql` 的 SHA-256 版本
   判断是否需要重放 DDL；版本未变只做内置数据播种，不再每次启动重放 1600+ 行建表语句。
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、

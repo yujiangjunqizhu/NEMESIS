@@ -86,6 +86,11 @@ func scanNotificationChannel(sc interface{ Scan(...any) error }) (*NotificationC
 		return nil, err
 	}
 	c.Enabled = &enabled
+	cfg, err := decryptNotificationConfig(c.Kind, c.Config)
+	if err != nil {
+		return nil, err
+	}
+	c.Config = cfg
 	return &c, nil
 }
 
@@ -147,18 +152,24 @@ func (d *DB) SaveNotificationChannel(ctx context.Context, c *NotificationChannel
 		c.Filter = json.RawMessage(`{}`)
 	}
 	enabled := c.IsEnabled()
+	// Encrypt secret fields before they leave the process; a no-op without
+	// NEMESIS_SECRET_KEY or for kinds with no declared secrets.
+	storedCfg, err := encryptNotificationConfig(c.Kind, c.Config)
+	if err != nil {
+		return 0, err
+	}
 
 	if c.ID == 0 {
 		var id int64
 		err := d.QueryRowContext(ctx, `INSERT INTO notification_channels(name,kind,enabled,config,mode,filter,rate_per_min)
 VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-			c.Name, c.Kind, enabled, string(c.Config), c.Mode, string(c.Filter), c.RatePerMin).Scan(&id)
+			c.Name, c.Kind, enabled, string(storedCfg), c.Mode, string(c.Filter), c.RatePerMin).Scan(&id)
 		return id, err
 	}
 	res, err := d.ExecContext(ctx, `UPDATE notification_channels
 SET name=$2, kind=$3, enabled=$4, config=$5, mode=$6, filter=$7, rate_per_min=$8
 WHERE id=$1`,
-		c.ID, c.Name, c.Kind, enabled, string(c.Config), c.Mode, string(c.Filter), c.RatePerMin)
+		c.ID, c.Name, c.Kind, enabled, string(storedCfg), c.Mode, string(c.Filter), c.RatePerMin)
 	if err != nil {
 		return 0, err
 	}

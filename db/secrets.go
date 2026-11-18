@@ -166,3 +166,9 @@ func warnOncePlaintextSecrets() {
 		log.Printf("[pg] NEMESIS_SECRET_KEY 未设置：LLM API key 以明文存入数据库")
 	})
 }
+
+// setSecretBoxForTest swaps the cached box so tests can exercise encryption
+// without depending on environment timing. Tests only.
+func setSecretBoxForTest(b *atRestBox) {
+	secretBoxInst, secretErr = b, nil
+}
