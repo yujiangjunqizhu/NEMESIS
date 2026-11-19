@@ -509,6 +509,8 @@ CGO_ENABLED=0 go build -tags embedui -o nemesis ./cmd/nemesis
 - **日志**：启动日志、请求错误与慢请求（> 5s）走结构化字段，并汇入「系统 → 日志」的实时流；级别由 `NEMESIS_LOG_LEVEL` 控制。
 - **指标**：`GET /metrics` 输出 Prometheus 文本格式：HTTP 请求数/延迟、goroutine、堆占用、运行时长，以及应用级指标（`nemesis_tasks_active`、`nemesis_tasks{label=状态}`、`nemesis_intercept_pending`、`nemesis_tool_calls_total{tool,action}`、`nemesis_llm_calls_total{outcome}`、`nemesis_llm_tokens_total{direction}`、`nemesis_db_connections{state}`、`nemesis_db_wait_total`）。本机可直接抓取；跨机抓取需配 `NEMESIS_METRICS_TOKEN`，或使用登录 token。
 - **探针**：`GET /api/health` 是存活探针（只证明进程在跑）；`GET /api/ready` 是就绪探针，数据库不可达时返回 503，适合给容器编排使用。
+- **语言**：默认中文。侧栏底部的布局偏好（齿轮）里可切换 English；翻译按中文原文查表，
+  未翻译的字符串回退中文，因此可以逐条增量补译。词典在 [`web/src/lib/i18n-en.json`](web/src/lib/i18n-en.json)。
 - **请求 ID**：每个响应都带 `X-Request-ID`（沿用调用方提供的值），5xx 与慢请求日志会带上它，便于把用户报错对应到后端日志行。
 - **成本估算**：LLM 配置页的「成本估算」标签按 profile 配置 USD / 百万 token 价格（输入、输出、缓存读、缓存写），仪表盘的 Token 用量卡会显示预计成本。只是估算，不参与计费；价格也可通过 `GET/PUT /api/tokens/pricing` 读写。
 - **安全响应头**：所有响应带 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy` 与 CSP（禁止外部脚本源；SSE/代理所需的连接源保持放开）；`/api/*` 响应不允许缓存。

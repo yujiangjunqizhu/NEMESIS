@@ -33,6 +33,11 @@
 - **前端依赖与 CI**：移除 6 个零引用依赖（`@antv/graphin`、`@tanstack/react-table`、
   `d3-geo`、`topojson-client`、`react-hook-form`、`@hookform/resolvers`）及其类型包；
   CI 前端作业新增 `npm test`（此前 `src/lib/*.test.mjs` 从未被执行），Biome 以 advisory 方式先跑起来。
+- **英文界面**：新增语言切换（侧栏布局偏好里，默认中文）。翻译按中文原文查表
+  （`src/lib/i18n-en.json`，1892 条），缺失回退原文；切换语言会重挂子树，普通 `t()` 调用即可刷新。
+  已覆盖导航、状态徽章、登录/条款、设置与各业务页的主要文案。由 AST 迁移脚本
+  （`web/scripts/i18n-codemod.mjs`）批量包裹 JSX 文本与函数体内的展示字符串；模块级常量保持
+  原样，避免翻译在导入时被冻结。
 - **端到端冒烟**：新增 Playwright 用例（`web/e2e/smoke.spec.ts`）覆盖 health、首次初始化/
   登录与未授权拒绝、登录后仪表盘渲染、OpenAPI 文档与安全响应头；`scripts/e2e.sh` 可本地
   一键构建内嵌前端 + 启动后端 + 跑用例，CI 新增独立 `e2e` 作业（PostgreSQL service）。
