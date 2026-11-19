@@ -53,6 +53,7 @@ import { DirBrowserDialog, fmtSize } from "./_components/dir-browser";
 import { LivePanel } from "./_components/live-panel";
 import { payloadOfPrefix } from "./_components/macho-panel";
 import { ThreeColumns } from "./_components/three-columns";
+import { t as i18nT } from "@/lib/i18n";
 
 // 三态刻意分开呈现：unavailable 是"REA 明确说这个能力现在不适用/引擎没装"，
 // 那是一句有用的答复；error 才是"真的跑挂了"。混成一个红色叉会把前者也误导。
@@ -60,20 +61,20 @@ function ProbeStatus({ status }: { status: ArtifactProbe["status"] }) {
   if (status === "ok") {
     return (
       <span className="flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
-        <CheckCircle2Icon className="size-3.5" /> 可用
+        <CheckCircle2Icon className="size-3.5" /> {i18nT("可用")}
       </span>
     );
   }
   if (status === "unavailable") {
     return (
       <span className="text-muted-foreground flex items-center gap-1 text-xs">
-        <CircleSlashIcon className="size-3.5" /> 不适用
+        <CircleSlashIcon className="size-3.5" /> {i18nT("不适用")}
       </span>
     );
   }
   return (
     <span className="text-destructive flex items-center gap-1 text-xs">
-      <FileWarningIcon className="size-3.5" /> 失败
+      <FileWarningIcon className="size-3.5" /> {i18nT("失败")}
     </span>
   );
 }
@@ -113,7 +114,7 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
     <div className="grid gap-4">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">身份</CardTitle>
+          <CardTitle className="text-base">{i18nT("身份")}</CardTitle>
         </CardHeader>
         <CardContent>
           {/* 名称/格式/大小不在这里重复：产物列表每行已经显示，中栏对话标题也带着。
@@ -133,25 +134,25 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
                   size="icon"
                   variant="ghost"
                   className="size-6 shrink-0"
-                  successMessage="已复制 SHA-256"
+                  successMessage={i18nT("已复制 SHA-256")}
                 />
               </span>
             }
           />
-          <KV k="路径" v={<code className="font-mono text-xs">{detail.path}</code>} />
-          {detail.note && <KV k="备注" v={detail.note} />}
+          <KV k={i18nT("路径")} v={<code className="font-mono text-xs">{detail.path}</code>} />
+          {detail.note && <KV k={i18nT("备注")} v={detail.note} />}
         </CardContent>
       </Card>
 
       {binary && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">二进制</CardTitle>
+            <CardTitle className="text-base">{i18nT("二进制")}</CardTitle>
           </CardHeader>
           <CardContent>
-            {typeof binary.bits !== "undefined" && <KV k="位数" v={`${binary.bits} 位`} />}
-            {typeof binary.byte_order === "string" && <KV k="字节序" v={binary.byte_order} />}
-            {typeof binary.format === "string" && <KV k="容器格式" v={String(binary.format)} />}
+            {typeof binary.bits !== "undefined" && <KV k={i18nT("位数")} v={`${binary.bits} 位`} />}
+            {typeof binary.byte_order === "string" && <KV k={i18nT("字节序")} v={binary.byte_order} />}
+            {typeof binary.format === "string" && <KV k={i18nT("容器格式")} v={String(binary.format)} />}
           </CardContent>
         </Card>
       )}
@@ -161,13 +162,13 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
       {!binary && (fhFormat || fhArch || fhEntry) && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">二进制</CardTitle>
+            <CardTitle className="text-base">{i18nT("二进制")}</CardTitle>
           </CardHeader>
           <CardContent>
-            {fhFormat && <KV k="容器格式" v={<code className="font-mono text-xs">{fhFormat}</code>} />}
-            {fhArch && <KV k="架构" v={<code className="font-mono text-xs">{fhArch}</code>} />}
-            {fhEntry && <KV k="入口点" v={<code className="font-mono text-xs">{fhEntry}</code>} />}
-            <KV k="来源" v={<span className="text-muted-foreground text-xs">objdump（分析引擎未参与）</span>} />
+            {fhFormat && <KV k={i18nT("容器格式")} v={<code className="font-mono text-xs">{fhFormat}</code>} />}
+            {fhArch && <KV k={i18nT("架构")} v={<code className="font-mono text-xs">{fhArch}</code>} />}
+            {fhEntry && <KV k={i18nT("入口点")} v={<code className="font-mono text-xs">{fhEntry}</code>} />}
+            <KV k={i18nT("来源")} v={<span className="text-muted-foreground text-xs">{i18nT("objdump（分析引擎未参与）")}</span>} />
           </CardContent>
         </Card>
       )}
@@ -175,21 +176,21 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
       {sig && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">代码签名</CardTitle>
+            <CardTitle className="text-base">{i18nT("代码签名")}</CardTitle>
           </CardHeader>
           <CardContent>
             <KV
-              k="已签名"
+              k={i18nT("已签名")}
               v={
                 sig.signed ? (
-                  <span className="text-emerald-600 dark:text-emerald-400">是</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">{i18nT("是")}</span>
                 ) : (
-                  <span className="text-muted-foreground">否</span>
+                  <span className="text-muted-foreground">{i18nT("否")}</span>
                 )
               }
             />
-            {typeof sig.format === "string" && <KV k="格式" v={String(sig.format)} />}
-            {typeof sig.identifier === "string" && <KV k="标识" v={String(sig.identifier)} />}
+            {typeof sig.format === "string" && <KV k={i18nT("格式")} v={String(sig.format)} />}
+            {typeof sig.identifier === "string" && <KV k={i18nT("标识")} v={String(sig.identifier)} />}
             {Array.isArray(sig.cdhashes) && sig.cdhashes.length > 0 && (
               <KV k="CDHash" v={<code className="font-mono text-xs">{sig.cdhashes.join(", ")}</code>} />
             )}
@@ -200,17 +201,17 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
       {mainMod && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Go 构建信息</CardTitle>
+            <CardTitle className="text-base">{i18nT("Go 构建信息")}</CardTitle>
           </CardHeader>
           <CardContent>
             {typeof mainMod.path === "string" && (
-              <KV k="主模块" v={<code className="font-mono text-xs">{String(mainMod.path)}</code>} />
+              <KV k={i18nT("主模块")} v={<code className="font-mono text-xs">{String(mainMod.path)}</code>} />
             )}
             {typeof mainMod.version === "string" && mainMod.version !== "" && (
-              <KV k="版本" v={<code className="font-mono text-xs">{String(mainMod.version)}</code>} />
+              <KV k={i18nT("版本")} v={<code className="font-mono text-xs">{String(mainMod.version)}</code>} />
             )}
             {typeof main?.path === "string" && (
-              <KV k="构建目标" v={<code className="font-mono text-xs">{String(main.path)}</code>} />
+              <KV k={i18nT("构建目标")} v={<code className="font-mono text-xs">{String(main.path)}</code>} />
             )}
           </CardContent>
         </Card>
@@ -221,14 +222,13 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
           是"某个功能为什么用不了"的排查入口，所以折起来，标题也改成人话。 */}
       <details>
         <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-          平台对这个文件跑了哪些检查（{detail.probes.length}）
+          {i18nT("平台对这个文件跑了哪些检查（")}{detail.probes.length}）
         </summary>
         <div className="pt-2">
           <Card>
             <CardContent className="flex flex-col divide-y pt-4">
               <p className="text-muted-foreground pb-3 text-xs">
-                登记时平台会自动跑一遍指纹与结构分析。某一步显示「不可用」时，这里就是原因所在
-                （例如它解析不了某种格式，于是回退到看文件头魔数）。
+                {i18nT("登记时平台会自动跑一遍指纹与结构分析。某一步显示「不可用」时，这里就是原因所在 （例如它解析不了某种格式，于是回退到看文件头魔数）。")}
               </p>
               {detail.probes.map((p) => (
                 <div key={p.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
@@ -238,11 +238,11 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
                     {p.provider && <span className="text-muted-foreground ml-auto truncate text-xs">{p.provider}</span>}
                   </div>
                   {p.message && <p className="text-muted-foreground text-xs">{p.message}</p>}
-                  {p.remediation && <p className="text-muted-foreground text-xs">建议：{p.remediation}</p>}
+                  {p.remediation && <p className="text-muted-foreground text-xs">{i18nT("建议：")}{p.remediation}</p>}
                   {p.payload != null && (
                     <details className="group">
                       <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-                        展开原始结果
+                        {i18nT("展开原始结果")}
                       </summary>
                       <pre className="bg-muted mt-1.5 max-h-80 overflow-auto rounded-md p-3 text-xs">
                         {JSON.stringify(p.payload, null, 2)}
@@ -268,11 +268,11 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
   if (!a) return [];
   const f = (a.format ?? "").toLowerCase();
   const first = {
-    label: "它是什么，从哪开始看",
+    label: i18nT("它是什么，从哪开始看"),
     prompt: `先用几句话讲清「${a.name}」是什么、它的角色是什么。然后给出你认为最值得先看的三个点，每个都附证据（地址、文件偏移或具体文件名），不要泛泛而谈。`,
   };
   const dangerous = {
-    label: "危险 API 调用点索引",
+    label: i18nT("危险 API 调用点索引"),
     prompt:
       "列出这个产物的敏感 API 调用点：进程创建、动态库加载、内存属性修改、反调试/反分析、网络外联、凭据与加密。按调用点数从多到少排，每个 API 给出全部调用点地址，并指出最值得先审的那个函数。",
   };
@@ -282,12 +282,12 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
       first,
       dangerous,
       {
-        label: "反调试 / 完整性自校验",
+        label: i18nT("反调试 / 完整性自校验"),
         prompt:
           "查这个样本有没有反调试与完整性自校验（ptrace/PT_DENY_ATTACH、csops、代码签名校验、自哈希比对），指出具体位置和它们保护的是什么，以及是否可绕过。",
       },
       {
-        label: "断网跑一次，看它启动时读了什么",
+        label: i18nT("断网跑一次，看它启动时读了什么"),
         prompt:
           "在 macOS sandbox-exec 自带策略下断网启动这个样本，用 LLDB 在 open 和入口函数下断点，记录参数寄存器与调用栈，报告它启动阶段读了哪些文件、加载了哪些镜像。只在本机跑，不要让它联网。",
       },
@@ -298,12 +298,12 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
       first,
       dangerous,
       {
-        label: "JNI 入口与可达性",
+        label: i18nT("JNI 入口与可达性"),
         prompt:
           "列出这个 ELF/.so 的 JNI 入口（Java_* 导出或 RegisterNatives），说明每个入口接收什么参数、被哪些 Java 方法调用；然后按可达性排序，指出最值得先审的 native 函数并给证据。",
       },
       {
-        label: "离线跑一个校验函数",
+        label: i18nT("离线跑一个校验函数"),
         prompt:
           "挑一个自包含、不需要 JNIEnv 的函数（例如校验、解密或哈希），在逆向工作台的模拟执行里用代表性输入跑一次，报告返回值、寄存器与导入调用；说明哪些结论是模拟得到的、哪些仍需真机验证。",
       },
@@ -313,12 +313,12 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
     return [
       first,
       {
-        label: "攻击面：导出组件与 WebView",
+        label: i18nT("攻击面：导出组件与 WebView"),
         prompt:
           "从 Manifest 枚举导出组件（activity/service/receiver/provider）、intent filter 与深链，指出哪些能由外部触发；再检查 WebView 的 JS 桥、文件访问与 SSL 处理，各给证据。",
       },
       {
-        label: "native 库与 JNI 入口",
+        label: i18nT("native 库与 JNI 入口"),
         prompt:
           "找出 APK 里的 native 库与 loadLibrary 调用点，列出 JNI 入口并映射回 Java/Kotlin 调用方；指出哪些 native 函数处理外部输入或敏感数据，给文件偏移/地址。",
       },
@@ -330,11 +330,11 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
       first,
       dangerous,
       {
-        label: "编译器 / 加壳 / 资源",
+        label: i18nT("编译器 / 加壳 / 资源"),
         prompt: "识别这个 PE 的编译器与链接器版本、有没有加壳或混淆、资源段里有什么，各给证据。",
       },
       {
-        label: "导入表里最可疑的符号",
+        label: i18nT("导入表里最可疑的符号"),
         prompt:
           "从导入表里挑出真正值得注意的符号（进程注入、凭据窃取、反调试、动态解析），给出它们的调用点地址，并说明为什么可疑。",
       },
@@ -343,11 +343,11 @@ function suggestionsFor(a: ArtifactDetail | null): { label: string; prompt: stri
   return [
     first,
     {
-      label: "解包并列出结构",
+      label: i18nT("解包并列出结构"),
       prompt: `把「${a.name}」解包，列出顶层目录结构与文件类型分布，指出哪些文件最值得深挖，并说明理由。`,
     },
     {
-      label: "扫字符串找线索",
+      label: i18nT("扫字符串找线索"),
       prompt: "扫描里面的字符串，找出 URL、文件路径、密钥或令牌、协议关键字，按可疑程度排序并给出来源偏移。",
     },
   ];
@@ -505,7 +505,7 @@ export default function ReversePage() {
     setPromoteBusy(true);
     try {
       const task = await api.promoteConversation(activeConvId);
-      toast.success("已创建任务，正在跳转…");
+      toast.success(i18nT("已创建任务，正在跳转…"));
       router.push(`/function/tasks/detail?id=${task.id}`);
     } catch (e) {
       toast.error("转为任务失败：" + (e as Error).message);
@@ -545,7 +545,7 @@ export default function ReversePage() {
     setReprobeing(true);
     try {
       setDetail(await api.reverseReprobe(detail.id));
-      toast.success("已重新探测");
+      toast.success(i18nT("已重新探测"));
       void loadList();
     } catch (e) {
       toast.error("重新探测失败：" + (e as Error).message);
@@ -558,11 +558,11 @@ export default function ReversePage() {
     const l = Number(cmpLeft);
     const r = Number(cmpRight);
     if (!l || !r) {
-      toast.error("请选择左右两个产物");
+      toast.error(i18nT("请选择左右两个产物"));
       return;
     }
     if (l === r) {
-      toast.error("两个产物不能相同");
+      toast.error(i18nT("两个产物不能相同"));
       return;
     }
     setCmpBusy(true);
@@ -596,56 +596,56 @@ export default function ReversePage() {
       {/* shrink-0：外层已经是固定高度，标题行不该被三栏挤压缩短。 */}
       <div className="flex shrink-0 flex-wrap items-start gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">逆向分析</h1>
+          <h1 className="text-xl font-semibold">{i18nT("逆向分析")}</h1>
           {/* 三步引导。选中产物后就收成一句话——一直挂着的说明会变成噪音，
               而这个页面原来的问题正是"不知道从哪下手"。 */}
           {detail ? (
             <p className="text-muted-foreground mt-1 text-sm">
-              正在看「{detail.name}」。对话区有一键任务，右侧面板跟着智能体的调用实时更新。
+              {i18nT("正在看「")}{detail.name}{i18nT("」。对话区有一键任务，右侧面板跟着智能体的调用实时更新。")}
             </p>
           ) : (
             <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               {artifacts.length === 0 ? (
                 <>
-                  <span className="text-foreground font-medium">① 先登记一个产物</span>
+                  <span className="text-foreground font-medium">{i18nT("① 先登记一个产物")}</span>
                   <span className="opacity-50">→</span>
-                  <span>② 提问</span>
+                  <span>{i18nT("② 提问")}</span>
                   <span className="opacity-50">→</span>
-                  <span>③ 右侧看结果</span>
-                  <span className="text-xs opacity-80">（点右上角「登记产物」选一个文件）</span>
+                  <span>{i18nT("③ 右侧看结果")}</span>
+                  <span className="text-xs opacity-80">{i18nT("（点右上角「登记产物」选一个文件）")}</span>
                 </>
               ) : (
                 <>
-                  <span className="text-foreground font-medium">① 在左栏点一个产物</span>
+                  <span className="text-foreground font-medium">{i18nT("① 在左栏点一个产物")}</span>
                   <span className="opacity-50">→</span>
-                  <span>② 用「一键任务」或自己提问</span>
+                  <span>{i18nT("② 用「一键任务」或自己提问")}</span>
                   <span className="opacity-50">→</span>
-                  <span>③ 右侧面板看它查到了什么</span>
+                  <span>{i18nT("③ 右侧面板看它查到了什么")}</span>
                 </>
               )}
             </div>
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <Button variant="outline" onClick={() => setPanelOpen((o) => !o)} title="实时面板">
+          <Button variant="outline" onClick={() => setPanelOpen((o) => !o)} title={i18nT("实时面板")}>
             {panelOpen ? <ChevronRightIcon /> : <ChevronLeftIcon />}
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
           {activeConvId != null && (
-            <Button variant="outline" onClick={() => void promoteToTask()} disabled={promoteBusy} title="会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）">
+            <Button variant="outline" onClick={() => void promoteToTask()} disabled={promoteBusy} title={i18nT("会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）")}>
               <ArrowUpRightIcon /> {promoteBusy ? "创建中…" : "转为任务"}
             </Button>
           )}
           {detail && (
-            <Button variant="outline" asChild title="只看这个产物关联的发现">
+            <Button variant="outline" asChild title={i18nT("只看这个产物关联的发现")}>
               <Link href={`/function/findings?artifact=${detail.id}`}>
-                <BugIcon /> 相关发现{findingCount ? ` ${findingCount}` : ""}
+                <BugIcon /> {i18nT("相关发现")}{findingCount ? ` ${findingCount}` : ""}
               </Link>
             </Button>
           )}
-          <Button variant="outline" asChild title="查看全部发现">
+          <Button variant="outline" asChild title={i18nT("查看全部发现")}>
             <Link href="/function/findings">
-              <BugIcon /> 全部发现
+              <BugIcon /> {i18nT("全部发现")}
             </Link>
           </Button>
           <Button onClick={() => setBrowserOpen(true)} disabled={busy}>
@@ -667,13 +667,12 @@ export default function ReversePage() {
             <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
               <Card className="shrink-0">
                 <CardHeader>
-                  <CardTitle className="text-base">已登记的产物（{artifacts.length}）</CardTitle>
+                  <CardTitle className="text-base">{i18nT("已登记的产物（")}{artifacts.length}）</CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-2">
                   {artifacts.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
-                      还没有产物。点右上角「登记产物」选一个文件（根目录可以在选择器里改）。 登记 =
-                      把这个文件记进工作台并跑一遍指纹与结构分析，之后就能对它提问。
+                      {i18nT("还没有产物。点右上角「登记产物」选一个文件（根目录可以在选择器里改）。 登记 = 把这个文件记进工作台并跑一遍指纹与结构分析，之后就能对它提问。")}
                     </p>
                   ) : (
                     artifacts.map((a) => (
@@ -715,7 +714,7 @@ export default function ReversePage() {
                               size="icon"
                               variant="ghost"
                               className="shrink-0"
-                              aria-label="移除"
+                              aria-label={i18nT("移除")}
                               onClick={(e) => e.stopPropagation()}
                             >
                               <Trash2Icon className="text-destructive" />
@@ -723,14 +722,14 @@ export default function ReversePage() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>移除「{a.name}」？</AlertDialogTitle>
+                              <AlertDialogTitle>{i18nT("移除「")}{a.name}」？</AlertDialogTitle>
                               <AlertDialogDescription>
-                                它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。
+                                {i18nT("它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。")}
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
-                              <AlertDialogCancel>取消</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => void remove(a)}>移除</AlertDialogAction>
+                              <AlertDialogCancel>{i18nT("取消")}</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => void remove(a)}>{i18nT("移除")}</AlertDialogAction>
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>
@@ -743,7 +742,7 @@ export default function ReversePage() {
               {caps && (
                 <Card className="shrink-0">
                   <CardHeader className="pb-2">
-                    <CardTitle className="text-sm">本机能力</CardTitle>
+                    <CardTitle className="text-sm">{i18nT("本机能力")}</CardTitle>
                     <p className="text-muted-foreground text-[10px]">{caps.platform}</p>
                   </CardHeader>
                   <CardContent className="grid gap-1.5">
@@ -772,7 +771,7 @@ export default function ReversePage() {
                 // 不展开也能确认"我在看的是哪一个"。
                 <details className="shrink-0">
                   <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                    概览
+                    {i18nT("概览")}
                     <span className="ml-2 font-mono text-xs opacity-70">
                       {detail.format ?? "?"}
                       {detail.sha256 ? ` · ${detail.sha256.slice(0, 12)}…` : ""}
@@ -786,21 +785,21 @@ export default function ReversePage() {
 
               <details className="shrink-0">
                 <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                  版本对比：同一软件两个版本之间哪变了
+                  {i18nT("版本对比：同一软件两个版本之间哪变了")}
                 </summary>
                 <div className="grid gap-2 pt-2">
                   <p className="text-muted-foreground text-xs leading-relaxed">
-                    比对两个产物的分节表——「同一软件两个版本之间哪变了」是逆向挖洞最常见的入口。
+                    {i18nT("比对两个产物的分节表——「同一软件两个版本之间哪变了」是逆向挖洞最常见的入口。")}
                   </p>
                   <div className="grid gap-1.5">
-                    <Label htmlFor="cmp-left">左（旧）</Label>
+                    <Label htmlFor="cmp-left">{i18nT("左（旧）")}</Label>
                     <select
                       id="cmp-left"
                       value={cmpLeft}
                       onChange={(e) => setCmpLeft(e.target.value)}
                       className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
                     >
-                      <option value="">选择产物…</option>
+                      <option value="">{i18nT("选择产物…")}</option>
                       {artifacts.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
@@ -809,14 +808,14 @@ export default function ReversePage() {
                     </select>
                   </div>
                   <div className="grid gap-1.5">
-                    <Label htmlFor="cmp-right">右（新）</Label>
+                    <Label htmlFor="cmp-right">{i18nT("右（新）")}</Label>
                     <select
                       id="cmp-right"
                       value={cmpRight}
                       onChange={(e) => setCmpRight(e.target.value)}
                       className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
                     >
-                      <option value="">选择产物…</option>
+                      <option value="">{i18nT("选择产物…")}</option>
                       {artifacts.map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
@@ -828,7 +827,7 @@ export default function ReversePage() {
                     <GitCompareIcon className={cmpBusy ? "animate-pulse" : ""} />
                     {cmpBusy ? "对比中…" : "对比"}
                   </Button>
-                  {artifacts.length < 2 && <p className="text-muted-foreground text-xs">至少需要两个已登记的产物。</p>}
+                  {artifacts.length < 2 && <p className="text-muted-foreground text-xs">{i18nT("至少需要两个已登记的产物。")}</p>}
                 </div>
               </details>
             </div>
@@ -859,13 +858,13 @@ export default function ReversePage() {
                         disabled={reprobeing}
                         onClick={reprobe}
                       >
-                        <RefreshCwIcon className={reprobeing ? "animate-spin" : ""} /> 重新探测
+                        <RefreshCwIcon className={reprobeing ? "animate-spin" : ""} /> {i18nT("重新探测")}
                       </Button>
                     </>
                   )}
                   {cmp && (
                     <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setCmp(null)}>
-                      返回对话
+                      {i18nT("返回对话")}
                     </Button>
                   )}
                 </div>
@@ -895,7 +894,7 @@ export default function ReversePage() {
                         {c.running && (
                           <span
                             className="size-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
-                            title="正在运行"
+                            title={i18nT("正在运行")}
                           />
                         )}
                       </button>
@@ -906,7 +905,7 @@ export default function ReversePage() {
                         onClick={() => setActiveConvId(null)}
                         className="border-primary bg-primary/10 text-primary rounded-md border px-2 py-1 text-xs"
                       >
-                        新会话{pendingAgentName ? `（${pendingAgentName}）` : ""} · 未发送
+                        {i18nT("新会话")}{pendingAgentName ? `（${pendingAgentName}）` : ""} {i18nT("· 未发送")}
                       </button>
                     )}
                     <div className="relative flex items-center gap-0.5">
@@ -922,17 +921,17 @@ export default function ReversePage() {
                           setActiveConvId(null);
                           setAgentPickerOpen(false);
                         }}
-                        title="新建一条会话（默认「逆向漏洞挖掘」智能体）"
+                        title={i18nT("新建一条会话（默认「逆向漏洞挖掘」智能体）")}
                       >
-                        + 新会话
+                        {i18nT("+ 新会话")}
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
                         className="h-7 w-6 px-0"
                         onClick={() => setAgentPickerOpen((o) => !o)}
-                        title="用其他智能体新建会话"
-                        aria-label="用其他智能体新建会话"
+                        title={i18nT("用其他智能体新建会话")}
+                        aria-label={i18nT("用其他智能体新建会话")}
                       >
                         <ChevronDownIcon className="size-3.5" />
                       </Button>
@@ -965,7 +964,7 @@ export default function ReversePage() {
                   <div className="flex flex-col gap-4">
                     <div className="grid gap-1.5 text-sm">
                       <div className="flex gap-2">
-                        <span className="text-muted-foreground w-20 shrink-0">摘要</span>
+                        <span className="text-muted-foreground w-20 shrink-0">{i18nT("摘要")}</span>
                         <span>
                           {cmp.same_digest
                             ? "两份内容完全相同（同一摘要）"
@@ -986,12 +985,12 @@ export default function ReversePage() {
                       ))}
                       {cmp.format_mismatch && (
                         <p className="text-destructive text-xs">
-                          两侧格式或架构不同——这不是「同一软件的两个版本」，下面的逐项差异仅供参考。
+                          {i18nT("两侧格式或架构不同——这不是「同一软件的两个版本」，下面的逐项差异仅供参考。")}
                         </p>
                       )}
                       {(cmp.left_error || cmp.right_error) && (
                         <p className="text-muted-foreground text-xs">
-                          无法取得分节表：{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
+                          {i18nT("无法取得分节表：")}{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
                         </p>
                       )}
                     </div>
@@ -1000,10 +999,10 @@ export default function ReversePage() {
                       <>
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            变化的节（{cmp.sections.changed.length}）· 未变 {cmp.sections.unchanged_count}
+                            {i18nT("变化的节（")}{cmp.sections.changed.length}{i18nT("）· 未变")} {cmp.sections.unchanged_count}
                           </p>
                           {cmp.sections.changed.length === 0 ? (
-                            <p className="text-muted-foreground text-sm">没有大小或地址变化的节。</p>
+                            <p className="text-muted-foreground text-sm">{i18nT("没有大小或地址变化的节。")}</p>
                           ) : (
                             <div className="flex flex-col divide-y rounded-md border px-3">
                               {cmp.sections.changed.map((c, i) => (
@@ -1012,7 +1011,7 @@ export default function ReversePage() {
                                   <span className="text-muted-foreground ml-auto text-xs">
                                     {fmtSize(c.left_size ?? 0)} → {fmtSize(c.right_size ?? 0)}
                                     {c.size_delta === 0 ? (
-                                      <span> （大小未变，地址变化）</span>
+                                      <span> {i18nT("（大小未变，地址变化）")}</span>
                                     ) : (
                                       <span
                                         className={
@@ -1035,13 +1034,13 @@ export default function ReversePage() {
 
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            新增（{cmp.sections.added.length}）· 移除（{cmp.sections.removed.length}）
+                            {i18nT("新增（")}{cmp.sections.added.length}{i18nT("）· 移除（")}{cmp.sections.removed.length}）
                           </p>
                           <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
                             {cmp.sections.added.map((c, i) => (
                               <div key={`a-${c.name}-${i}`} className="flex items-center gap-2">
                                 <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">
-                                  新增
+                                  {i18nT("新增")}
                                 </span>
                                 <code className="font-mono">{c.name}</code>
                                 <span className="text-muted-foreground ml-auto text-xs">
@@ -1051,7 +1050,7 @@ export default function ReversePage() {
                             ))}
                             {cmp.sections.removed.map((c, i) => (
                               <div key={`r-${c.name}-${i}`} className="flex items-center gap-2">
-                                <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
+                                <span className="text-destructive w-8 shrink-0 text-xs">{i18nT("移除")}</span>
                                 <code className="font-mono">{c.name}</code>
                                 <span className="text-muted-foreground ml-auto text-xs">
                                   {fmtSize(c.left_size ?? 0)}
@@ -1059,7 +1058,7 @@ export default function ReversePage() {
                               </div>
                             ))}
                             {cmp.sections.added.length === 0 && cmp.sections.removed.length === 0 && (
-                              <p className="text-muted-foreground text-sm">没有新增或移除的节。</p>
+                              <p className="text-muted-foreground text-sm">{i18nT("没有新增或移除的节。")}</p>
                             )}
                           </div>
                         </div>
@@ -1070,48 +1069,48 @@ export default function ReversePage() {
                       <div className="flex flex-col gap-2">
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            变化的函数（{cmp.functions.changed.length}）· 未变 {cmp.functions.unchanged_count}
+                            {i18nT("变化的函数（")}{cmp.functions.changed.length}{i18nT("）· 未变")} {cmp.functions.unchanged_count}
                           </p>
                           {cmp.functions.changed.length === 0 ? (
-                            <p className="text-muted-foreground text-sm">没有函数级变化。</p>
+                            <p className="text-muted-foreground text-sm">{i18nT("没有函数级变化。")}</p>
                           ) : (
                             <div className="flex flex-col divide-y rounded-md border px-3">
                               {cmp.functions.changed.map((c) => (
                                 <div key={`fc-${c.name}`} className="flex items-center gap-2 py-2 text-sm">
                                   <code className="min-w-0 truncate font-mono">{c.name}</code>
                                   <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-                                    {c.left.instructions} → {c.right.instructions} 条指令
+                                    {c.left.instructions} → {c.right.instructions} {i18nT("条指令")}
                                   </span>
                                 </div>
                               ))}
                             </div>
                           )}
                           {cmp.functions.truncated && (
-                            <p className="text-muted-foreground mt-1 text-xs">列表已截断，只显示前 300 个。</p>
+                            <p className="text-muted-foreground mt-1 text-xs">{i18nT("列表已截断，只显示前 300 个。")}</p>
                           )}
                         </div>
 
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            新增函数（{cmp.functions.added.length}）· 移除（{cmp.functions.removed.length}）
+                            {i18nT("新增函数（")}{cmp.functions.added.length}{i18nT("）· 移除（")}{cmp.functions.removed.length}）
                           </p>
                           <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
                             {cmp.functions.added.map((f) => (
                               <div key={`fa-${f.name}`} className="flex items-center gap-2">
-                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">新增</span>
+                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">{i18nT("新增")}</span>
                                 <code className="min-w-0 truncate font-mono">{f.name}</code>
-                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} 条</span>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} {i18nT("条")}</span>
                               </div>
                             ))}
                             {cmp.functions.removed.map((f) => (
                               <div key={`fr-${f.name}`} className="flex items-center gap-2">
-                                <span className="text-destructive w-8 shrink-0 text-xs">移除</span>
+                                <span className="text-destructive w-8 shrink-0 text-xs">{i18nT("移除")}</span>
                                 <code className="min-w-0 truncate font-mono">{f.name}</code>
-                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} 条</span>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} {i18nT("条")}</span>
                               </div>
                             ))}
                             {cmp.functions.added.length === 0 && cmp.functions.removed.length === 0 && (
-                              <p className="text-muted-foreground text-sm">没有新增或移除的函数。</p>
+                              <p className="text-muted-foreground text-sm">{i18nT("没有新增或移除的函数。")}</p>
                             )}
                           </div>
                         </div>
@@ -1119,7 +1118,7 @@ export default function ReversePage() {
                     )}
                     {cmp.functions_error && !cmp.functions && (
                       <p className="text-muted-foreground text-xs">
-                        函数级对比不可用：{cmp.functions_error}
+                        {i18nT("函数级对比不可用：")}{cmp.functions_error}
                       </p>
                     )}
                   </div>
@@ -1146,7 +1145,7 @@ export default function ReversePage() {
                 看起来正常，很容易被误判成"只有结构有东西"。 */}
             <Card className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden py-0">
               <CardHeader className="shrink-0 border-b py-2.5">
-                <CardTitle className="text-sm">实时面板</CardTitle>
+                <CardTitle className="text-sm">{i18nT("实时面板")}</CardTitle>
               </CardHeader>
               <CardContent className="min-h-0 flex-1 overflow-auto py-3">
                 <LivePanel conversationId={activeConvId} detail={detail} tick={tick} />

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import type { BrowseResult } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 export function fmtSize(n: number): string {
   if (!n) return "-";
@@ -66,7 +67,7 @@ export function DirBrowserDialog({
     setSavingRoot(true);
     try {
       await api.reverseSetRoot(rootDraft.trim());
-      toast.success("分析根目录已更新");
+      toast.success(i18nT("分析根目录已更新"));
       await load("");
     } catch (e) {
       toast.error("设置失败：" + (e as Error).message);
@@ -81,15 +82,15 @@ export function DirBrowserDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>选择要分析的产物</DialogTitle>
+          <DialogTitle>{i18nT("选择要分析的产物")}</DialogTitle>
           <DialogDescription>
-            产物路径会交给 REA 去调 objdump / codesign 这类本机工具，所以只开放根目录之下的文件。
+            {i18nT("产物路径会交给 REA 去调 objdump / codesign 这类本机工具，所以只开放根目录之下的文件。")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-1.5">
           <Label htmlFor="reverse-root" className="flex items-center gap-1.5">
-            <Settings2Icon className="size-3.5" /> 分析根目录
+            <Settings2Icon className="size-3.5" /> {i18nT("分析根目录")}
           </Label>
           <div className="flex gap-2">
             <Input
@@ -106,12 +107,12 @@ export function DirBrowserDialog({
         </div>
 
         <div className="grid gap-1.5">
-          <Label htmlFor="reverse-note">备注（可选）</Label>
+          <Label htmlFor="reverse-note">{i18nT("备注（可选）")}</Label>
           <Input
             id="reverse-note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="例如：v2.1.0 客户端安装包"
+            placeholder={i18nT("例如：v2.1.0 客户端安装包")}
           />
         </div>
 
@@ -123,7 +124,7 @@ export function DirBrowserDialog({
             disabled={!data?.parent && crumbs.length === 0}
             onClick={() => void load(data?.parent ?? "")}
           >
-            <ChevronLeftIcon className="size-3.5" /> 上级
+            <ChevronLeftIcon className="size-3.5" /> {i18nT("上级")}
           </Button>
           <button
             type="button"
@@ -150,7 +151,7 @@ export function DirBrowserDialog({
         <div className="max-h-80 min-h-40 overflow-auto rounded-md border">
           {data && data.dirs.length === 0 && data.files.length === 0 && (
             <p className="text-muted-foreground p-4 text-sm">
-              这个目录是空的。把待分析的产物放进来，或把上面的根目录改到你的样本目录。
+              {i18nT("这个目录是空的。把待分析的产物放进来，或把上面的根目录改到你的样本目录。")}
             </p>
           )}
           <ul className="divide-y">

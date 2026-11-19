@@ -34,6 +34,7 @@ import type {
   TrafficEvidenceSnapshot,
 } from "../types";
 import * as D from "./data";
+import { t as i18nT } from "@/lib/i18n";
 
 const delay = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
@@ -655,7 +656,7 @@ function mockBuildAssetTree(list: (typeof mockFindings)[number][]): MockAssetTre
   const unassigned: MockAssetTreeNode = {
     key: UNASSIGNED_ASSET,
     kind: "none",
-    label: "未关联资产",
+    label: i18nT("未关联资产"),
     self: 0,
     total: 0,
     critical: 0,
@@ -1022,7 +1023,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
         label: finding.name || finding.vulnclass,
         description: `${finding.severity} · ${finding.summary}`,
       })),
-      ...D.companies.map((company) => ({ kind: "company", id: company.id, label: company.name, description: "企业" })),
+      ...D.companies.map((company) => ({ kind: "company", id: company.id, label: company.name, description: i18nT("企业") })),
       ...D.assets.map((asset) => ({
         kind: asset.type,
         id: asset.id,

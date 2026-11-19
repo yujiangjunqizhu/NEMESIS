@@ -5,6 +5,7 @@ import { AlertTriangleIcon, RotateCcwIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { t as i18nT } from "@/lib/i18n";
 
 // (main) 分组的错误边界。
 //
@@ -28,9 +29,9 @@ export default function MainError({ error, reset }: { error: Error & { digest?: 
           <div className="flex items-start gap-3">
             <AlertTriangleIcon className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
             <div className="min-w-0">
-              <p className="font-medium">这个页面出错了</p>
+              <p className="font-medium">{i18nT("这个页面出错了")}</p>
               <p className="text-muted-foreground mt-1 text-sm">
-                页面本身遇到异常被拦在这里，侧边栏和其它页面不受影响。已经完成的分析数据不会因为这个丢掉。
+                {i18nT("页面本身遇到异常被拦在这里，侧边栏和其它页面不受影响。已经完成的分析数据不会因为这个丢掉。")}
               </p>
             </div>
           </div>
@@ -44,10 +45,10 @@ export default function MainError({ error, reset }: { error: Error & { digest?: 
             {/* reset() 让 React 重试渲染这一层。数据问题是瞬时的（比如某个请求刚好返回了
                 半截数据），重试往往就好了——所以这是第一选择，刷新整页是兜底。 */}
             <Button size="sm" onClick={reset}>
-              <RotateCcwIcon /> 重试
+              <RotateCcwIcon /> {i18nT("重试")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-              刷新整页
+              {i18nT("刷新整页")}
             </Button>
           </div>
         </CardContent>

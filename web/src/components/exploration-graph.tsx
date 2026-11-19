@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/sheet";
 import { toneClasses, type Tone } from "@/lib/status";
 import type { Edge, ExploreKind, TaskNode } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 export const relLabel: Record<string, string> = {
   spawns: "派生",
@@ -346,7 +347,7 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
         <div className="flex items-center justify-between gap-2 px-3 pb-2.5">
           {n.inherited && n.source_task_id ? (
             <Badge variant="outline" className="max-w-32 truncate" title={`继承自任务 #${n.source_task_id}，只读`}>
-              来源 #{n.source_task_id}
+              {i18nT("来源 #")}{n.source_task_id}
             </Badge>
           ) : showState ? (
             <StatusBadge domain={n.type === "goal" ? "goal" : "intent"} value={n.state} dot className="px-1.5 py-0 text-[10px]" />
@@ -417,7 +418,7 @@ function NodeDetailSheet({
                 </div>
                 {node.inherited && node.source_task_id && (
                   <Badge variant="outline" className="ml-auto shrink-0">
-                    来源任务 #{node.source_task_id} · 只读
+                    {i18nT("来源任务 #")}{node.source_task_id} {i18nT("· 只读")}
                   </Badge>
                 )}
               </div>
@@ -426,34 +427,34 @@ function NodeDetailSheet({
             <ScrollArea className="min-h-0 flex-1">
               <div className="flex w-full min-w-0 flex-col gap-4 p-4">
                 <section>
-                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">属性</h4>
-                  <DetailRow label="类型">{meta.label}</DetailRow>
-                  <DetailRow label="状态">
+                  <h4 className="text-muted-foreground mb-1 text-xs font-medium">{i18nT("属性")}</h4>
+                  <DetailRow label={i18nT("类型")}>{meta.label}</DetailRow>
+                  <DetailRow label={i18nT("状态")}>
                     {node.type === "goal" || node.type === "intent" ? (
                       <StatusBadge domain={node.type === "goal" ? "goal" : "intent"} value={node.state} dot className="px-1.5 py-0 text-[10px]" />
                     ) : (
                       <span className="font-mono text-xs">{node.state}</span>
                     )}
                   </DetailRow>
-                  <DetailRow label="优先级">
+                  <DetailRow label={i18nT("优先级")}>
                     <span className="tabular-nums">{node.priority}</span>
                   </DetailRow>
-                  <DetailRow label="来源">
+                  <DetailRow label={i18nT("来源")}>
                     <span className="font-mono text-xs">{node.origin}</span>
                   </DetailRow>
                   {node.inherited && node.source_task_id && (
-                    <DetailRow label="来源任务">
-                      <span className="font-mono text-xs">#{node.source_task_id}（继承，只读）</span>
+                    <DetailRow label={i18nT("来源任务")}>
+                      <span className="font-mono text-xs">#{node.source_task_id}{i18nT("（继承，只读）")}</span>
                     </DetailRow>
                   )}
-                  <DetailRow label="时间">{new Date(node.ts).toLocaleString("zh-CN")}</DetailRow>
+                  <DetailRow label={i18nT("时间")}>{new Date(node.ts).toLocaleString("zh-CN")}</DetailRow>
                 </section>
 
                 {node.type === "digest" && (
                   <>
                     {nodeSummary(node) && (
                       <section className="border-t pt-3">
-                        <h4 className="text-muted-foreground mb-1.5 text-xs font-medium">压缩结论</h4>
+                        <h4 className="text-muted-foreground mb-1.5 text-xs font-medium">{i18nT("压缩结论")}</h4>
                         <p className="text-foreground text-sm leading-relaxed break-words whitespace-pre-wrap">
                           {nodeSummary(node)}
                         </p>
@@ -461,7 +462,7 @@ function NodeDetailSheet({
                     )}
                     <section className="border-t pt-3">
                       <h4 className="text-muted-foreground mb-1.5 text-xs font-medium">
-                        压缩的节点（{memberIds.length}）
+                        {i18nT("压缩的节点（")}{memberIds.length}）
                       </h4>
                       <div className="flex flex-col gap-1.5">
                         {members.map((m) => {
@@ -490,7 +491,7 @@ function NodeDetailSheet({
                         })}
                         {members.length < memberIds.length && (
                           <span className="text-muted-foreground text-[10px]">
-                            另有 {memberIds.length - members.length} 个成员节点未随当前图加载
+                            {i18nT("另有")} {memberIds.length - members.length} {i18nT("个成员节点未随当前图加载")}
                           </span>
                         )}
                       </div>
@@ -500,7 +501,7 @@ function NodeDetailSheet({
 
                 <section className="border-t pt-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <h4 className="text-muted-foreground text-xs font-medium">原始数据</h4>
+                    <h4 className="text-muted-foreground text-xs font-medium">{i18nT("原始数据")}</h4>
                     <button type="button" onClick={copy} className="text-muted-foreground hover:text-foreground text-xs transition-colors">
                       {copied ? "已复制" : "复制"}
                     </button>

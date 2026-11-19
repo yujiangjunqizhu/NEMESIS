@@ -16,6 +16,7 @@ import { ListingPanel } from "./listing-panel";
 import { MachoStructure, ReaFanout } from "./macho-panel";
 import { MemoryPanel } from "./memory-panel";
 import { EventRow, ObservePanel, RuntimeSummary } from "./observe-panel";
+import { t as i18nT } from "@/lib/i18n";
 
 // 面板展示的是**智能体实际做了什么**（来自这条会话的 conversation_activities），
 // 不是另跑一套探测。所以「运行事件」和「工具时间线」随对话增长，「结构/符号/反汇编」
@@ -29,7 +30,7 @@ function Empty({ text }: { text: string }) {
 function RunEvents({ panel }: { panel: ConvREAPanel }) {
   if (panel.observe.length === 0) {
     return (
-      <Empty text="这次对话还没有运行观察。让智能体实际跑一下样本（observe_native_calls），命中断点后的参数寄存器与调用栈会出现在这里。" />
+      <Empty text={i18nT("这次对话还没有运行观察。让智能体实际跑一下样本（observe_native_calls），命中断点后的参数寄存器与调用栈会出现在这里。")} />
     );
   }
   return (
@@ -44,7 +45,7 @@ function RunEvents({ panel }: { panel: ConvREAPanel }) {
               <CardContent className="flex items-start gap-2 py-3 text-sm">
                 <CircleSlashIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-muted-foreground text-xs">第 {i + 1} 次观察 · 未取得结果</p>
+                  <p className="text-muted-foreground text-xs">{i18nT("第")} {i + 1} {i18nT("次观察 · 未取得结果")}</p>
                   <p className="text-destructive mt-0.5 break-all text-xs">{run.error || "未知原因"}</p>
                 </div>
               </CardContent>
@@ -57,27 +58,26 @@ function RunEvents({ panel }: { panel: ConvREAPanel }) {
           <Card key={`${run.seq}-${i}`}>
             <CardContent className="flex flex-col gap-3 py-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-medium">第 {i + 1} 次观察</span>
+                <span className="font-medium">{i18nT("第")} {i + 1} {i18nT("次观察")}</span>
                 <Badge variant="outline" className="text-[10px]">
-                  {events.length} 次命中
+                  {events.length} {i18nT("次命中")}
                 </Badge>
                 {res.debugger?.version && (
                   <span className="text-muted-foreground font-mono">{res.debugger.version}</span>
                 )}
                 {res.process?.outcome && (
                   <span className="text-muted-foreground">
-                    进程 {res.process.outcome} · pid {res.process.pid}
+                    {i18nT("进程")} {res.process.outcome} · pid {res.process.pid}
                   </span>
                 )}
               </div>
               {unresolved.length > 0 && (
                 <p className="text-muted-foreground text-xs">
-                  {unresolved.map((b) => b.request.name ?? b.request.selector).join("、")} 解析到 0 处，
-                  从未命中——通常是符号不在被加载的镜像里。
+                  {unresolved.map((b) => b.request.name ?? b.request.selector).join("、")} {i18nT("解析到 0 处， 从未命中——通常是符号不在被加载的镜像里。")}
                 </p>
               )}
               {events.length === 0 ? (
-                <p className="text-muted-foreground text-sm">观察窗口内没有断点命中。</p>
+                <p className="text-muted-foreground text-sm">{i18nT("观察窗口内没有断点命中。")}</p>
               ) : (
                 <div className="flex flex-col divide-y">
                   {events.map((e) => (
@@ -100,12 +100,12 @@ function RunEvents({ panel }: { panel: ConvREAPanel }) {
 function ToolTimeline({ panel }: { panel: ConvREAPanel }) {
   const rea = panel.timeline.filter((e) => e.is_rea).length;
   if (panel.timeline.length === 0) {
-    return <Empty text="这次对话还没有工具调用。描述你想知道什么，智能体会自己决定调哪些工具。" />;
+    return <Empty text={i18nT("这次对话还没有工具调用。描述你想知道什么，智能体会自己决定调哪些工具。")} />;
   }
   return (
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground text-xs">
-        共 {panel.timeline.length} 次调用，其中 {rea} 次走 REA
+        {i18nT("共")} {panel.timeline.length} {i18nT("次调用，其中")} {rea} {i18nT("次走 REA")}
       </p>
       <div className="flex flex-col divide-y rounded-md border">
         {panel.timeline.map((e, i) => (
@@ -119,7 +119,7 @@ function ToolTimeline({ panel }: { panel: ConvREAPanel }) {
               <code className={`font-mono text-xs ${e.is_rea ? "text-primary" : "text-foreground/70"}`}>{e.name}</code>
               {!e.is_rea && (
                 <Badge variant="outline" className="shrink-0 text-[10px]">
-                  非 REA
+                  {i18nT("非 REA")}
                 </Badge>
               )}
               <span className="text-muted-foreground ml-auto shrink-0 font-mono text-xs">{e.created_at}</span>
@@ -206,7 +206,7 @@ export function LivePanel({
   if (conversationId == null) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center p-6 text-center text-sm">
-        在中间提问后，智能体调用的 REA 工具、寄存器与调用栈会实时出现在这里。
+        {i18nT("在中间提问后，智能体调用的 REA 工具、寄存器与调用栈会实时出现在这里。")}
       </div>
     );
   }
@@ -225,26 +225,26 @@ export function LivePanel({
       className="flex h-full min-h-0 flex-col gap-3"
     >
       <TabsList className="grid w-full shrink-0 grid-cols-5">
-        <TabsTrigger value="events" title="运行事件：寄存器与调用栈">
+        <TabsTrigger value="events" title={i18nT("运行事件：寄存器与调用栈")}>
           <CpuIcon className="size-3.5" />
-          <span className="ml-1 hidden xl:inline">运行</span>
+          <span className="ml-1 hidden xl:inline">{i18nT("运行")}</span>
           {observeCount > 0 && <span className="ml-1 text-xs">{observeCount}</span>}
         </TabsTrigger>
-        <TabsTrigger value="structure" title="结构：段表/节表/符号/反汇编">
+        <TabsTrigger value="structure" title={i18nT("结构：段表/节表/符号/反汇编")}>
           <LayersIcon className="size-3.5" />
-          <span className="ml-1 hidden xl:inline">结构</span>
+          <span className="ml-1 hidden xl:inline">{i18nT("结构")}</span>
         </TabsTrigger>
-        <TabsTrigger value="memory" title="内存：按地址读原始字节（引擎内存镜像）">
+        <TabsTrigger value="memory" title={i18nT("内存：按地址读原始字节（引擎内存镜像）")}>
           <MemoryStickIcon className="size-3.5" />
-          <span className="ml-1 hidden xl:inline">内存</span>
+          <span className="ml-1 hidden xl:inline">{i18nT("内存")}</span>
         </TabsTrigger>
         {/* 调试页签把上面三个面并排：反汇编、寄存器、转储一眼同屏，省掉来回切。
             文字沿用 hidden xl:inline——五个页签平摊宽度，窄屏只留图标才不挤崩。 */}
-        <TabsTrigger value="debug" title="调试：反汇编 / 寄存器 / 转储同屏">
+        <TabsTrigger value="debug" title={i18nT("调试：反汇编 / 寄存器 / 转储同屏")}>
           <BugIcon className="size-3.5" />
-          <span className="ml-1 hidden xl:inline">调试</span>
+          <span className="ml-1 hidden xl:inline">{i18nT("调试")}</span>
         </TabsTrigger>
-        <TabsTrigger value="fuzz" title="Fuzzing：把畸形输入喂给样本，观察是否崩溃">
+        <TabsTrigger value="fuzz" title={i18nT("Fuzzing：把畸形输入喂给样本，观察是否崩溃")}>
           <FlaskConicalIcon className="size-3.5" />
           <span className="ml-1 hidden xl:inline">Fuzz</span>
         </TabsTrigger>
@@ -254,8 +254,7 @@ export function LivePanel({
         <div className="flex flex-col gap-4">
           {/* 面板第一行给小白的一句话：这页是什么、什么时候有内容。 */}
           <p className="text-muted-foreground text-xs">
-            智能体跑过的「运行观察」在这里：每次命中的参数寄存器与调用栈。它没跑过就展开下面
-            「自己跑一次观察」，点几个观察点即可，不需要知道函数名。
+            {i18nT("智能体跑过的「运行观察」在这里：每次命中的参数寄存器与调用栈。它没跑过就展开下面 「自己跑一次观察」，点几个观察点即可，不需要知道函数名。")}
           </p>
           {/* 已落库的运行时数据放在最上面：刷新、换会话都不该丢，而且静态/运行时地址
               要能直接对上，不用回头翻对话。 */}
@@ -269,7 +268,7 @@ export function LivePanel({
               onToggle={(e) => setManualOpen((e.currentTarget as HTMLDetailsElement).open)}
             >
               <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                自己跑一次观察：选观察点 → 看参数寄存器与调用栈
+                {i18nT("自己跑一次观察：选观察点 → 看参数寄存器与调用栈")}
               </summary>
               <div className="pt-2">
                 <ObservePanel
@@ -296,7 +295,7 @@ export function LivePanel({
           {panel && toolCount > 0 && (
             <details>
               <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                这条会话调了哪些工具（{toolCount}）
+                {i18nT("这条会话调了哪些工具（")}{toolCount}）
               </summary>
               <div className="pt-2">
                 <ToolTimeline panel={panel} />
@@ -308,10 +307,10 @@ export function LivePanel({
 
       <TabsContent value="structure" className="min-h-0 flex-1 overflow-auto">
         <p className="text-muted-foreground mb-3 text-xs">
-          安装包/ASAR 先看容器条目；原生二进制看段表、节表、符号与反汇编——逆向的地基信息。
+          {i18nT("安装包/ASAR 先看容器条目；原生二进制看段表、节表、符号与反汇编——逆向的地基信息。")}
         </p>
         {detail == null ? (
-          <Empty text="还没有选中产物，看不到结构。" />
+          <Empty text={i18nT("还没有选中产物，看不到结构。")} />
         ) : (
           <div className="flex flex-col gap-4">
             {/* 容器条目只在探测到这一项时出现：普通 ELF/PE 不该被一条「不是容器」
@@ -319,7 +318,7 @@ export function LivePanel({
             {detail.probes?.some((p) => p.operation === "container-entries") && (
               <details open>
                 <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-                  容器条目
+                  {i18nT("容器条目")}
                 </summary>
                 <div className="pt-2">
                   <ListingPanel artifactId={detail.id} view="entries" />
@@ -362,7 +361,7 @@ export function LivePanel({
         {/* 内存原本写的是"需要分析引擎，当前没有配置"——这是错的：Ghidra 12.1.4 配置完好
             （rea doctor 报 available: true），read_bytes 实测能读出字节。现在直接给读表。 */}
         {detail == null ? (
-          <Empty text="还没有选中产物，读不了内存。" />
+          <Empty text={i18nT("还没有选中产物，读不了内存。")} />
         ) : (
           <MemoryPanel artifactId={detail.id} format={detail.format} />
         )}
@@ -376,7 +375,7 @@ export function LivePanel({
 
       <TabsContent value="fuzz" className="min-h-0 flex-1 overflow-auto">
         {detail == null ? (
-          <Empty text="还没有选中产物，没法 fuzz。" />
+          <Empty text={i18nT("还没有选中产物，没法 fuzz。")} />
         ) : (
           <FuzzPanel artifactId={detail.id} format={detail.format} />
         )}

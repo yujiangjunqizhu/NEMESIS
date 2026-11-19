@@ -45,6 +45,7 @@ import { startPolling } from "@/lib/polling";
 import { taskAssetSourceLabel } from "@/lib/task-assets";
 import type { Artifact, Asset, NewAssetType } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { t as i18nT } from "@/lib/i18n";
 
 const PAGE_SIZES = [25, 50, 100, 200];
 
@@ -148,7 +149,7 @@ function SourceCell({ asset }: { asset: Asset }) {
           <span className="font-medium">{taskAssetSourceLabel(source)}</span>
           <span className="[overflow-wrap:anywhere]">{summary}</span>
           {asset.task_source_node_id ? (
-            <span className="font-mono opacity-80">来源节点 #{asset.task_source_node_id}</span>
+            <span className="font-mono opacity-80">{i18nT("来源节点 #")}{asset.task_source_node_id}</span>
           ) : null}
         </div>
       </TooltipContent>
@@ -194,7 +195,7 @@ function AssetCard({
     tableRows = (
       <TableRow>
         <TableCell colSpan={cols.length} className="py-10 text-center text-muted-foreground text-sm">
-          当前分类暂无测试资产
+          {i18nT("当前分类暂无测试资产")}
         </TableCell>
       </TableRow>
     );
@@ -229,7 +230,7 @@ function AssetCard({
               <SelectGroup>
                 {PAGE_SIZES.map((value) => (
                   <SelectItem key={value} value={String(value)}>
-                    {value} / 页
+                    {value} {i18nT("/ 页")}
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -245,7 +246,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page <= 0}
                 onClick={() => onPage(Math.max(0, page - 1))}
-                aria-label="上一页"
+                aria-label={i18nT("上一页")}
               >
                 <ChevronLeftIcon />
               </Button>
@@ -257,7 +258,7 @@ function AssetCard({
                 size="icon-sm"
                 disabled={page + 1 >= pageCount}
                 onClick={() => onPage(Math.min(pageCount - 1, page + 1))}
-                aria-label="下一页"
+                aria-label={i18nT("下一页")}
               >
                 <ChevronRightIcon />
               </Button>
@@ -309,9 +310,9 @@ function AddTaskAssetsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>新增测试资产</SheetTitle>
+          <SheetTitle>{i18nT("新增测试资产")}</SheetTitle>
           <SheetDescription>
-            直接填写测试范围。域名和 IP 会创建或复用全局资产；CIDR、ICP 和关键词作为 Agent 范围上下文。
+            {i18nT("直接填写测试范围。域名和 IP 会创建或复用全局资产；CIDR、ICP 和关键词作为 Agent 范围上下文。")}
           </SheetDescription>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
@@ -320,20 +321,20 @@ function AddTaskAssetsSheet({
             value={scopeText}
             onValueChange={setScopeText}
             parsed={parsedScope}
-            label="测试资产与范围"
-            description="每行一条，自动识别域名、IP、CIDR、ICP 备案和关键词。"
+            label={i18nT("测试资产与范围")}
+            description={i18nT("每行一条，自动识别域名、IP、CIDR、ICP 备案和关键词。")}
           />
         </div>
         <SheetFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            取消
+            {i18nT("取消")}
           </Button>
           <Button
             onClick={() => void attach()}
             disabled={saving || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}
           >
             {saving ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-            登记 {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} 条
+            {i18nT("登记")} {parsedScope.rules.length > 0 ? parsedScope.rules.length : ""} {i18nT("条")}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -389,7 +390,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
     try {
       setArts(await api.attachTaskArtifacts(taskId, [id]));
       setPick("");
-      toast.success("已挂到任务上，智能体下一轮就能看到");
+      toast.success(i18nT("已挂到任务上，智能体下一轮就能看到"));
     } catch (e) {
       toast.error("添加失败：" + (e as Error).message);
     } finally {
@@ -415,7 +416,7 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
       <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 py-2.5">
         <CardTitle className="flex items-center gap-2 text-sm">
           <FileCode2Icon className="size-4" />
-          交付产物（{arts.length}）
+          {i18nT("交付产物（")}{arts.length}）
         </CardTitle>
         <div className="flex items-center gap-1.5">
           <Select value={pick} onValueChange={setPick} disabled={busy || options.length === 0}>
@@ -432,14 +433,14 @@ function TaskArtifactsCard({ taskId }: { taskId: string }) {
           </Select>
           <Button size="sm" variant="outline" disabled={!pick || busy} onClick={() => void add()}>
             <PlusIcon data-icon="inline-start" />
-            添加
+            {i18nT("添加")}
           </Button>
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-1 p-3 pt-0">
         {arts.length === 0 ? (
           <p className="text-muted-foreground text-xs">
-            还没有挂产物。任务里的智能体用 list_artifacts 看不到任何二进制——需要分析样本时在这里添加。
+            {i18nT("还没有挂产物。任务里的智能体用 list_artifacts 看不到任何二进制——需要分析样本时在这里添加。")}
           </p>
         ) : (
           arts.map((a) => (
@@ -583,7 +584,7 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       size="icon-sm"
       onClick={() => setRemoveTarget(asset)}
       aria-label={`将资产 ${assetLabel(asset)} 移出任务`}
-      title="移出任务"
+      title={i18nT("移出任务")}
     >
       <Trash2Icon />
     </Button>
@@ -606,12 +607,12 @@ export function AssetsTab({ taskId }: { taskId: string }) {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-medium text-sm">测试资产</h2>
-          <p className="text-muted-foreground text-xs">当前任务共关联 {totalAll} 项资产</p>
+          <h2 className="font-medium text-sm">{i18nT("测试资产")}</h2>
+          <p className="text-muted-foreground text-xs">{i18nT("当前任务共关联")} {totalAll} {i18nT("项资产")}</p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
           <PlusIcon data-icon="inline-start" />
-          新增测试资产
+          {i18nT("新增测试资产")}
         </Button>
       </div>
 
@@ -810,14 +811,14 @@ export function AssetsTab({ taskId }: { taskId: string }) {
       <AlertDialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && !removing && setRemoveTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>移出当前任务？</AlertDialogTitle>
+            <AlertDialogTitle>{i18nT("移出当前任务？")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {removeTarget ? `将“${assetLabel(removeTarget)}”从当前任务的测试资产中移出。` : ""}
-              全局资产、关联流量和历史黑板锚点会继续保留。
+              {i18nT("全局资产、关联流量和历史黑板锚点会继续保留。")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{i18nT("取消")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={removing}

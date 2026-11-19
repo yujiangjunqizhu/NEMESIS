@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn, copyText } from "@/lib/utils";
+import { t as i18nT } from "@/lib/i18n";
 
 function statusTone(status: number) {
   if (status >= 500) return "text-red-500";
@@ -132,7 +133,7 @@ export function HttpCodeBlock({ raw }: { raw: string }) {
       setCopied(true);
       return;
     }
-    toast.error("复制失败，请使用 Ctrl/Cmd+A 后复制");
+    toast.error(i18nT("复制失败，请使用 Ctrl/Cmd+A 后复制"));
   };
 
   const renderLine = (line: string, index: number) => {
@@ -178,7 +179,7 @@ export function HttpCodeBlock({ raw }: { raw: string }) {
       {/* biome-ignore lint/a11y/useSemanticElements: textarea cannot preserve line numbers and syntax-highlighting markup. */}
       <div
         role="textbox"
-        aria-label="HTTP 报文代码"
+        aria-label={i18nT("HTTP 报文代码")}
         aria-multiline="true"
         aria-readonly="true"
         tabIndex={0}

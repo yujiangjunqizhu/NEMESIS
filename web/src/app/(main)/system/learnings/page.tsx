@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import type { Learning } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // 经验库：任务终态后自动从【已确认漏洞】提炼，规划时作为假设召回。
 // 这页只做查看、检索和人工反馈；经验不会直接改 finding 或 prompt。
@@ -64,11 +65,11 @@ export default function LearningsPage() {
       setItems((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
       if (signal === "false_positive") {
         // 误报降权后，如果掉到很低，下次仍会显示但排序靠后；这里不隐藏，保留出处。
-        toast.message("已记为误报，置信度已下调");
+        toast.message(i18nT("已记为误报，置信度已下调"));
       } else if (signal === "confirmed") {
-        toast.success("已确认，置信度已上调");
+        toast.success(i18nT("已确认，置信度已上调"));
       } else {
-        toast.message("已记录一次使用");
+        toast.message(i18nT("已记录一次使用"));
       }
     } catch (e) {
       toast.error("反馈失败：" + (e as Error).message);
@@ -80,7 +81,7 @@ export default function LearningsPage() {
   async function distill() {
     const id = Number(taskID);
     if (!Number.isInteger(id) || id <= 0) {
-      toast.error("填一个有效的任务 ID");
+      toast.error(i18nT("填一个有效的任务 ID"));
       return;
     }
     setDistilling(true);
@@ -98,10 +99,10 @@ export default function LearningsPage() {
   return (
     <div className="flex h-full flex-col gap-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">经验库</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{i18nT("经验库")}</h1>
         <p className="text-muted-foreground text-sm">
-          任务结束后自动从已确认漏洞提炼跨任务经验；规划/执行时按格式与关键词召回，作为
-          <strong>假设</strong>注入，必须用当前证据复验。误报/确认会调整置信度。
+          {i18nT("任务结束后自动从已确认漏洞提炼跨任务经验；规划/执行时按格式与关键词召回，作为")}
+          <strong>{i18nT("假设")}</strong>{i18nT("注入，必须用当前证据复验。误报/确认会调整置信度。")}
         </p>
       </div>
 
@@ -110,7 +111,7 @@ export default function LearningsPage() {
           <SearchIcon className="text-muted-foreground pointer-events-none absolute top-2.5 left-2.5 size-4" />
           <Input
             className="pl-8"
-            placeholder="搜索标题 / 模式 / 漏洞类型…"
+            placeholder={i18nT("搜索标题 / 模式 / 漏洞类型…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -129,34 +130,32 @@ export default function LearningsPage() {
         </Select>
         <Input
           className="w-44"
-          placeholder="漏洞类型过滤"
+          placeholder={i18nT("漏洞类型过滤")}
           value={vuln}
           onChange={(e) => setVuln(e.target.value)}
         />
         <div className="flex items-center gap-2">
           <Input
             className="w-28"
-            placeholder="任务 ID"
+            placeholder={i18nT("任务 ID")}
             value={taskID}
             onChange={(e) => setTaskID(e.target.value)}
           />
           <Button variant="outline" onClick={distill} disabled={distilling}>
             {distilling ? <Spinner className="size-4" /> : <RefreshCwIcon className="size-4" />}
-            重新提炼
+            {i18nT("重新提炼")}
           </Button>
         </div>
       </div>
 
       {loading && items.length === 0 ? (
-        <p className="text-muted-foreground py-10 text-center text-sm">加载中…</p>
+        <p className="text-muted-foreground py-10 text-center text-sm">{i18nT("加载中…")}</p>
       ) : items.length === 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">还没有经验</CardTitle>
+            <CardTitle className="text-base">{i18nT("还没有经验")}</CardTitle>
             <CardDescription>
-              任务进入 done / failed / timeout 后，平台会把其中状态为 confirmed / fixed /
-              resolved 的漏洞提炼成经验；pending 的猜测不会进库。也可以在上面填任务 ID
-              手动重跑。
+              {i18nT("任务进入 done / failed / timeout 后，平台会把其中状态为 confirmed / fixed / resolved 的漏洞提炼成经验；pending 的猜测不会进库。也可以在上面填任务 ID 手动重跑。")}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -170,15 +169,15 @@ export default function LearningsPage() {
                   <Badge variant="outline" className={confidenceTone(l.confidence)}>
                     {Math.round(l.confidence * 100)}%
                   </Badge>
-                  {l.kind === "negative" && <Badge variant="destructive">避免路径</Badge>}
+                  {l.kind === "negative" && <Badge variant="destructive">{i18nT("避免路径")}</Badge>}
                   {l.target_format && <Badge variant="secondary">{l.target_format}</Badge>}
                   {l.vuln_class && <Badge variant="outline">{l.vuln_class}</Badge>}
                 </div>
                 <CardDescription className="text-xs">
-                  来源：{l.source_task_id ? `任务 #${l.source_task_id}` : "未知任务"}
-                  {l.source_finding_id ? ` · 漏洞 #${l.source_finding_id}` : ""} · 确认{" "}
-                  {l.confirmations} · 误报 {l.false_positives} · 使用 {l.usage_count} · 出现{" "}
-                  {l.seen_count} 次
+                  {i18nT("来源：")}{l.source_task_id ? `任务 #${l.source_task_id}` : "未知任务"}
+                  {l.source_finding_id ? ` · 漏洞 #${l.source_finding_id}` : ""} {i18nT("· 确认")}{" "}
+                  {l.confirmations} {i18nT("· 误报")} {l.false_positives} {i18nT("· 使用")} {l.usage_count} {i18nT("· 出现")}{" "}
+                  {l.seen_count} {i18nT("次")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
@@ -190,13 +189,13 @@ export default function LearningsPage() {
                 )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" variant="outline" disabled={busy === l.id} onClick={() => feedback(l, "confirmed")}>
-                    <CheckIcon className="size-3.5" /> 确认
+                    <CheckIcon className="size-3.5" /> {i18nT("确认")}
                   </Button>
                   <Button size="sm" variant="outline" disabled={busy === l.id} onClick={() => feedback(l, "false_positive")}>
-                    <XIcon className="size-3.5" /> 误报
+                    <XIcon className="size-3.5" /> {i18nT("误报")}
                   </Button>
                   <Button size="sm" variant="ghost" disabled={busy === l.id} onClick={() => feedback(l, "used")}>
-                    标记使用
+                    {i18nT("标记使用")}
                   </Button>
                 </div>
               </CardContent>

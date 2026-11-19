@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { appendUploads } from "@/lib/task-uploads";
 import type { ChatAttachment } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // 完整的「新建任务」有描述、目标、模板、分类、来源任务、企业范围、LLM 链、超时、心跳、
 // 种子意图、覆盖度、任务级拦截规则十几项。绝大多数任务的差别只在前两项：要做什么，
@@ -75,7 +76,7 @@ export function QuickStartSheet({ onCreated }: { onCreated: () => void }) {
   async function create() {
     const g = goal.trim();
     if (!g) {
-      toast.error("先写一句目标");
+      toast.error(i18nT("先写一句目标"));
       return;
     }
     setCreating(true);
@@ -84,7 +85,7 @@ export function QuickStartSheet({ onCreated }: { onCreated: () => void }) {
       // 空的上传块——那会留下一个只有标题的段落，看起来像没写完。
       const description = files.length > 0 ? appendUploads(`目标：${g}`, files) : `目标：${g}`;
       const task = await api.createTask({ description, goal: g, coverageEnabled: true });
-      toast.success("任务已创建，正在后台拆解目标");
+      toast.success(i18nT("任务已创建，正在后台拆解目标"));
       setGoal("");
       setFiles([]);
       draftIdRef.current = "";
@@ -101,33 +102,33 @@ export function QuickStartSheet({ onCreated }: { onCreated: () => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetTrigger asChild>
-        <Button size="sm" variant="outline" title="只填目标和样本，其余走默认">
-          <SparklesIcon /> 快速开始
+        <Button size="sm" variant="outline" title={i18nT("只填目标和样本，其余走默认")}>
+          <SparklesIcon /> {i18nT("快速开始")}
         </Button>
       </SheetTrigger>
       <SheetContent side="right" className="w-full! max-w-none! gap-0 p-0 sm:w-[28rem]! sm:max-w-[28rem]!">
         <SheetHeader className="border-b p-6">
-          <SheetTitle>快速开始</SheetTitle>
-          <SheetDescription>只填目标和目标样本，其余参数按默认：不套模板、LLM 跟随全局、不限时。</SheetDescription>
+          <SheetTitle>{i18nT("快速开始")}</SheetTitle>
+          <SheetDescription>{i18nT("只填目标和目标样本，其余参数按默认：不套模板、LLM 跟随全局、不限时。")}</SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid gap-5">
             {llmConfigured === false && (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-                还没有可用的 LLM 配置。任务能建，但引擎会一直空转等待配置。
+                {i18nT("还没有可用的 LLM 配置。任务能建，但引擎会一直空转等待配置。")}
                 <Link href="/system/llm" className="ml-1 underline underline-offset-2" onClick={() => setOpen(false)}>
-                  去配置 →
+                  {i18nT("去配置 →")}
                 </Link>
               </div>
             )}
 
             <div className="grid gap-2">
-              <Label htmlFor="quick-goal">目标</Label>
+              <Label htmlFor="quick-goal">{i18nT("目标")}</Label>
               <Textarea
                 id="quick-goal"
                 className="min-h-24"
-                placeholder="想达成什么，例如：对 sample.apk 做逆向，定位可被利用的缺陷"
+                placeholder={i18nT("想达成什么，例如：对 sample.apk 做逆向，定位可被利用的缺陷")}
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
                 autoFocus
@@ -135,7 +136,7 @@ export function QuickStartSheet({ onCreated }: { onCreated: () => void }) {
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="quick-files">目标样本（可选）</Label>
+              <Label htmlFor="quick-files">{i18nT("目标样本（可选）")}</Label>
               <input
                 ref={fileInputRef}
                 id="quick-files"

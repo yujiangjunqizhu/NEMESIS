@@ -20,6 +20,7 @@ import type {
 } from "@/lib/types";
 
 import { fmtSize } from "./dir-browser";
+import { t as i18nT } from "@/lib/i18n";
 
 const PAGE_SIZE = 200;
 
@@ -35,8 +36,8 @@ function TruncationNotice({ page }: { page: ListingPage<unknown> }) {
       <div className="text-destructive flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs">
         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
         <span>
-          输出被截断：REA 单次上限 16 MiB（completion={page.completion || "unknown"}）。下方
-          <span className="font-medium"> 不是完整清单</span>，只覆盖前一段。
+          {i18nT("输出被截断：REA 单次上限 16 MiB（completion=")}{page.completion || "unknown"}{i18nT("）。下方")}
+          <span className="font-medium"> {i18nT("不是完整清单")}</span>{i18nT("，只覆盖前一段。")}
         </span>
       </div>
     );
@@ -50,7 +51,7 @@ function StateNotice({ page }: { page: ListingPage<unknown> }) {
   return (
     <div className={`rounded-md border border-dashed px-3 py-2.5 text-sm ${tone}`}>
       <p>{page.message || (page.status === "unavailable" ? "该视图不可用。" : "读取失败。")}</p>
-      {page.remediation && <p className="mt-1 text-xs">建议：{page.remediation}</p>}
+      {page.remediation && <p className="mt-1 text-xs">{i18nT("建议：")}{page.remediation}</p>}
       {page.code && <p className="text-muted-foreground mt-1 font-mono text-xs">{page.code}</p>}
     </div>
   );
@@ -63,10 +64,10 @@ function SectionsTable({ rows }: { rows: ListingSection[] }) {
         <TableHeader className="bg-card sticky top-0 z-10">
           <TableRow>
             <TableHead className="w-12">#</TableHead>
-            <TableHead>节名</TableHead>
-            <TableHead className="w-20">类型</TableHead>
-            <TableHead className="w-24 text-right">大小</TableHead>
-            <TableHead className="w-36">虚拟地址</TableHead>
+            <TableHead>{i18nT("节名")}</TableHead>
+            <TableHead className="w-20">{i18nT("类型")}</TableHead>
+            <TableHead className="w-24 text-right">{i18nT("大小")}</TableHead>
+            <TableHead className="w-36">{i18nT("虚拟地址")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -107,11 +108,11 @@ function SymbolsTable({
       <Table className="font-mono text-xs">
         <TableHeader className="bg-card sticky top-0 z-10">
           <TableRow>
-            <TableHead className="w-32">地址</TableHead>
-            <TableHead className="w-16">标志</TableHead>
-            <TableHead className="w-40">节</TableHead>
-            <TableHead>名称</TableHead>
-            {onObserve && <TableHead className="w-20 text-right">运行时</TableHead>}
+            <TableHead className="w-32">{i18nT("地址")}</TableHead>
+            <TableHead className="w-16">{i18nT("标志")}</TableHead>
+            <TableHead className="w-40">{i18nT("节")}</TableHead>
+            <TableHead>{i18nT("名称")}</TableHead>
+            {onObserve && <TableHead className="w-20 text-right">{i18nT("运行时")}</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -134,7 +135,7 @@ function SymbolsTable({
                         真正执行过，没数字则可能是死代码或尚未覆盖的路径。 */}
                     {hit > 0 && (
                       <Badge variant="outline" className="text-[10px]">
-                        {hit} 次命中
+                        {hit} {i18nT("次命中")}
                       </Badge>
                     )}
                   </div>
@@ -148,7 +149,7 @@ function SymbolsTable({
                       title={`在运行时观察 ${s.name}`}
                       onClick={() => onObserve(s.name)}
                     >
-                      观察
+                      {i18nT("观察")}
                     </Button>
                   </TableCell>
                 )}
@@ -242,12 +243,12 @@ function SwiftDemangle({ artifactId, rows }: { artifactId: number; rows: Listing
         <Button variant="outline" size="sm" disabled={busy || candidates.length === 0} onClick={() => void run()}>
           {busy ? "还原中…" : `还原 Swift 符号（${candidates.length}）`}
         </Button>
-        <span className="text-muted-foreground text-xs">只处理当前页里的 Swift 修饰名</span>
+        <span className="text-muted-foreground text-xs">{i18nT("只处理当前页里的 Swift 修饰名")}</span>
       </div>
       {out && (
         <div className="flex flex-col gap-1">
           {out.length === 0 ? (
-            <p className="text-muted-foreground text-xs">没有还原出可读名字。</p>
+            <p className="text-muted-foreground text-xs">{i18nT("没有还原出可读名字。")}</p>
           ) : (
             out.map((s) => (
               <div key={s.input} className="font-mono text-xs">
@@ -270,10 +271,10 @@ function EntriesTable({ rows }: { rows: ListingEntry[] }) {
       <Table className="font-mono text-xs">
         <TableHeader className="bg-card sticky top-0 z-10">
           <TableRow>
-            <TableHead>条目</TableHead>
-            <TableHead className="w-20">类型</TableHead>
-            <TableHead className="w-24 text-right">大小</TableHead>
-            <TableHead className="w-24 text-right">压缩后</TableHead>
+            <TableHead>{i18nT("条目")}</TableHead>
+            <TableHead className="w-20">{i18nT("类型")}</TableHead>
+            <TableHead className="w-24 text-right">{i18nT("大小")}</TableHead>
+            <TableHead className="w-24 text-right">{i18nT("压缩后")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -290,10 +291,10 @@ function EntriesTable({ rows }: { rows: ListingEntry[] }) {
               <TableCell>
                 {e.kind === "dir" ? (
                   <Badge variant="outline" className="text-[10px]">
-                    目录
+                    {i18nT("目录")}
                   </Badge>
                 ) : (
-                  <span className="text-muted-foreground">文件</span>
+                  <span className="text-muted-foreground">{i18nT("文件")}</span>
                 )}
               </TableCell>
               <TableCell className="text-right">{e.size ? fmtSize(e.size) : "—"}</TableCell>
@@ -401,7 +402,7 @@ export function ListingPanel({
               disabled={offset === 0 || loading}
               onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
-              上一页
+              {i18nT("上一页")}
             </Button>
             <span className="text-muted-foreground text-xs">
               {from}–{to}
@@ -412,7 +413,7 @@ export function ListingPanel({
               disabled={to >= total || loading}
               onClick={() => setOffset(offset + PAGE_SIZE)}
             >
-              下一页
+              {i18nT("下一页")}
             </Button>
           </div>
         )}
@@ -423,11 +424,11 @@ export function ListingPanel({
 
       {loading && !data ? (
         <div className="text-muted-foreground flex items-center gap-2 py-8 text-sm">
-          <Spinner /> 正在读取…
+          <Spinner /> {i18nT("正在读取…")}
         </div>
       ) : data?.status === "ok" ? (
         rows.length === 0 ? (
-          <p className="text-muted-foreground py-6 text-sm">没有匹配的内容。</p>
+          <p className="text-muted-foreground py-6 text-sm">{i18nT("没有匹配的内容。")}</p>
         ) : view === "sections" ? (
           <SectionsTable rows={rows as unknown as ListingSection[]} />
         ) : view === "entries" ? (

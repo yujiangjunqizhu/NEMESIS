@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { ArtifactDetail } from "@/lib/types";
 
 import { fmtSize } from "./dir-browser";
+import { t as i18nT } from "@/lib/i18n";
 
 // =====================================================================
 // inspect_macho 与 inspect_artifact 的呈现
@@ -98,7 +99,7 @@ export function MachoStructure({ detail }: { detail: ArtifactDetail }) {
             )}
             {m.word_size && (
               <Badge variant="outline" className="text-[10px]">
-                {m.word_size} 位
+                {m.word_size} {i18nT("位")}
               </Badge>
             )}
           </CardTitle>
@@ -115,13 +116,13 @@ export function MachoStructure({ detail }: { detail: ArtifactDetail }) {
             <Table className="font-mono text-xs">
               <TableHeader className="bg-card">
                 <TableRow>
-                  <TableHead>段</TableHead>
-                  <TableHead className="w-20">权限</TableHead>
-                  <TableHead className="w-32">虚拟地址</TableHead>
-                  <TableHead className="w-24 text-right">虚拟大小</TableHead>
-                  <TableHead className="w-20 text-right">文件偏移</TableHead>
-                  <TableHead className="w-24 text-right">文件大小</TableHead>
-                  <TableHead className="w-16 text-right">节数</TableHead>
+                  <TableHead>{i18nT("段")}</TableHead>
+                  <TableHead className="w-20">{i18nT("权限")}</TableHead>
+                  <TableHead className="w-32">{i18nT("虚拟地址")}</TableHead>
+                  <TableHead className="w-24 text-right">{i18nT("虚拟大小")}</TableHead>
+                  <TableHead className="w-20 text-right">{i18nT("文件偏移")}</TableHead>
+                  <TableHead className="w-24 text-right">{i18nT("文件大小")}</TableHead>
+                  <TableHead className="w-16 text-right">{i18nT("节数")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -162,7 +163,7 @@ export function MachoStructure({ detail }: { detail: ArtifactDetail }) {
       {deps.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">依赖的库（{deps.length}）</CardTitle>
+            <CardTitle className="text-base">{i18nT("依赖的库（")}{deps.length}）</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-1.5">
             {deps.map((d, i) => (
@@ -187,7 +188,7 @@ export function MachoStructure({ detail }: { detail: ArtifactDetail }) {
             </CardHeader>
             <CardContent className="flex max-h-72 flex-col overflow-auto">
               {rows.length === 0 ? (
-                <p className="text-muted-foreground text-sm">无。</p>
+                <p className="text-muted-foreground text-sm">{i18nT("无。")}</p>
               ) : (
                 rows.map((r, i) => (
                   <div key={`${r.name}-${i}`} className="flex items-center gap-2 border-b py-1 font-mono text-xs last:border-b-0">
@@ -229,14 +230,14 @@ export function ReaFanout({ detail }: { detail: ArtifactDetail }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <CompassIcon className="text-muted-foreground size-4" /> REA 的清点与建议
+          <CompassIcon className="text-muted-foreground size-4" /> {i18nT("REA 的清点与建议")}
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm">
         <div>
-          <p className="text-muted-foreground mb-1 text-xs">观察（{observations.length}）</p>
+          <p className="text-muted-foreground mb-1 text-xs">{i18nT("观察（")}{observations.length}）</p>
           {observations.length === 0 ? (
-            <p className="text-muted-foreground text-sm">无。</p>
+            <p className="text-muted-foreground text-sm">{i18nT("无。")}</p>
           ) : (
             <div className="flex flex-col gap-1">
               {observations.map((o, i) => (
@@ -255,14 +256,14 @@ export function ReaFanout({ detail }: { detail: ArtifactDetail }) {
 
         {nextProbes.length > 0 && (
           <div>
-            <p className="text-muted-foreground mb-1 text-xs">REA 建议的下一步</p>
+            <p className="text-muted-foreground mb-1 text-xs">{i18nT("REA 建议的下一步")}</p>
             <div className="flex flex-col gap-1.5">
               {nextProbes.map((p, i) => (
                 <div key={`${p.operation}-${i}`} className="rounded-md border px-2 py-1.5">
                   <code className="text-primary font-mono text-xs">{p.operation}</code>
                   {p.rationale && <p className="text-muted-foreground mt-0.5 text-xs">{p.rationale}</p>}
                   {p.authority && (
-                    <p className="text-muted-foreground/70 mt-0.5 font-mono text-[10px]">需要：{p.authority}</p>
+                    <p className="text-muted-foreground/70 mt-0.5 font-mono text-[10px]">{i18nT("需要：")}{p.authority}</p>
                   )}
                 </div>
               ))}
@@ -273,7 +274,7 @@ export function ReaFanout({ detail }: { detail: ArtifactDetail }) {
         {branches.length > 0 && (
           <details>
             <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-              没走到的分支（{branches.length}）
+              {i18nT("没走到的分支（")}{branches.length}）
             </summary>
             <div className="mt-1.5 flex flex-col gap-1">
               {branches.map((b, i) => (

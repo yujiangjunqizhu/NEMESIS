@@ -11,6 +11,7 @@ import type { NotificationFilter } from "@/lib/types";
 
 // asText / inputType 是本文件内的取值辅助（与控件渲染强相关），不放在 channel-fields。
 import { type FieldDef, type FieldKind, SEVERITY_OPTIONS } from "./channel-fields";
+import { t as i18nT } from "@/lib/i18n";
 
 // asText 把任意配置值渲染成输入框可用的字符串。
 // config 来自 JSON，值可能是 string / number / boolean / array / null，
@@ -120,7 +121,7 @@ export function ConfigField({
   const hint = masked ? (
     <p className="text-muted-foreground flex items-center gap-1 text-xs">
       <CheckIcon className="size-3" />
-      已保存{maskedTail ? `（尾号 ${maskedTail}）` : ""} · 填入新值即覆盖，清空则删除该项
+      {i18nT("已保存")}{maskedTail ? `（尾号 ${maskedTail}）` : ""} {i18nT("· 填入新值即覆盖，清空则删除该项")}
     </p>
   ) : (
     def.help && <p className="text-muted-foreground text-xs">{def.help}</p>
@@ -147,7 +148,7 @@ export function FilterSummary({ filter }: { filter: NotificationFilter }) {
   if (filter.asset_ids?.length) parts.push(`${filter.asset_ids.length} 个资产`);
   if (filter.on_status_change) parts.push("含状态变更");
   if (parts.length === 0) {
-    return <p className="text-muted-foreground text-sm">全部漏洞</p>;
+    return <p className="text-muted-foreground text-sm">{i18nT("全部漏洞")}</p>;
   }
   return <p className="text-muted-foreground text-sm">{parts.join(" · ")}</p>;
 }

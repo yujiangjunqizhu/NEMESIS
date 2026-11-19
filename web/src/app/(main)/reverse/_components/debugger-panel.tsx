@@ -13,6 +13,7 @@ import type { ArtifactDetail, ConvREAPanel, ListingInsn, ListingPage, MemoryRead
 
 import { toAscii, toRows } from "./memory-panel";
 import { EventRow } from "./observe-panel";
+import { t as i18nT } from "@/lib/i18n";
 
 // 「调试」页签：仿 x64dbg 的三窗格——反汇编（主）/ 寄存器（右）/ 转储（下）一眼同屏。
 //
@@ -72,7 +73,7 @@ function DebugAsmLine({ row, onPick }: { row: ListingInsn; onPick: (addr: string
         <button
           type="button"
           onClick={() => onPick(address)}
-          title="在下方转储窗口打开这个地址"
+          title={i18nT("在下方转储窗口打开这个地址")}
           className="text-muted-foreground hover:text-primary truncate text-left hover:underline"
         >
           {address}
@@ -132,7 +133,7 @@ function DisasmPane({ artifactId, onPick }: { artifactId: number; onPick: (addr:
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
       <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">反汇编</span>
+        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">{i18nT("反汇编")}</span>
         <span className="text-muted-foreground ml-auto text-xs">
           {loading ? "读取中…" : total === 0 ? "无内容" : `${from}–${to} / ${total}`}
         </span>
@@ -142,7 +143,7 @@ function DisasmPane({ artifactId, onPick }: { artifactId: number; onPick: (addr:
           className="size-6"
           disabled={offset === 0 || loading}
           onClick={() => setOffset(Math.max(0, offset - ASM_PAGE))}
-          title="上一页"
+          title={i18nT("上一页")}
         >
           <ChevronUpIcon className="size-3.5" />
         </Button>
@@ -152,7 +153,7 @@ function DisasmPane({ artifactId, onPick }: { artifactId: number; onPick: (addr:
           className="size-6"
           disabled={to >= total || loading}
           onClick={() => setOffset(offset + ASM_PAGE)}
-          title="下一页"
+          title={i18nT("下一页")}
         >
           <ChevronDownIcon className="size-3.5" />
         </Button>
@@ -161,14 +162,14 @@ function DisasmPane({ artifactId, onPick }: { artifactId: number; onPick: (addr:
       <div className="bg-background min-h-0 flex-1 overflow-auto rounded-md border p-2 font-mono text-xs leading-relaxed">
         {loading && !data ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6">
-            <Loader2Icon className="size-3.5 animate-spin" /> 正在读取反汇编…
+            <Loader2Icon className="size-3.5 animate-spin" /> {i18nT("正在读取反汇编…")}
           </div>
         ) : data && data.status !== "ok" ? (
           <p className={`py-6 ${data.status === "unavailable" ? "text-muted-foreground" : "text-destructive"}`}>
             {data.message || "反汇编不可用。"}
           </p>
         ) : rows.length === 0 ? (
-          <p className="text-muted-foreground py-6">没有反汇编内容。</p>
+          <p className="text-muted-foreground py-6">{i18nT("没有反汇编内容。")}</p>
         ) : (
           rows.map((r, i) => <DebugAsmLine key={`${r.line}-${i}`} row={r} onPick={onPick} />)
         )}
@@ -196,12 +197,12 @@ function RegisterPane({ panel }: { panel: ConvREAPanel | null }) {
     // 让它自己滚——否则内容多时会把转储窗格挤出 TabsContent 的可视区（那里是
     // overflow-hidden，挤出去就没了）。
     <div className="flex h-full min-h-0 w-full flex-col gap-1.5">
-      <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">寄存器</span>
+      <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">{i18nT("寄存器")}</span>
       <div className="min-h-0 flex-1 overflow-auto rounded-md border p-2">
         {last ? (
           <>
             <p className="text-muted-foreground mb-1 text-[10px]">
-              最近一次命中（第 {events.length} 次）的寄存器与调用栈
+              {i18nT("最近一次命中（第")} {events.length} {i18nT("次）的寄存器与调用栈")}
             </p>
             <EventRow e={last} />
           </>
@@ -209,7 +210,7 @@ function RegisterPane({ panel }: { panel: ConvREAPanel | null }) {
           // 空态的文案要给出下一步动作，而不是只说"没有数据"：寄存器只有在样本真的
           // 被跑起来过之后才存在，用户多半是还没让智能体跑过一次。
           <p className="text-muted-foreground p-1 text-xs leading-relaxed">
-            还没有运行观察记录。让智能体跑一次观察，或点上方「运行」页签自己跑一次——命中断点后的参数寄存器与调用栈会出现在这里。
+            {i18nT("还没有运行观察记录。让智能体跑一次观察，或点上方「运行」页签自己跑一次——命中断点后的参数寄存器与调用栈会出现在这里。")}
           </p>
         )}
       </div>
@@ -282,14 +283,14 @@ function DumpPane({
   return (
     <div className="flex h-full min-h-0 w-full flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">转储</span>
+        <span className="text-muted-foreground text-[10px] font-medium tracking-wide uppercase">{i18nT("转储")}</span>
         <Input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
           }}
-          placeholder="十六进制地址，如 0x100000000"
+          placeholder={i18nT("十六进制地址，如 0x100000000")}
           className="h-6 w-44 font-mono text-xs"
         />
         <span className="text-muted-foreground text-xs">
@@ -297,7 +298,7 @@ function DumpPane({
         </span>
         {/* 读到未映射处提前结束是有用的结论（段边界），要说出来而不是假装这就是全部。 */}
         {data?.complete === false && (
-          <span className="text-xs text-amber-600 dark:text-amber-400">已到未映射边界</span>
+          <span className="text-xs text-amber-600 dark:text-amber-400">{i18nT("已到未映射边界")}</span>
         )}
         <div className="ml-auto flex items-center gap-1">
           <Button
@@ -306,7 +307,7 @@ function DumpPane({
             className="size-6"
             disabled={cur == null || cur <= BigInt(0) || loading}
             onClick={() => step(-1)}
-            title="上一屏（-256 字节）"
+            title={i18nT("上一屏（-256 字节）")}
           >
             <ChevronLeftIcon className="size-3.5" />
           </Button>
@@ -316,7 +317,7 @@ function DumpPane({
             className="size-6"
             disabled={cur == null || loading}
             onClick={() => step(1)}
-            title="下一屏（+256 字节）"
+            title={i18nT("下一屏（+256 字节）")}
           >
             <ChevronRightIcon className="size-3.5" />
           </Button>
@@ -331,10 +332,10 @@ function DumpPane({
           </p>
         ) : loading && !data?.bytes_hex ? (
           <div className="text-muted-foreground flex items-center gap-2 p-2 text-xs">
-            <Loader2Icon className="size-3.5 animate-spin" /> 首次读取要导入分析引擎，可能会等待较久…
+            <Loader2Icon className="size-3.5 animate-spin" /> {i18nT("首次读取要导入分析引擎，可能会等待较久…")}
           </div>
         ) : rows.length === 0 ? (
-          <p className="text-muted-foreground p-2 text-xs">点上方反汇编里的地址，或在上面的地址栏填一个地址。</p>
+          <p className="text-muted-foreground p-2 text-xs">{i18nT("点上方反汇编里的地址，或在上面的地址栏填一个地址。")}</p>
         ) : (
           <table className="w-full border-collapse font-mono text-xs">
             <tbody>
@@ -375,7 +376,7 @@ export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null
   }, [detail?.id, detail?.format]);
 
   if (detail == null) {
-    return <p className="text-muted-foreground py-6 text-sm">还没有选中产物，打不开调试视图。</p>;
+    return <p className="text-muted-foreground py-6 text-sm">{i18nT("还没有选中产物，打不开调试视图。")}</p>;
   }
 
   return (

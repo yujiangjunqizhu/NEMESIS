@@ -8,7 +8,7 @@
 //
 // Language changes remount the provider's children (see I18nProvider), so plain
 // t() calls in components re-evaluate without every component subscribing.
-import { EN } from "./i18n-en";
+import EN from "./i18n-en.json";
 
 export type Lang = "zh" | "en";
 
@@ -60,5 +60,5 @@ export function subscribeLang(fn: (lang: Lang) => void): () => void {
 
 export function t(source: string): string {
   if (current === "zh") return source;
-  return EN[source] ?? source;
+  return (EN as Record<string, string>)[source] ?? source;
 }

@@ -14,6 +14,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import type { FuzzReply } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // =====================================================================
 // Fuzzing 面板（实验性 · 仅 binary）
@@ -42,7 +43,7 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
 
   async function run() {
     if (!binarySupported) {
-      toast.error("二进制模式只支持 Linux ELF；PE/Mach-O 需要对应平台的执行器。");
+      toast.error(i18nT("二进制模式只支持 Linux ELF；PE/Mach-O 需要对应平台的执行器。"));
       return;
     }
     const ctrl = new AbortController();
@@ -65,11 +66,11 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
       );
       setReply(r);
       if (r.status === "error") toast.error("fuzzing 未成功：" + (r.message || "未知原因"));
-      else if (r.status === "clean") toast.message("本次没有观察到崩溃");
+      else if (r.status === "clean") toast.message(i18nT("本次没有观察到崩溃"));
       else toast.success(`发现 ${r.crashes?.length ?? 0} 个崩溃`);
     } catch (e) {
       if ((e as Error).name === "AbortError") {
-        toast.message("已停止等待；执行器里的 fuzzer 仍可能在收尾。");
+        toast.message(i18nT("已停止等待；执行器里的 fuzzer 仍可能在收尾。"));
       } else {
         toast.error("fuzzing 失败：" + (e as Error).message);
       }
@@ -88,29 +89,27 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
         <span>
-          Fuzzing 会把<strong>大量畸形输入</strong>喂给样本并真实执行它：可能触发样本的网络访问、 文件写入或崩溃。只在
-          Linux 执行器里运行，且只对你能接受其副作用的样本使用。
-          <strong>结果是崩溃分诊，不等于漏洞证明</strong>；能走到哪里取决于种子、字典与架构。
+          {i18nT("Fuzzing 会把")}<strong>{i18nT("大量畸形输入")}</strong>{i18nT("喂给样本并真实执行它：可能触发样本的网络访问、 文件写入或崩溃。只在 Linux 执行器里运行，且只对你能接受其副作用的样本使用。")}
+          <strong>{i18nT("结果是崩溃分诊，不等于漏洞证明")}</strong>{i18nT("；能走到哪里取决于种子、字典与架构。")}
         </span>
       </div>
 
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
-            AFL++ 跑 ELF 本体
+            {i18nT("AFL++ 跑 ELF 本体")}
             <Badge variant="outline" className="text-muted-foreground font-normal">
-              实验性
+              {i18nT("实验性")}
             </Badge>
           </CardTitle>
           <CardDescription className="text-xs">
-            binary 模式不需要源码；AFL 在无插桩目标上没有覆盖率反馈——种子和字典决定它能走到哪里。 执行器装了 QEMU
-            模式时会自动走覆盖率引导。
+            {i18nT("binary 模式不需要源码；AFL 在无插桩目标上没有覆盖率反馈——种子和字典决定它能走到哪里。 执行器装了 QEMU 模式时会自动走覆盖率引导。")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
-              <Label>时长（秒）</Label>
+              <Label>{i18nT("时长（秒）")}</Label>
               <Input
                 type="number"
                 min={5}
@@ -120,11 +119,11 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>argv（@@ 代表输入文件）</Label>
-              <Input value={argv} onChange={(e) => setArgv(e.target.value)} placeholder="@@ 或 -c @@ --fast" />
+              <Label>{i18nT("argv（@@ 代表输入文件）")}</Label>
+              <Input value={argv} onChange={(e) => setArgv(e.target.value)} placeholder={i18nT("@@ 或 -c @@ --fast")} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>单次超时（毫秒）</Label>
+              <Label>{i18nT("单次超时（毫秒）")}</Label>
               <Input
                 type="number"
                 min={50}
@@ -142,21 +141,21 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
               checked={stdin}
               onChange={(e) => setStdin(e.target.checked)}
             />
-            从 stdin 读输入（勾选后 argv 不能含 @@）
+            {i18nT("从 stdin 读输入（勾选后 argv 不能含 @@）")}
           </label>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
-              <Label>种子（每行一个）</Label>
+              <Label>{i18nT("种子（每行一个）")}</Label>
               <Textarea
                 className="min-h-24 font-mono text-xs"
                 value={seeds}
                 onChange={(e) => setSeeds(e.target.value)}
-                placeholder={"例如一段合法的文件头\n不带种子也能跑，但会慢很多"}
+                placeholder={i18nT("例如一段合法的文件头\n不带种子也能跑，但会慢很多")}
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>字典（每行一个 token）</Label>
+              <Label>{i18nT("字典（每行一个 token）")}</Label>
               <Textarea
                 className="min-h-24 font-mono text-xs"
                 value={dictionary}
@@ -169,15 +168,15 @@ export function FuzzPanel({ artifactId, format }: { artifactId: number; format?:
           <div className="flex items-center gap-2">
             <Button onClick={run} disabled={busy || !binarySupported}>
               {busy ? <Spinner className="size-4" /> : <PlayIcon className="size-4" />}
-              开始 fuzz
+              {i18nT("开始 fuzz")}
             </Button>
             {busy && (
               <Button variant="outline" onClick={stop}>
-                <Square className="size-3.5" /> 停止等待
+                <Square className="size-3.5" /> {i18nT("停止等待")}
               </Button>
             )}
             {!binarySupported && (
-              <span className="text-muted-foreground text-xs">当前产物不是 ELF，binary 模式不可用。</span>
+              <span className="text-muted-foreground text-xs">{i18nT("当前产物不是 ELF，binary 模式不可用。")}</span>
             )}
           </div>
         </CardContent>
@@ -201,7 +200,7 @@ function FuzzResult({ reply }: { reply: FuzzReply }) {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-base">
-          结果
+          {i18nT("结果")}
           <Badge variant="outline" className={tone}>
             {reply.status === "ok" ? "发现崩溃" : reply.status === "clean" ? "未观察到崩溃" : "未完成"}
           </Badge>
@@ -227,13 +226,13 @@ function FuzzResult({ reply }: { reply: FuzzReply }) {
               </pre>
             )}
             {c.saved_path && (
-              <p className="text-muted-foreground mt-1 font-mono text-[11px]">取证副本：{c.saved_path}</p>
+              <p className="text-muted-foreground mt-1 font-mono text-[11px]">{i18nT("取证副本：")}{c.saved_path}</p>
             )}
           </div>
         ))}
         {reply.log && (
           <details>
-            <summary className="text-muted-foreground cursor-pointer text-xs">fuzzer 输出</summary>
+            <summary className="text-muted-foreground cursor-pointer text-xs">{i18nT("fuzzer 输出")}</summary>
             <pre className="bg-muted mt-1 overflow-x-auto rounded p-2 font-mono text-xs whitespace-pre-wrap">
               {reply.log}
             </pre>

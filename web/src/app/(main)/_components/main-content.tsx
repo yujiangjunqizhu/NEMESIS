@@ -16,6 +16,7 @@ import { LayoutControls } from "./sidebar/layout-controls";
 import { SearchDialog } from "./sidebar/search-dialog";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 import { UpdateBadge } from "./update-badge";
+import { t as i18nT } from "@/lib/i18n";
 
 function normalizePath(pathname: string) {
   const p = (() => {
@@ -76,7 +77,7 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
           <div className="flex items-center gap-2">
             {version && (
-              <span className="font-medium text-muted-foreground text-xs tabular-nums">版本 · {version}</span>
+              <span className="font-medium text-muted-foreground text-xs tabular-nums">{i18nT("版本 ·")} {version}</span>
             )}
             <UpdateBadge />
             <LayoutControls />

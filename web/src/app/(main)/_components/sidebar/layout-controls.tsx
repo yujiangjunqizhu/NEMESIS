@@ -267,8 +267,8 @@ export function LayoutControls() {
                 value={lang}
                 onValueChange={(v) => v && setLang(v as Lang)}
               >
-                <ToggleGroupItem value="zh" aria-label="中文">
-                  中文
+                <ToggleGroupItem value="zh" aria-label={i18nT("中文")}>
+                  {i18nT("中文")}
                 </ToggleGroupItem>
                 <ToggleGroupItem value="en" aria-label="English">
                   English

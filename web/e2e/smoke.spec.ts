@@ -47,6 +47,17 @@ test.describe.serial("nemesis smoke", () => {
     await expect(page.getByRole("heading", { name: "总览" })).toBeVisible();
   });
 
+  test("english UI renders when the stored language is en", async ({ page, context }) => {
+    expect(token, "auth test must run first").toBeTruthy();
+    await context.addCookies([{ name: "nemesis_token", value: token, url: BASE }]);
+    await page.addInitScript((t) => {
+      window.localStorage.setItem("nemesis_token", t);
+      window.localStorage.setItem("nemesis_lang", "en");
+    }, token);
+    await page.goto("/dashboard/");
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  });
+
   test("openapi document covers the route table", async ({ request }) => {
     const res = await request.get(`${BASE}/api/openapi.json`, {
       headers: { Authorization: `Bearer ${token}` },

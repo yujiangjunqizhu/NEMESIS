@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { appendUploads } from "@/lib/task-uploads";
 import type { Activity, ChatAttachment } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // 对话式逆向的主输入面：智能体自己决定调哪些 REA 工具，面板跟着它的调用走。
 //
@@ -197,7 +198,7 @@ export function ChatLane({
       let id = convRef.current;
       if (id == null) {
         if (artifactId == null) {
-          toast.error("请先选择一个产物");
+          toast.error(i18nT("请先选择一个产物"));
           setInput(typed);
           return;
         }
@@ -233,7 +234,7 @@ export function ChatLane({
   if (artifactId == null && conversationId == null) {
     return (
       <div className="text-muted-foreground flex h-full items-center justify-center p-6 text-center text-sm">
-        在左边选一个产物，就可以用自然语言让它开始逆向。
+        {i18nT("在左边选一个产物，就可以用自然语言让它开始逆向。")}
       </div>
     );
   }
@@ -262,24 +263,24 @@ export function ChatLane({
     >
       {dragging && (
         <div className="bg-background/80 pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-md border-2 border-dashed border-primary">
-          <span className="text-sm font-medium">松手即作为附件加入这条消息</span>
+          <span className="text-sm font-medium">{i18nT("松手即作为附件加入这条消息")}</span>
         </div>
       )}
       <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {loading && messages.length === 0 ? (
           <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">
-            <Loader2Icon className="size-4 animate-spin" /> 读取对话…
+            <Loader2Icon className="size-4 animate-spin" /> {i18nT("读取对话…")}
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col gap-3 py-6 text-sm">
             <p className="text-muted-foreground">
-              针对「{artifactName || "这个产物"}」提问，智能体会自己挑 REA 工具去查。
+              {i18nT("针对「")}{artifactName || "这个产物"}{i18nT("」提问，智能体会自己挑 REA 工具去查。")}
             </p>
             {/* 一键任务：把"该问什么"变成可点的按钮。逆向最劝退的一步就是面对空输入框，
                 所以这里给的问法按产物格式走——Mach-O 和 PE 该问的东西不一样。 */}
             {suggestions?.length ? (
               <div className="flex flex-col gap-1.5">
-                <p className="text-muted-foreground text-xs">点一下直接开始，或者自己在下面输入：</p>
+                <p className="text-muted-foreground text-xs">{i18nT("点一下直接开始，或者自己在下面输入：")}</p>
                 {suggestions.map((s) => (
                   <button
                     key={s.label}
@@ -294,7 +295,7 @@ export function ChatLane({
                 ))}
               </div>
             ) : (
-              <p className="text-muted-foreground text-xs">例如：它是什么格式？入口点在哪？导入了哪些可疑符号？</p>
+              <p className="text-muted-foreground text-xs">{i18nT("例如：它是什么格式？入口点在哪？导入了哪些可疑符号？")}</p>
             )}
           </div>
         ) : (
@@ -355,15 +356,15 @@ export function ChatLane({
             variant="ghost"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            title="添加文件（也可以直接拖进对话区）"
-            aria-label="添加文件"
+            title={i18nT("添加文件（也可以直接拖进对话区）")}
+            aria-label={i18nT("添加文件")}
           >
             {uploading ? <Loader2Icon className="size-4 animate-spin" /> : <PaperclipIcon />}
           </Button>
           <Textarea
             className="max-h-40 min-h-10 min-w-0 flex-1 resize-none"
             rows={1}
-            placeholder="描述你想知道什么…（文件可直接拖进来）"
+            placeholder={i18nT("描述你想知道什么…（文件可直接拖进来）")}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -373,7 +374,7 @@ export function ChatLane({
             }}
           />
           {running ? (
-            <Button size="icon" variant="destructive" onClick={stop} title="停止本次运行">
+            <Button size="icon" variant="destructive" onClick={stop} title={i18nT("停止本次运行")}>
               <Square className="size-3.5 fill-current" />
             </Button>
           ) : (
@@ -381,8 +382,8 @@ export function ChatLane({
               size="icon"
               onClick={() => void send()}
               disabled={(!input.trim() && attachments.length === 0) || uploading}
-              title="发送"
-              aria-label="发送消息"
+              title={i18nT("发送")}
+              aria-label={i18nT("发送消息")}
             >
               <ArrowUpIcon />
             </Button>

@@ -12,6 +12,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { ListingSection, MemoryReadReply } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // 内存视图：按地址读原始字节，以标准 hex dump 呈现（偏移 / 十六进制 / ASCII）。
 //
@@ -182,7 +183,7 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
   async function read() {
     const addr = address.trim();
     if (!addr) {
-      toast.error("填一个十六进制地址，例如 0x100000000");
+      toast.error(i18nT("填一个十六进制地址，例如 0x100000000"));
       return;
     }
     const n = Number(length);
@@ -208,14 +209,14 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
   return (
     <div className="flex flex-col gap-3">
       <p className="text-muted-foreground text-xs leading-relaxed">
-        按地址看这个文件被加载后的原始字节（十六进制 + ASCII）。读的是分析引擎里的
-        <strong>已初始化内存镜像</strong>，含 loader 重定位后的值——不是进程跑起来之后的 栈与堆。运行时内存要 Linux 的{" "}
-        <code className="font-mono">/proc</code> 回读，macOS 上拿不到；断点处的寄存器与调用栈在「运行」页签。
+        {i18nT("按地址看这个文件被加载后的原始字节（十六进制 + ASCII）。读的是分析引擎里的")}
+        <strong>{i18nT("已初始化内存镜像")}</strong>{i18nT("，含 loader 重定位后的值——不是进程跑起来之后的 栈与堆。运行时内存要 Linux 的")}{" "}
+        <code className="font-mono">/proc</code> {i18nT("回读，macOS 上拿不到；断点处的寄存器与调用栈在「运行」页签。")}
       </p>
 
       <FieldGroup className="flex-row flex-wrap items-end gap-2">
         <Field className="w-52">
-          <FieldLabel htmlFor="mem-addr">地址（十六进制）</FieldLabel>
+          <FieldLabel htmlFor="mem-addr">{i18nT("地址（十六进制）")}</FieldLabel>
           <Input
             id="mem-addr"
             className="font-mono text-xs"
@@ -228,7 +229,7 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
           />
         </Field>
         <Field className="w-28">
-          <FieldLabel htmlFor="mem-len">字节数</FieldLabel>
+          <FieldLabel htmlFor="mem-len">{i18nT("字节数")}</FieldLabel>
           <Input
             id="mem-len"
             type="number"
@@ -249,7 +250,7 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
 
       {busy && (
         <p className="text-muted-foreground text-xs">
-          首次读取要把目标导入分析引擎（大文件可能几分钟），之后的读取是秒级。
+          {i18nT("首次读取要把目标导入分析引擎（大文件可能几分钟），之后的读取是秒级。")}
         </p>
       )}
 
@@ -263,7 +264,7 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
       )}
 
       {reply && !reply.error && rows.length === 0 && (
-        <p className="text-muted-foreground text-sm">这个地址没有返回任何字节。</p>
+        <p className="text-muted-foreground text-sm">{i18nT("这个地址没有返回任何字节。")}</p>
       )}
 
       {rows.length > 0 && (
@@ -271,10 +272,10 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
           <CardHeader className="py-2.5">
             <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-mono text-xs">{reply?.address}</span>
-              <span className="text-muted-foreground text-xs">{reply?.length} 字节</span>
+              <span className="text-muted-foreground text-xs">{reply?.length} {i18nT("字节")}</span>
               {/* 未读满是有意义的结论（段边界），要说出来而不是假装这就是全部。 */}
               {reply?.complete === false && (
-                <span className="text-amber-600 dark:text-amber-400 text-xs">读到未映射/未初始化处提前结束</span>
+                <span className="text-amber-600 dark:text-amber-400 text-xs">{i18nT("读到未映射/未初始化处提前结束")}</span>
               )}
             </CardTitle>
           </CardHeader>

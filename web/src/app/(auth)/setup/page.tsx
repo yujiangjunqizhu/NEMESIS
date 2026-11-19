@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
+import { t as i18nT } from "@/lib/i18n";
 
 export default function SetupPage() {
   const router = useRouter();
@@ -93,31 +94,31 @@ export default function SetupPage() {
             <div className="flex flex-col gap-4">
               {error && <p className="text-center text-sm text-destructive">{error}</p>}
               <Button type="button" className="w-full" onClick={() => window.location.reload()}>
-                重试
+                {i18nT("重试")}
               </Button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="password">新密码</Label>
+                <Label htmlFor="password">{i18nT("新密码")}</Label>
                 <Input
                   id="password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="至少 8 位"
+                  placeholder={i18nT("至少 8 位")}
                   autoFocus
                   autoComplete="new-password"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="confirm">确认密码</Label>
+                <Label htmlFor="confirm">{i18nT("确认密码")}</Label>
                 <Input
                   id="confirm"
                   type="password"
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
-                  placeholder="再次输入密码"
+                  placeholder={i18nT("再次输入密码")}
                   autoComplete="new-password"
                 />
               </div>

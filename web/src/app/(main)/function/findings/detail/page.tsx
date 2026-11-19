@@ -27,6 +27,7 @@ import { statusMeta } from "@/lib/status";
 import type { Finding, FindingStatus, Severity } from "@/lib/types";
 
 import { FindingLineageView } from "./lineage";
+import { t as i18nT } from "@/lib/i18n";
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low"];
 const FINDING_STATUSES: FindingStatus[] = [
@@ -125,7 +126,7 @@ function FindingDetailInner() {
     if (!finding || finding.inherited) return;
     const score = Number(cvssScore);
     if (!Number.isFinite(score) || score < 0 || score > 10) {
-      toast.error("CVSS 分值需在 0–10 之间");
+      toast.error(i18nT("CVSS 分值需在 0–10 之间"));
       return;
     }
     try {
@@ -134,7 +135,7 @@ function FindingDetailInner() {
         cvss_vector: cvssVector.trim(),
       });
       setFinding(updated);
-      toast.success("CVSS 已保存");
+      toast.success(i18nT("CVSS 已保存"));
     } catch (e) {
       toast.error("保存失败：" + (e as Error).message);
     }
@@ -154,10 +155,10 @@ function FindingDetailInner() {
         const f = await api.getFinding(id, contextTaskId || undefined);
         setFinding(f);
         setRegenerating(false);
-        toast.success("详细报告已生成");
+        toast.success(i18nT("详细报告已生成"));
         return;
       }
-      toast.message("已交给 reporter 生成，通常几十秒内完成");
+      toast.message(i18nT("已交给 reporter 生成，通常几十秒内完成"));
     } catch (e) {
       setRegenerating(false);
       toast.error("触发失败：" + (e as Error).message);
@@ -170,7 +171,7 @@ function FindingDetailInner() {
         if ((f.report ?? "") !== before) {
           setFinding(f);
           setRegenerating(false);
-          toast.success("详细报告已更新");
+          toast.success(i18nT("详细报告已更新"));
           return;
         }
       } catch {
@@ -178,7 +179,7 @@ function FindingDetailInner() {
       }
     }
     setRegenerating(false);
-    toast.error("等待超时：reporter 可能还在跑，稍后刷新页面看看");
+    toast.error(i18nT("等待超时：reporter 可能还在跑，稍后刷新页面看看"));
   }
 
   if (!finding) {
@@ -188,7 +189,7 @@ function FindingDetailInner() {
         {loaded && (
           <Button asChild variant="outline">
             <Link href="/function/findings">
-              <ArrowLeftIcon /> 返回发现列表
+              <ArrowLeftIcon /> {i18nT("返回发现列表")}
             </Link>
           </Button>
         )}
@@ -218,12 +219,12 @@ function FindingDetailInner() {
           <StatusBadge domain="severity" value={finding.severity} dot />
           <StatusBadge domain="finding" value={finding.status} dot />
           {finding.inherited && finding.source_task_id && (
-            <Badge variant="outline">来源任务 #{finding.source_task_id} · 只读</Badge>
+            <Badge variant="outline">{i18nT("来源任务 #")}{finding.source_task_id} {i18nT("· 只读")}</Badge>
           )}
         </div>
         <TabsList>
-          <TabsTrigger value="overview">概览</TabsTrigger>
-          <TabsTrigger value="lineage">链路图</TabsTrigger>
+          <TabsTrigger value="overview">{i18nT("概览")}</TabsTrigger>
+          <TabsTrigger value="lineage">{i18nT("链路图")}</TabsTrigger>
         </TabsList>
       </header>
 
@@ -236,7 +237,7 @@ function FindingDetailInner() {
             <div className="flex flex-col gap-4 lg:col-span-2">
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">摘要</CardTitle>
+                  <CardTitle className="text-sm">{i18nT("摘要")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.summary || "（无摘要）"}</p>
@@ -245,7 +246,7 @@ function FindingDetailInner() {
               <FindingRetestPanel key={`retest-${id}`} findingId={id} readOnly={finding.inherited} onCompleted={load} />
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-sm">证据 / PoC</CardTitle>
+                  <CardTitle className="text-sm">{i18nT("证据 / PoC")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   {finding.evidence ? (
@@ -253,7 +254,7 @@ function FindingDetailInner() {
                       {finding.evidence}
                     </pre>
                   ) : (
-                    <p className="text-sm text-muted-foreground">（无证据）</p>
+                    <p className="text-sm text-muted-foreground">{i18nT("（无证据）")}</p>
                   )}
                 </CardContent>
               </Card>
@@ -267,7 +268,7 @@ function FindingDetailInner() {
               {/* 证据下方：详细报告(Markdown 渲染) */}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">
-                  <CardTitle className="text-sm">详细报告</CardTitle>
+                  <CardTitle className="text-sm">{i18nT("详细报告")}</CardTitle>
                   <div className="flex items-center gap-2">
                     {/* 任务漏洞交给 reporter；逆向对话里的独立漏洞没有探索节点，
                         由平台按已落库的摘要/证据立即整理。继承来的漏洞只读。 */}
@@ -287,19 +288,19 @@ function FindingDetailInner() {
                         {regenerating ? "生成中…" : finding.task_id ? "重新生成" : "生成报告"}
                       </Button>
                     )}
-                    {finding.report && <CopyButton text={finding.report} successMessage="已复制详细报告" />}
+                    {finding.report && <CopyButton text={finding.report} successMessage={i18nT("已复制详细报告")} />}
                   </div>
                 </CardHeader>
                 <CardContent>
                   {finding.report_stale ? (
                     <Alert>
-                      <AlertDescription>流量证据已变更，详细报告待更新。</AlertDescription>
+                      <AlertDescription>{i18nT("流量证据已变更，详细报告待更新。")}</AlertDescription>
                     </Alert>
                   ) : null}
                   {finding.report ? (
                     <Markdown text={finding.report} />
                   ) : (
-                    <p className="text-sm text-muted-foreground">暂无详细报告。</p>
+                    <p className="text-sm text-muted-foreground">{i18nT("暂无详细报告。")}</p>
                   )}
                 </CardContent>
               </Card>
@@ -308,18 +309,18 @@ function FindingDetailInner() {
             {/* 右栏：状态区 */}
             <Card className="h-fit lg:sticky lg:top-24">
               <CardHeader>
-                <CardTitle className="text-sm">状态</CardTitle>
+                <CardTitle className="text-sm">{i18nT("状态")}</CardTitle>
               </CardHeader>
               <CardContent className="divide-y">
                 {/* 漏洞 ID */}
-                <FieldRow label="漏洞 ID">
+                <FieldRow label={i18nT("漏洞 ID")}>
                   <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
                     #{finding.id}
                   </code>
                 </FieldRow>
 
                 {/* 严重等级 */}
-                <FieldRow label="严重等级">
+                <FieldRow label={i18nT("严重等级")}>
                   {finding.inherited ? (
                     <StatusBadge domain="severity" value={finding.severity} dot />
                   ) : (
@@ -352,7 +353,7 @@ function FindingDetailInner() {
                     <div className="flex w-full min-w-56 flex-col items-end gap-1">
                       <div className="flex items-center gap-1">
                         <Input
-                          aria-label="CVSS 分值"
+                          aria-label={i18nT("CVSS 分值")}
                           className="h-7 w-16 text-right"
                           type="number"
                           min={0}
@@ -362,11 +363,11 @@ function FindingDetailInner() {
                           onChange={(e) => setCvssScore(e.target.value)}
                         />
                         <Button size="sm" variant="outline" className="h-7" onClick={() => void saveCVSS()}>
-                          保存
+                          {i18nT("保存")}
                         </Button>
                       </div>
                       <Input
-                        aria-label="CVSS 向量"
+                        aria-label={i18nT("CVSS 向量")}
                         className="h-7 w-full font-mono text-xs"
                         placeholder="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
                         value={cvssVector}
@@ -377,7 +378,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 处理状态 */}
-                <FieldRow label="处理状态">
+                <FieldRow label={i18nT("处理状态")}>
                   {finding.inherited ? (
                     <StatusBadge domain="finding" value={finding.status} dot />
                   ) : (
@@ -399,7 +400,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 漏洞类型 */}
-                <FieldRow label="漏洞类型">
+                <FieldRow label={i18nT("漏洞类型")}>
                   {finding.vulnclass ? (
                     <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{finding.vulnclass}</code>
                   ) : (
@@ -408,7 +409,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 涉及资产 */}
-                <FieldRow label="涉及资产">
+                <FieldRow label={i18nT("涉及资产")}>
                   {finding.assets && finding.assets.length > 0 ? (
                     <div className="flex flex-wrap justify-end gap-1">
                       {finding.assets.map((a) => (
@@ -427,7 +428,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 涉及产物（逆向工作台） */}
-                <FieldRow label="涉及产物">
+                <FieldRow label={i18nT("涉及产物")}>
                   {finding.artifacts && finding.artifacts.length > 0 ? (
                     <div className="flex flex-wrap justify-end gap-1">
                       {finding.artifacts.map((a) => (
@@ -448,7 +449,7 @@ function FindingDetailInner() {
                 </FieldRow>
 
                 {/* 所属任务 */}
-                <FieldRow label="所属任务">
+                <FieldRow label={i18nT("所属任务")}>
                   {finding.task_id ? (
                     <Link
                       href={`/function/tasks/detail?id=${finding.task_id}`}
@@ -459,12 +460,12 @@ function FindingDetailInner() {
                       <ArrowUpRightIcon className="size-3 shrink-0" />
                     </Link>
                   ) : (
-                    <span className="text-muted-foreground">—（任务已删除）</span>
+                    <span className="text-muted-foreground">{i18nT("—（任务已删除）")}</span>
                   )}
                 </FieldRow>
 
                 {/* 发现时间 */}
-                <FieldRow label="发现时间">
+                <FieldRow label={i18nT("发现时间")}>
                   <span className="tabular-nums">{fmtTime(finding.ts)}</span>
                 </FieldRow>
               </CardContent>

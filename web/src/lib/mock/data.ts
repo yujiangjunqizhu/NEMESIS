@@ -56,6 +56,7 @@ import type {
   TrafficHost,
   TrafficResp,
 } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 const T = (iso: string) => iso; // readability helper for timestamps
 
@@ -4205,7 +4206,7 @@ export function llmRecordDetail(id: number, records = llmRecords) {
       tools: [
         {
           name: "bash",
-          description: "在目标环境中执行一条 shell 命令并返回其输出。",
+          description: i18nT("在目标环境中执行一条 shell 命令并返回其输出。"),
           input_schema: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
         },
       ],

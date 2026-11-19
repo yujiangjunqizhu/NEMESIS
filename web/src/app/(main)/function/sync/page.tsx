@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import type { SSProject, SSTask } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 type SSStatus = {
   exists: boolean;
@@ -37,8 +38,8 @@ export default function AssetSyncPage() {
   return (
     <div className="p-4 md:p-6">
       <div className="mb-4">
-        <h1 className="font-semibold text-xl">资产同步</h1>
-        <p className="text-muted-foreground text-sm">从外部数据源同步资产入库</p>
+        <h1 className="font-semibold text-xl">{i18nT("资产同步")}</h1>
+        <p className="text-muted-foreground text-sm">{i18nT("从外部数据源同步资产入库")}</p>
       </div>
       <Tabs defaultValue="scopesentry">
         <TabsList>
@@ -79,7 +80,7 @@ function ScopeSentryPanel() {
       ) : (
         <Card>
           <CardContent className="py-8 text-center text-muted-foreground text-sm">
-            数据源就绪后即可选择项目 / 任务进行同步。
+            {i18nT("数据源就绪后即可选择项目 / 任务进行同步。")}
           </CardContent>
         </Card>
       )}
@@ -110,7 +111,7 @@ function DataSourceCard({
     setBusy(true);
     try {
       await api.ssDatasource({});
-      toast.success("已创建 ScopeSentry 数据源，请填写地址与密钥");
+      toast.success(i18nT("已创建 ScopeSentry 数据源，请填写地址与密钥"));
       onChanged();
     } catch (e) {
       toast.error(`创建失败：${(e as Error).message}`);
@@ -120,7 +121,7 @@ function DataSourceCard({
   };
 
   const save = async () => {
-    if (!url.trim()) return toast.error("请填写 MCP 地址");
+    if (!url.trim()) return toast.error(i18nT("请填写 MCP 地址"));
     setBusy(true);
     try {
       const r = await api.ssDatasource({ url: url.trim(), api_key: apiKey.trim() });
@@ -138,40 +139,40 @@ function DataSourceCard({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-base">
-          <PlugZapIcon className="size-4" /> 数据源状态
+          <PlugZapIcon className="size-4" /> {i18nT("数据源状态")}
           <StatusBadge status={status} loading={loading} />
         </CardTitle>
         <Button variant="ghost" size="sm" onClick={onChanged} disabled={loading}>
-          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> 刷新
+          <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} /> {i18nT("刷新")}
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
         {!status?.exists ? (
           <div className="flex items-center justify-between gap-4">
             <p className="text-muted-foreground text-sm">
-              尚未创建 ScopeSentry 数据源。创建后会新增一个占位 MCP（地址/密钥为空、未启用）。
+              {i18nT("尚未创建 ScopeSentry 数据源。创建后会新增一个占位 MCP（地址/密钥为空、未启用）。")}
             </p>
             <Button onClick={create} disabled={busy}>
-              创建数据源
+              {i18nT("创建数据源")}
             </Button>
           </div>
         ) : (
           <>
             {!status.configured && (
               <p className="text-amber-600 text-sm dark:text-amber-500">
-                数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。
+                {i18nT("数据源已创建但未配置，请填写 MCP 地址与 API Key 后启用。")}
               </p>
             )}
             {status.configured && !status.enabled && (
-              <p className="text-amber-600 text-sm dark:text-amber-500">数据源已配置但未启用，保存后将自动启用。</p>
+              <p className="text-amber-600 text-sm dark:text-amber-500">{i18nT("数据源已配置但未启用，保存后将自动启用。")}</p>
             )}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>MCP 地址</Label>
-                <Input placeholder="http://<主机>:8082/mcp" value={url} onChange={(e) => setUrl(e.target.value)} />
+                <Label>{i18nT("MCP 地址")}</Label>
+                <Input placeholder={i18nT("http://<主机>:8082/mcp")} value={url} onChange={(e) => setUrl(e.target.value)} />
               </div>
               <div className="space-y-1.5">
-                <Label>API Key（X-API-Key，留空保留原值）</Label>
+                <Label>{i18nT("API Key（X-API-Key，留空保留原值）")}</Label>
                 <Input
                   type="password"
                   placeholder="ssk_..."
@@ -182,10 +183,10 @@ function DataSourceCard({
             </div>
             <div className="flex items-center gap-2">
               <Button onClick={save} disabled={busy}>
-                保存并启用
+                {i18nT("保存并启用")}
               </Button>
               {status.enabled && status.tools.length > 0 && (
-                <span className="text-muted-foreground text-xs">已发现 {status.tools.length} 个工具</span>
+                <span className="text-muted-foreground text-xs">{i18nT("已发现")} {status.tools.length} {i18nT("个工具")}</span>
               )}
             </div>
           </>
@@ -196,19 +197,19 @@ function DataSourceCard({
 }
 
 function StatusBadge({ status, loading }: { status: SSStatus | null; loading: boolean }) {
-  if (loading || !status) return <Badge variant="secondary">检测中…</Badge>;
-  if (!status.exists) return <Badge variant="destructive">未创建</Badge>;
-  if (!status.configured) return <Badge variant="outline">未配置</Badge>;
-  if (!status.enabled) return <Badge variant="outline">未启用</Badge>;
+  if (loading || !status) return <Badge variant="secondary">{i18nT("检测中…")}</Badge>;
+  if (!status.exists) return <Badge variant="destructive">{i18nT("未创建")}</Badge>;
+  if (!status.configured) return <Badge variant="outline">{i18nT("未配置")}</Badge>;
+  if (!status.enabled) return <Badge variant="outline">{i18nT("未启用")}</Badge>;
   if (status.reachable)
     return (
       <Badge className="bg-emerald-600 hover:bg-emerald-600">
-        <CheckCircle2Icon className="mr-1 size-3" /> 已连接
+        <CheckCircle2Icon className="mr-1 size-3" /> {i18nT("已连接")}
       </Badge>
     );
   return (
     <Badge variant="destructive">
-      <AlertCircleIcon className="mr-1 size-3" /> 不可达
+      <AlertCircleIcon className="mr-1 size-3" /> {i18nT("不可达")}
     </Badge>
   );
 }
@@ -267,7 +268,7 @@ function SyncWorkbench() {
 
   const runSync = async () => {
     if (selected.size === 0) return toast.error(`请至少选择一个${dimension === "project" ? "项目" : "任务"}`);
-    if (chosenTypes.length === 0) return toast.error("请至少选择一种资产类型");
+    if (chosenTypes.length === 0) return toast.error(i18nT("请至少选择一种资产类型"));
     setSyncing(true);
     setResult(null);
     try {
@@ -292,7 +293,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            加载中…
+            {i18nT("加载中…")}
           </TableCell>
         </TableRow>
       );
@@ -301,7 +302,7 @@ function SyncWorkbench() {
       return (
         <TableRow>
           <TableCell colSpan={4} className="py-8 text-center text-muted-foreground text-sm">
-            无数据
+            {i18nT("无数据")}
           </TableCell>
         </TableRow>
       );
@@ -337,7 +338,7 @@ function SyncWorkbench() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">选择数据同步</CardTitle>
+        <CardTitle className="text-base">{i18nT("选择数据同步")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         {/* 维度切换 */}
@@ -349,14 +350,14 @@ function SyncWorkbench() {
           }}
         >
           <TabsList>
-            <TabsTrigger value="project">项目维度</TabsTrigger>
-            <TabsTrigger value="task">任务维度</TabsTrigger>
+            <TabsTrigger value="project">{i18nT("项目维度")}</TabsTrigger>
+            <TabsTrigger value="task">{i18nT("任务维度")}</TabsTrigger>
           </TabsList>
         </Tabs>
 
         {/* 资产类型 + 选项 */}
         <div className="flex flex-wrap items-center gap-4">
-          <span className="font-medium text-sm">同步资产：</span>
+          <span className="font-medium text-sm">{i18nT("同步资产：")}</span>
           {ASSET_TYPES.map((t) => (
             <label key={t.key} htmlFor={`at-${t.key}`} className="flex items-center gap-1.5 text-sm">
               <Checkbox
@@ -370,7 +371,7 @@ function SyncWorkbench() {
           {dimension === "project" && (
             <label htmlFor="create-company" className="flex items-center gap-1.5 text-sm">
               <Checkbox id="create-company" checked={createCompany} onCheckedChange={(c) => setCreateCompany(!!c)} />
-              按项目建立企业并写入资产范围
+              {i18nT("按项目建立企业并写入资产范围")}
             </label>
           )}
         </div>
@@ -396,9 +397,9 @@ function SyncWorkbench() {
             <RefreshCwIcon className={loading ? "size-4 animate-spin" : "size-4"} />
           </Button>
           <div className="flex-1" />
-          <span className="text-muted-foreground text-xs">已选 {selected.size}</span>
+          <span className="text-muted-foreground text-xs">{i18nT("已选")} {selected.size}</span>
           <Button onClick={runSync} disabled={syncing || selected.size === 0}>
-            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> 同步选中
+            <DownloadIcon className={syncing ? "size-4 animate-pulse" : "size-4"} /> {i18nT("同步选中")}
           </Button>
         </div>
 
@@ -413,13 +414,13 @@ function SyncWorkbench() {
                 <TableHead>{dimension === "project" ? "项目名" : "任务名"}</TableHead>
                 {dimension === "project" ? (
                   <>
-                    <TableHead>标签</TableHead>
-                    <TableHead className="text-right">资产数</TableHead>
+                    <TableHead>{i18nT("标签")}</TableHead>
+                    <TableHead className="text-right">{i18nT("资产数")}</TableHead>
                   </>
                 ) : (
                   <>
-                    <TableHead>状态</TableHead>
-                    <TableHead>时间</TableHead>
+                    <TableHead>{i18nT("状态")}</TableHead>
+                    <TableHead>{i18nT("时间")}</TableHead>
                   </>
                 )}
               </TableRow>
@@ -431,16 +432,16 @@ function SyncWorkbench() {
         {/* 分页 */}
         <div className="flex items-center justify-end gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>
-            上一页
+            {i18nT("上一页")}
           </Button>
-          <span className="text-muted-foreground text-xs">第 {page} 页</span>
+          <span className="text-muted-foreground text-xs">{i18nT("第")} {page} {i18nT("页")}</span>
           <Button
             variant="outline"
             size="sm"
             disabled={rows.length < 50 || loading}
             onClick={() => setPage((p) => p + 1)}
           >
-            下一页
+            {i18nT("下一页")}
           </Button>
         </div>
 
@@ -464,7 +465,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
         ))}
       </div>
       {result.companies && result.companies.length > 0 && (
-        <p className="text-muted-foreground">新建/更新企业：{result.companies.join("、")}</p>
+        <p className="text-muted-foreground">{i18nT("新建/更新企业：")}{result.companies.join("、")}</p>
       )}
       {result.warnings && result.warnings.length > 0 && (
         <ul className="list-inside list-disc text-amber-600 dark:text-amber-500">
@@ -478,7 +479,7 @@ function SyncResult({ result }: { result: Awaited<ReturnType<typeof api.ssSync>>
           {result.errors.slice(0, 20).map((em) => (
             <li key={em}>{em}</li>
           ))}
-          {result.errors.length > 20 && <li>…共 {result.errors.length} 条错误</li>}
+          {result.errors.length > 20 && <li>{i18nT("…共")} {result.errors.length} {i18nT("条错误")}</li>}
         </ul>
       )}
     </div>

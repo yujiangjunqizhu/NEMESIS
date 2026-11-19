@@ -18,6 +18,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import type { Finding, FindingsPage } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 export function LinkTrafficDialog({
   trafficIds,
@@ -84,15 +85,15 @@ export function LinkTrafficDialog({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>关联到漏洞</DialogTitle>
-          <DialogDescription>将所选 {trafficIds.length} 条流量保存为已有漏洞的证据。</DialogDescription>
+          <DialogTitle>{i18nT("关联到漏洞")}</DialogTitle>
+          <DialogDescription>{i18nT("将所选")} {trafficIds.length} {i18nT("条流量保存为已有漏洞的证据。")}</DialogDescription>
         </DialogHeader>
         <FieldGroup>
           <Field>
-            <FieldLabel htmlFor="link-finding-query">查找漏洞</FieldLabel>
+            <FieldLabel htmlFor="link-finding-query">{i18nT("查找漏洞")}</FieldLabel>
             <Input
               id="link-finding-query"
-              placeholder="名称 / 摘要 / 漏洞类别"
+              placeholder={i18nT("名称 / 摘要 / 漏洞类别")}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -132,10 +133,10 @@ export function LinkTrafficDialog({
         </div>
         <div className="flex items-center justify-between gap-2">
           <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((p) => p - 1)}>
-            上一页
+            {i18nT("上一页")}
           </Button>
           <span className="text-xs">
-            第 {page} 页 · 共 {data?.total ?? 0} 条
+            {i18nT("第")} {page} {i18nT("页 · 共")} {data?.total ?? 0} {i18nT("条")}
           </span>
           <Button
             variant="outline"
@@ -143,7 +144,7 @@ export function LinkTrafficDialog({
             disabled={loading || page * 20 >= (data?.total ?? 0)}
             onClick={() => setPage((p) => p + 1)}
           >
-            下一页
+            {i18nT("下一页")}
           </Button>
         </div>
         <p className="text-sm">
@@ -151,7 +152,7 @@ export function LinkTrafficDialog({
         </p>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            取消
+            {i18nT("取消")}
           </Button>
           <Button disabled={busy || !selected} onClick={() => void save()}>
             {busy ? "保存中…" : "确认关联"}

@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { startPolling } from "@/lib/polling";
 import { copyText } from "@/lib/utils";
+import { t as i18nT } from "@/lib/i18n";
 
 export function ReportTab({ taskId, live = false }: { taskId: string; live?: boolean }) {
   const [report, setReport] = React.useState<string>("");
@@ -47,10 +48,10 @@ export function ReportTab({ taskId, live = false }: { taskId: string; live?: boo
     const ok = await copyText(report);
     if (ok) {
       setCopied(true);
-      toast.success("已复制 Markdown");
+      toast.success(i18nT("已复制 Markdown"));
       setTimeout(() => setCopied(false), 1500);
     } else {
-      toast.error("复制失败，请手动选择文本复制");
+      toast.error(i18nT("复制失败，请手动选择文本复制"));
     }
   }
 
@@ -59,7 +60,7 @@ export function ReportTab({ taskId, live = false }: { taskId: string; live?: boo
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        加载中…
+        {i18nT("加载中…")}
       </div>
     );
   } else if (report) {
@@ -72,7 +73,7 @@ export function ReportTab({ taskId, live = false }: { taskId: string; live?: boo
     content = (
       <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed py-16 text-muted-foreground text-sm">
         <FileTextIcon className="size-8 opacity-40" />
-        暂无报告
+        {i18nT("暂无报告")}
       </div>
     );
   }
@@ -81,12 +82,12 @@ export function ReportTab({ taskId, live = false }: { taskId: string; live?: boo
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle className="flex items-center gap-2 text-sm">
-          <FileTextIcon className="size-4" /> 漏洞挖掘报告（Markdown）
+          <FileTextIcon className="size-4" /> {i18nT("漏洞挖掘报告（Markdown）")}
         </CardTitle>
         <div className="flex gap-2">
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
-              {copied ? <CheckIcon /> : <CopyIcon />} 复制
+              {copied ? <CheckIcon /> : <CopyIcon />} {i18nT("复制")}
             </Button>
           )}
         </div>

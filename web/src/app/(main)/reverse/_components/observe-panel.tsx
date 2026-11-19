@@ -32,6 +32,7 @@ import type {
   ObserveReply,
   RuntimeReply,
 } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 const DEFAULTS = { duration: 10, events: 200, argRegs: 4, frames: 6 };
 
@@ -41,7 +42,7 @@ function StatusNotice({ reply }: { reply: ObserveReply }) {
   return (
     <div className={`rounded-md border border-dashed px-3 py-2.5 text-sm ${tone}`}>
       <p>{reply.message || "观察失败。"}</p>
-      {reply.remediation && <p className="mt-1 text-xs">建议：{reply.remediation}</p>}
+      {reply.remediation && <p className="mt-1 text-xs">{i18nT("建议：")}{reply.remediation}</p>}
       {reply.code && <p className="text-muted-foreground mt-1 font-mono text-xs">{reply.code}</p>}
     </div>
   );
@@ -66,9 +67,9 @@ export function EventRow({ e }: { e: ObserveEvent }) {
             用户没法把它和「结构」页签里的符号表对上号。 */}
         <span className="text-muted-foreground ml-auto flex items-center gap-2 font-mono text-xs">
           {e.file_address && (
-            <span title="静态地址（文件内）">file {e.file_address}</span>
+            <span title={i18nT("静态地址（文件内）")}>file {e.file_address}</span>
           )}
-          <span title="运行时地址（加载后）">load {e.load_address}</span>
+          <span title={i18nT("运行时地址（加载后）")}>load {e.load_address}</span>
         </span>
       </div>
 
@@ -138,31 +139,30 @@ export function RuntimeSummary({
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm">
           <WaypointsIcon className="size-4" />
-          运行时坐标
+          {i18nT("运行时坐标")}
         </CardTitle>
         <CardDescription className="text-xs">
-          最近一次观察的进程与地址映射已落库，刷新不会丢。静态地址和运行时地址并排给出，
-          差值就是 slide——不用再自己解 PIE。
+          {i18nT("最近一次观察的进程与地址映射已落库，刷新不会丢。静态地址和运行时地址并排给出， 差值就是 slide——不用再自己解 PIE。")}
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">进程</span>
+            <span className="text-muted-foreground">{i18nT("进程")}</span>
             <span className="font-mono">{s.pid ? `pid ${s.pid}` : "—"} · {s.outcome || "—"}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">时长</span>
+            <span className="text-muted-foreground">{i18nT("时长")}</span>
             <span className="font-mono">{s.elapsed_ms} ms</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">地址映射</span>
+            <span className="text-muted-foreground">{i18nT("地址映射")}</span>
             <span className="font-mono" title={s.module_path || ""}>
               {s.module_path ? s.module_path.split("/").pop() : "—"} · slide {s.slide === 0 ? "0" : hex(s.slide)}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-muted-foreground">参数</span>
+            <span className="text-muted-foreground">{i18nT("参数")}</span>
             <span className="max-w-48 truncate font-mono" title={(s.arguments || []).join(" ")}>
               {(s.arguments || []).join(" ") || "—"}
             </span>
@@ -171,10 +171,10 @@ export function RuntimeSummary({
 
         <div className="flex flex-col gap-1">
           <p className="text-muted-foreground text-xs">
-            断点命中 {(data.observations ?? []).length} 条{(data.observations ?? []).length > obs.length && `（显示最近 ${obs.length} 条）`}
+            {i18nT("断点命中")} {(data.observations ?? []).length} {i18nT("条")}{(data.observations ?? []).length > obs.length && `（显示最近 ${obs.length} 条）`}
           </p>
           {obs.length === 0 ? (
-            <p className="text-muted-foreground text-xs">这次观察没有命中任何断点（断点未解析或样本没执行到）。</p>
+            <p className="text-muted-foreground text-xs">{i18nT("这次观察没有命中任何断点（断点未解析或样本没执行到）。")}</p>
           ) : (
             obs.map((o) => (
               <div key={o.id} className="flex min-w-0 flex-wrap items-center gap-2 rounded border px-2 py-1 font-mono text-xs">
@@ -314,7 +314,7 @@ export function ObservePanel({
   async function runEmulation() {
     const fn = emuFn.trim();
     if (!fn) {
-      toast.error("先填函数名或地址，例如 0x401000");
+      toast.error(i18nT("先填函数名或地址，例如 0x401000"));
       return;
     }
     setEmuBusy(true);
@@ -329,7 +329,7 @@ export function ObservePanel({
         try {
           stubs = JSON.parse(emuStubs) as Record<string, string>;
         } catch {
-          toast.error("导入返回值必须是 JSON，例如 {\"GetTickCount\":\"0x1234\"}");
+          toast.error(i18nT("导入返回值必须是 JSON，例如 {\"GetTickCount\":\"0x1234\"}"));
           return;
         }
       }
@@ -367,7 +367,7 @@ export function ObservePanel({
       setRunReply(r);
       if (r.message) toast.error(r.message);
     } catch (e) {
-      if ((e as Error).name === "AbortError") toast.message("已停止受控运行");
+      if ((e as Error).name === "AbortError") toast.message(i18nT("已停止受控运行"));
       else toast.error("受控运行失败：" + (e as Error).message);
     } finally {
       runAbort.current = null;
@@ -390,7 +390,7 @@ export function ObservePanel({
     const v = name.trim();
     if (!v) return;
     if (bps.some((b) => b.kind === kind && (b.name ?? b.selector) === v)) {
-      toast.error("这个断点已经加过了");
+      toast.error(i18nT("这个断点已经加过了"));
       return;
     }
     setBps([...bps, kind === "function" ? { kind, name: v } : { kind, selector: v, method_type: "any" }]);
@@ -422,7 +422,7 @@ export function ObservePanel({
       if (conversationId) onRecorded?.();
     } catch (e) {
       if ((e as Error).name === "AbortError") {
-        toast.message("已停止观察");
+        toast.message(i18nT("已停止观察"));
       } else {
         toast.error("观察失败：" + (e as Error).message);
       }
@@ -434,7 +434,7 @@ export function ObservePanel({
 
   function addFn(fn: string) {
     if (bps.some((b) => b.kind === "function" && b.name === fn)) {
-      toast.error("这个断点已经加过了");
+      toast.error(i18nT("这个断点已经加过了"));
       return;
     }
     setBps([...bps, { kind: "function", name: fn }]);
@@ -456,16 +456,15 @@ export function ObservePanel({
       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
         <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
         <span>
-          运行观察会把这个样本作为**子进程真正启动**（LLDB），并可能触发它的网络访问与文件写入。
-          只对你能接受其副作用的样本使用。
+          {i18nT("运行观察会把这个样本作为**子进程真正启动**（LLDB），并可能触发它的网络访问与文件写入。 只对你能接受其副作用的样本使用。")}
         </span>
       </div>
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">想看什么</CardTitle>
+          <CardTitle className="text-base">{i18nT("想看什么")}</CardTitle>
           <CardDescription className="text-xs">
-            点一个就加好了。断点 = 让样本执行到这里先停下来，把当时的参数寄存器和调用栈记下来； 不需要先懂函数名。
+            {i18nT("点一个就加好了。断点 = 让样本执行到这里先停下来，把当时的参数寄存器和调用栈记下来； 不需要先懂函数名。")}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -504,7 +503,7 @@ export function ObservePanel({
               而那正是这一步最劝退的地方。 */}
           <details>
             <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-              自己指定其它函数名或 Objective-C 方法（进阶）
+              {i18nT("自己指定其它函数名或 Objective-C 方法（进阶）")}
             </summary>
             <div className="grid gap-3 pt-3">
               <div className="flex flex-wrap gap-2">
@@ -513,8 +512,8 @@ export function ObservePanel({
                   onChange={(e) => setKind(e.target.value as "function" | "objc-method")}
                   className="border-input bg-background rounded-md border px-2 py-1.5 text-sm"
                 >
-                  <option value="function">函数名</option>
-                  <option value="objc-method">ObjC 方法</option>
+                  <option value="function">{i18nT("函数名")}</option>
+                  <option value="objc-method">{i18nT("ObjC 方法")}</option>
                 </select>
                 <Input
                   value={name}
@@ -533,17 +532,17 @@ export function ObservePanel({
                   className="min-w-56 flex-1 font-mono text-xs"
                 />
                 <Button variant="outline" onClick={addBreakpoint}>
-                  <PlusIcon /> 添加
+                  <PlusIcon /> {i18nT("添加")}
                 </Button>
               </div>
             </div>
           </details>
 
           {bps.length === 0 ? (
-            <p className="text-muted-foreground text-sm">还没有选观察点。上面点一个就行。</p>
+            <p className="text-muted-foreground text-sm">{i18nT("还没有选观察点。上面点一个就行。")}</p>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-muted-foreground text-xs">已选：</span>
+              <span className="text-muted-foreground text-xs">{i18nT("已选：")}</span>
               {bps.map((b, i) => (
                 <span
                   key={`${b.kind}-${b.name ?? b.selector}-${i}`}
@@ -552,7 +551,7 @@ export function ObservePanel({
                   {b.name ?? b.selector}
                   <button
                     type="button"
-                    aria-label="移除断点"
+                    aria-label={i18nT("移除断点")}
                     className="hover:text-destructive"
                     onClick={() => setBps(bps.filter((_, j) => j !== i))}
                   >
@@ -567,20 +566,20 @@ export function ObservePanel({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">运行参数</CardTitle>
-          <CardDescription className="text-xs">一般不用动。默认值是实践中够用的。</CardDescription>
+          <CardTitle className="text-base">{i18nT("运行参数")}</CardTitle>
+          <CardDescription className="text-xs">{i18nT("一般不用动。默认值是实践中够用的。")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           <div className="grid gap-1.5">
-            <Label className="text-xs">程序参数</Label>
+            <Label className="text-xs">{i18nT("程序参数")}</Label>
             <Input
               value={args}
               onChange={(e) => setArgs(e.target.value)}
-              placeholder="空格分隔，例如 AAAA；不填 = 不带参数"
+              placeholder={i18nT("空格分隔，例如 AAAA；不填 = 不带参数")}
               className="h-8 font-mono text-xs"
             />
             <span className="text-muted-foreground text-[10px]">
-              解析 argv 之后的代码不带参数就不会执行——断点会显示为未解析，看着像观察不到。
+              {i18nT("解析 argv 之后的代码不带参数就不会执行——断点会显示为未解析，看着像观察不到。")}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -616,29 +615,28 @@ export function ObservePanel({
             </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>启动这个样本来观察？</AlertDialogTitle>
+                <AlertDialogTitle>{i18nT("启动这个样本来观察？")}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  它会在调试器下作为子进程运行最多 {duration} 秒（macOS 用 LLDB，Linux 用 GDB），观察 {bps.length} 个断点
-                  {args.trim() ? `，参数：${args.trim()}` : "（不带参数）"}。
-                  样本自身的网络访问和文件写入都会真实发生。
+                  {i18nT("它会在调试器下作为子进程运行最多")} {duration} {i18nT("秒（macOS 用 LLDB，Linux 用 GDB），观察")} {bps.length} {i18nT("个断点")}
+                  {args.trim() ? `，参数：${args.trim()}` : "（不带参数）"}{i18nT("。 样本自身的网络访问和文件写入都会真实发生。")}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>取消</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void run()}>运行</AlertDialogAction>
+                <AlertDialogCancel>{i18nT("取消")}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void run()}>{i18nT("运行")}</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
 
           {busy && (
             <Button variant="destructive" onClick={() => observeAbort.current?.abort()}>
-              <Square /> 停止观察
+              <Square /> {i18nT("停止观察")}
             </Button>
           )}
 
           {!observeSupported && (
             <p className="text-muted-foreground text-xs">
-              运行观察支持 macOS Mach-O 与 Linux ELF；PE 请用下面的模拟执行。
+              {i18nT("运行观察支持 macOS Mach-O 与 Linux ELF；PE 请用下面的模拟执行。")}
             </p>
           )}
         </CardContent>
@@ -646,26 +644,26 @@ export function ObservePanel({
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">受控运行（沙箱）</CardTitle>
+          <CardTitle className="text-base">{i18nT("受控运行（沙箱）")}</CardTitle>
           <CardDescription className="text-xs">
-            不挂调试器，按策略把样本真实跑一次；断网/只读写由 macOS 内核强制，输出与退出码照常回传。
+            {i18nT("不挂调试器，按策略把样本真实跑一次；断网/只读写由 macOS 内核强制，输出与退出码照常回传。")}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3">
           <div className="grid gap-1.5">
-            <Label className="text-xs">策略</Label>
+            <Label className="text-xs">{i18nT("策略")}</Label>
             <Select value={runPolicy} onValueChange={(v) => setRunPolicy(v as typeof runPolicy)}>
               <SelectTrigger size="sm" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="read-only">只读 + 断网（默认）</SelectItem>
-                <SelectItem value="network-off">只断网（可写临时目录）</SelectItem>
-                <SelectItem value="off">不套沙箱（等同直接运行）</SelectItem>
+                <SelectItem value="read-only">{i18nT("只读 + 断网（默认）")}</SelectItem>
+                <SelectItem value="network-off">{i18nT("只断网（可写临时目录）")}</SelectItem>
+                <SelectItem value="off">{i18nT("不套沙箱（等同直接运行）")}</SelectItem>
               </SelectContent>
             </Select>
             <span className="text-muted-foreground text-[10px]">
-              只读策略下，写操作只放行系统临时目录；工作目录也在其中，相对路径写入会落在隔离目录里。
+              {i18nT("只读策略下，写操作只放行系统临时目录；工作目录也在其中，相对路径写入会落在隔离目录里。")}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -675,11 +673,11 @@ export function ObservePanel({
             </Button>
             {runBusy && (
               <Button variant="destructive" onClick={() => runAbort.current?.abort()}>
-                <Square /> 停止
+                <Square /> {i18nT("停止")}
               </Button>
             )}
             <span className="text-muted-foreground text-xs">
-              最多 {duration} 秒{args.trim() ? `，参数：${args.trim()}` : "，不带参数"}
+              {i18nT("最多")} {duration} {i18nT("秒")}{args.trim() ? `，参数：${args.trim()}` : "，不带参数"}
             </span>
           </div>
 
@@ -694,7 +692,7 @@ export function ObservePanel({
                 <span className="text-muted-foreground">{runReply.duration_ms}ms</span>
                 {runReply.sandbox_denied && (
                   <Badge variant="outline" className="text-destructive">
-                    疑似被沙箱拦截
+                    {i18nT("疑似被沙箱拦截")}
                   </Badge>
                 )}
               </div>
@@ -711,7 +709,7 @@ export function ObservePanel({
                 </pre>
               )}
               {!runReply.stdout && !runReply.stderr && (
-                <span className="text-muted-foreground">没有输出。</span>
+                <span className="text-muted-foreground">{i18nT("没有输出。")}</span>
               )}
             </div>
           )}
@@ -721,7 +719,7 @@ export function ObservePanel({
       {emulateSupported && (
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-base">模拟执行（Unicorn）</CardTitle>
+            <CardTitle className="text-base">{i18nT("模拟执行（Unicorn）")}</CardTitle>
             <CardDescription className="text-xs">
               {isELF
                 ? "在用户态映射 ELF（Android .so 也是 ELF）并跑一个函数；导入函数返回 0，可用高级选项覆盖。"
@@ -730,41 +728,41 @@ export function ObservePanel({
           </CardHeader>
           <CardContent className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label className="text-xs">函数名或地址</Label>
+              <Label className="text-xs">{i18nT("函数名或地址")}</Label>
               <Input
                 value={emuFn}
                 onChange={(e) => setEmuFn(e.target.value)}
-                placeholder="导出名、0x401000（file address）或 entry"
+                placeholder={i18nT("导出名、0x401000（file address）或 entry")}
                 className="h-8 font-mono text-xs"
               />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs">参数（按调用约定依次传入）</Label>
+              <Label className="text-xs">{i18nT("参数（按调用约定依次传入）")}</Label>
               <Input
                 value={emuArgs}
                 onChange={(e) => setEmuArgs(e.target.value)}
-                placeholder="逗号或空格分隔，例如 2, 3"
+                placeholder={i18nT("逗号或空格分隔，例如 2, 3")}
                 className="h-8 font-mono text-xs"
               />
               <span className="text-muted-foreground text-[10px]">
-                x64 前四个参数走 rcx/rdx/r8/r9；x86 按 cdecl 压栈。
+                {i18nT("x64 前四个参数走 rcx/rdx/r8/r9；x86 按 cdecl 压栈。")}
               </span>
             </div>
             <details className="rounded-md border px-3 py-2">
               <summary className="text-muted-foreground cursor-pointer text-xs">
-                高级：重定位基址 / 导入返回值
+                {i18nT("高级：重定位基址 / 导入返回值")}
               </summary>
               <div className="mt-2 grid gap-2">
                 <Input
                   value={emuBase}
                   onChange={(e) => setEmuBase(e.target.value)}
-                  placeholder="加载基址（仅 PE，可选），例如 0x150000000；会应用 .reloc"
+                  placeholder={i18nT("加载基址（仅 PE，可选），例如 0x150000000；会应用 .reloc")}
                   className="h-8 font-mono text-xs"
                 />
                 <Input
                   value={emuStubs}
                   onChange={(e) => setEmuStubs(e.target.value)}
-                  placeholder='导入返回值 JSON，例如 {"GetTickCount":"0x1234"}'
+                  placeholder={i18nT("导入返回值 JSON，例如 {\"GetTickCount\":\"0x1234\"}")}
                   className="h-8 font-mono text-xs"
                 />
               </div>
@@ -778,7 +776,7 @@ export function ObservePanel({
               <div className="rounded-md border border-dashed px-3 py-2.5 text-sm">
                 <p>{emuReply.message || "模拟未成功。"}</p>
                 {emuReply.remediation && (
-                  <p className="text-muted-foreground mt-1 text-xs">建议：{emuReply.remediation}</p>
+                  <p className="text-muted-foreground mt-1 text-xs">{i18nT("建议：")}{emuReply.remediation}</p>
                 )}
                 {emuReply.code && (
                   <p className="text-muted-foreground mt-1 font-mono text-xs">{emuReply.code}</p>
@@ -795,19 +793,19 @@ export function ObservePanel({
                     {emuReply.stop_reason === "returned" ? "已返回" : `停止：${emuReply.stop_reason}`}
                   </span>
                   {emuReply.relocations_applied ? (
-                    <Badge variant="outline">重定位 {emuReply.relocations_applied} 处</Badge>
+                    <Badge variant="outline">{i18nT("重定位")} {emuReply.relocations_applied} {i18nT("处")}</Badge>
                   ) : null}
                   {emuReply.exit_code != null ? (
                     <span className="font-mono">exit {emuReply.exit_code}</span>
                   ) : emuReply.return_value != null ? (
                     <span className="ml-auto font-mono">
-                      返回值 <span className="text-chart-2">{emuReply.return_value}</span>
+                      {i18nT("返回值")} <span className="text-chart-2">{emuReply.return_value}</span>
                     </span>
                   ) : null}
                 </div>
                 {(emuReply.import_calls?.length ?? 0) > 0 && (
                   <div className="text-muted-foreground font-mono text-[11px]">
-                    导入调用：
+                    {i18nT("导入调用：")}
                     {emuReply.import_calls!.map((c, i) => (
                       <span key={`${c.name}-${i}`} className="ml-1">
                         {c.name}
@@ -842,7 +840,7 @@ export function ObservePanel({
 
       {busy && !result && (
         <div className="text-muted-foreground flex items-center gap-2 py-6 text-sm">
-          <Spinner /> 正在启动样本并等待断点命中…
+          <Spinner /> {i18nT("正在启动样本并等待断点命中…")}
         </div>
       )}
 
@@ -852,21 +850,21 @@ export function ObservePanel({
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">这次运行</CardTitle>
+              <CardTitle className="text-base">{i18nT("这次运行")}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-1.5 text-sm">
               <div className="flex gap-3">
-                <span className="text-muted-foreground w-24 shrink-0">调试器</span>
+                <span className="text-muted-foreground w-24 shrink-0">{i18nT("调试器")}</span>
                 <span className="font-mono text-xs">{result.debugger?.version || "—"}</span>
               </div>
               <div className="flex gap-3">
-                <span className="text-muted-foreground w-24 shrink-0">进程结果</span>
+                <span className="text-muted-foreground w-24 shrink-0">{i18nT("进程结果")}</span>
                 <span>
                   {result.process?.outcome || "—"} · pid {result.process?.pid}
                 </span>
               </div>
               <div className="flex gap-3">
-                <span className="text-muted-foreground w-24 shrink-0">断点解析</span>
+                <span className="text-muted-foreground w-24 shrink-0">{i18nT("断点解析")}</span>
                 <span className="flex flex-wrap gap-1.5">
                   {resolvedBps.map((b) => (
                     <Badge
@@ -874,7 +872,7 @@ export function ObservePanel({
                       variant={b.location_count > 0 ? "outline" : "destructive"}
                       className="text-[10px]"
                     >
-                      {b.request.name ?? b.request.selector} → {b.location_count} 处
+                      {b.request.name ?? b.request.selector} → {b.location_count} {i18nT("处")}
                     </Badge>
                   ))}
                 </span>
@@ -882,7 +880,7 @@ export function ObservePanel({
               {/* 断点解析到 0 处是常见的坑（符号不在这个镜像里），单独说清楚。 */}
               {resolvedBps.some((b) => b.location_count === 0) && (
                 <p className="text-muted-foreground text-xs">
-                  解析到 0 处的断点从未命中——通常是因为符号不在被加载的镜像里，而不是样本没执行到那里。
+                  {i18nT("解析到 0 处的断点从未命中——通常是因为符号不在被加载的镜像里，而不是样本没执行到那里。")}
                 </p>
               )}
             </CardContent>
@@ -891,15 +889,15 @@ export function ObservePanel({
           {/* 有会话时这次运行已经落库，「运行」页签会渲染同一批命中（并自动切过去）。
               这里不再重复列一遍；运行摘要与样本输出在那边没有，仍保留在这里。 */}
           {conversationId ? (
-            <p className="text-muted-foreground text-xs">命中已记入本会话，在「运行」页签查看（跑完会自动切过去）。</p>
+            <p className="text-muted-foreground text-xs">{i18nT("命中已记入本会话，在「运行」页签查看（跑完会自动切过去）。")}</p>
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">命中（{hitEvents.length}）</CardTitle>
+                <CardTitle className="text-base">{i18nT("命中（")}{hitEvents.length}）</CardTitle>
               </CardHeader>
               <CardContent>
                 {hitEvents.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">观察窗口内没有断点命中。</p>
+                  <p className="text-muted-foreground text-sm">{i18nT("观察窗口内没有断点命中。")}</p>
                 ) : (
                   hitEvents.map((e) => <EventRow key={e.sequence} e={e} />)
                 )}
@@ -911,7 +909,7 @@ export function ObservePanel({
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">
-                  样本输出{result?.captured_output?.truncated ? "（已截断）" : ""}
+                  {i18nT("样本输出")}{result?.captured_output?.truncated ? "（已截断）" : ""}
                 </CardTitle>
               </CardHeader>
               <CardContent>

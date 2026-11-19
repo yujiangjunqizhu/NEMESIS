@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress";
 import { api, sseUrl } from "@/lib/api";
 import type { UpdateCheck, UpdateProgress } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 /** 等待新版本上线的最长时间。一次升级要经过三次进程启动（暂存 → 换装 → 新版），
  *  每次都是秒级，三分钟足够覆盖慢磁盘和 Docker 容器重建。 */
@@ -56,7 +57,7 @@ export function UpdateCard() {
         if (!quiet) {
           if (r.error) toast.error("检查更新失败：" + r.error);
           else if (r.has_update) toast.success(`发现新版本 ${r.latest}`);
-          else if (r.comparable) toast.success("当前已是最新版本");
+          else if (r.comparable) toast.success(i18nT("当前已是最新版本"));
         }
       })
       .catch((e) => {
@@ -94,7 +95,7 @@ export function UpdateCard() {
       }
     }
     setRestarting(false);
-    toast.error("等待服务重启超时。请检查后端日志，或确认 nemesis 是通过 start.sh / start.bat 启动的。");
+    toast.error(i18nT("等待服务重启超时。请检查后端日志，或确认 nemesis 是通过 start.sh / start.bat 启动的。"));
   }, []);
 
   // 订阅更新进度。SSE 不走 Next 的 /api 重写（那层会缓冲，事件推不出来）。
@@ -158,7 +159,7 @@ export function UpdateCard() {
     if (!info) return;
     if (
       !window.confirm(
-        "回滚到上一版本？\n\n程序会重启，正在运行的任务会被中断。\n注意：数据库结构不会回退，旧版本可能无法识别新版写入的数据。",
+        i18nT("回滚到上一版本？\n\n程序会重启，正在运行的任务会被中断。\n注意：数据库结构不会回退，旧版本可能无法识别新版写入的数据。"),
       )
     )
       return;
@@ -167,7 +168,7 @@ export function UpdateCard() {
     api
       .rollbackUpdate()
       .then(() => {
-        toast.success("已切换到上一版本，正在重启…");
+        toast.success(i18nT("已切换到上一版本，正在重启…"));
         void waitForNewVersion(from);
       })
       .catch((e) => {
@@ -189,13 +190,13 @@ export function UpdateCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <DownloadIcon className="size-4" />
-          版本与更新
+          {i18nT("版本与更新")}
         </CardTitle>
-        <CardDescription>从 GitHub 检查并安装新版本。更新会重启程序，正在运行的任务会被中断。</CardDescription>
+        <CardDescription>{i18nT("从 GitHub 检查并安装新版本。更新会重启程序，正在运行的任务会被中断。")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted-foreground">当前版本</span>
+          <span className="text-muted-foreground">{i18nT("当前版本")}</span>
           <Badge variant="secondary" className="font-mono">
             {info?.current ?? "…"}
           </Badge>
@@ -209,7 +210,7 @@ export function UpdateCard() {
           )}
           {info?.latest && (
             <>
-              <span className="text-muted-foreground">最新版本</span>
+              <span className="text-muted-foreground">{i18nT("最新版本")}</span>
               <Badge variant={info.has_update ? "default" : "secondary"} className="font-mono">
                 {info.latest}
               </Badge>
@@ -222,7 +223,7 @@ export function UpdateCard() {
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
-              更新日志 <ExternalLinkIcon className="size-3" />
+              {i18nT("更新日志")} <ExternalLinkIcon className="size-3" />
             </a>
           )}
         </div>
@@ -237,8 +238,8 @@ export function UpdateCard() {
         {info?.error && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            无法连接 GitHub：{info.error}
-            {"　"}可在上方配置全局代理后重试。
+            {i18nT("无法连接 GitHub：")}{info.error}
+            {"　"}{i18nT("可在上方配置全局代理后重试。")}
           </p>
         )}
 
@@ -247,29 +248,29 @@ export function UpdateCard() {
         {info?.has_update && info.asset_available === false && (
           <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
             <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-            {info.latest} 没有提供 {info.os}/{info.arch} 的发布包（缺少 {info.asset}），无法自动更新。
+            {info.latest} {i18nT("没有提供")} {info.os}/{info.arch} {i18nT("的发布包（缺少")} {info.asset}{i18nT("），无法自动更新。")}
           </p>
         )}
 
         {info?.has_update && info.asset_available !== false && (
           <p className="text-xs text-muted-foreground">
-            将下载 <span className="font-mono">{info.asset}</span>
-            {info.size ? `（${humanSize(info.size)}）` : ""}，校验 SHA256 并冒烟测试后才会替换，失败自动保留当前版本。
+            {i18nT("将下载")} <span className="font-mono">{info.asset}</span>
+            {info.size ? `（${humanSize(info.size)}）` : ""}{i18nT("，校验 SHA256 并冒烟测试后才会替换，失败自动保留当前版本。")}
           </p>
         )}
 
         {info && !info.has_update && info.comparable && !info.error && (
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <CheckCircle2Icon className="size-3.5 text-emerald-600" />
-            当前已是最新版本。
+            {i18nT("当前已是最新版本。")}
           </p>
         )}
 
         {info?.mode === "docker" && info.has_update && (
           <p className="text-xs text-muted-foreground">
-            Docker 下的更新只替换程序本身，不更新镜像里的 playwright / nmap 等工具链，且
+            {i18nT("Docker 下的更新只替换程序本身，不更新镜像里的 playwright / nmap 等工具链，且")}
             <span className="font-mono"> docker compose up -d </span>
-            重建容器后会退回镜像自带的版本。需要连镜像一起升级请执行
+            {i18nT("重建容器后会退回镜像自带的版本。需要连镜像一起升级请执行")}
             <span className="font-mono"> docker compose pull nemesis &amp;&amp; docker compose up -d nemesis</span>。
           </p>
         )}
@@ -286,7 +287,7 @@ export function UpdateCard() {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => check(false)} disabled={checking || busy || restarting}>
             <RefreshCwIcon className={checking ? "size-4 animate-spin" : "size-4"} />
-            检查更新
+            {i18nT("检查更新")}
           </Button>
           <Button
             size="sm"
@@ -299,14 +300,14 @@ export function UpdateCard() {
           {info?.has_backup && (
             <Button variant="ghost" size="sm" onClick={doRollback} disabled={busy || restarting}>
               <RotateCcwIcon className="size-4" />
-              回滚到上一版本
+              {i18nT("回滚到上一版本")}
             </Button>
           )}
         </div>
 
         <p className="text-xs text-muted-foreground">
-          一键更新依赖守护脚本重启程序。请通过 <span className="font-mono">start.sh</span>（Windows 为
-          <span className="font-mono"> start.bat</span>）启动 NEMESIS；直接运行 nemesis 本体时，程序退出后不会被自动拉起。
+          {i18nT("一键更新依赖守护脚本重启程序。请通过")} <span className="font-mono">start.sh</span>{i18nT("（Windows 为")}
+          <span className="font-mono"> start.bat</span>{i18nT("）启动 NEMESIS；直接运行 nemesis 本体时，程序退出后不会被自动拉起。")}
         </p>
       </CardContent>
     </Card>

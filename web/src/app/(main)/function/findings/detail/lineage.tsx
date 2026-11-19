@@ -5,6 +5,7 @@ import * as React from "react";
 import { ExplorationGraph } from "@/components/exploration-graph";
 import { api } from "@/lib/api";
 import type { Edge, TaskNode } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // FindingLineageView renders the exploration sub-graph from the task's initial
 // node down to this finding's node — the same 攻击链路图 canvas as the task graph,
@@ -35,7 +36,7 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
   if (loaded && nodes.length === 0) {
     return (
       <p className="text-muted-foreground p-6 text-sm">
-        无链路可展示（该漏洞未关联探索节点，或所属任务已删除）。
+        {i18nT("无链路可展示（该漏洞未关联探索节点，或所属任务已删除）。")}
       </p>
     );
   }

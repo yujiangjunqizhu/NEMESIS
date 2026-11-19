@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import type { EvolutionProposal, EvolutionReply, PromptOverlay } from "@/lib/types";
+import { t as i18nT } from "@/lib/i18n";
 
 // 自我进化：经验自动生成运行时提示覆盖。
 // 默认自动模式：安全闸门通过即应用，不需要逐条审批；人工可随时回滚。
@@ -59,18 +60,17 @@ function ProposalChange({ p, overlay }: { p: EvolutionProposal; overlay?: Prompt
   return (
     <details className="bg-muted/20 rounded-md border px-3 py-2 text-xs">
       <summary className="text-muted-foreground cursor-pointer select-none">
-        具体改动：追加到 {scope} 的系统提示 · {overlayState(p, overlay)}
+        {i18nT("具体改动：追加到")} {scope} {i18nT("的系统提示 ·")} {overlayState(p, overlay)}
       </summary>
       <div className="mt-2 grid gap-1.5">
         <p className="text-muted-foreground">
-          应用前不注入；应用后在 {scope} 每次运行的系统提示末尾追加下面这段（最多同时注入 5 条，
-          与当前证据冲突时以证据为准）：
+          {i18nT("应用前不注入；应用后在")} {scope} {i18nT("每次运行的系统提示末尾追加下面这段（最多同时注入 5 条， 与当前证据冲突时以证据为准）：")}
         </p>
         <pre className="bg-background overflow-auto rounded p-2 font-mono text-[11px] whitespace-pre-wrap">
           {`【自我进化提示（平台从已验证经验自动生成并应用；与当前证据冲突时以证据为准）】：\n- ${clipped}`}
         </pre>
         <p className="text-muted-foreground">
-          作用域：{p.target_scope} · 状态：{STATUS_LABEL[p.status]}
+          {i18nT("作用域：")}{p.target_scope} {i18nT("· 状态：")}{STATUS_LABEL[p.status]}
           {p.applied_at ? ` · 应用时间：${new Date(p.applied_at).toLocaleString()}` : ""}
           {p.status === "rolled_back" && p.rolled_back_at
             ? ` · 回滚时间：${new Date(p.rolled_back_at).toLocaleString()}`
@@ -145,7 +145,7 @@ export default function EvolutionPage() {
     setBusy(`rollback-${p.id}`);
     try {
       await api.evolutionRollback(p.id, "人工回滚");
-      toast.message("已回滚，相关提示不再注入");
+      toast.message(i18nT("已回滚，相关提示不再注入"));
       await load();
     } catch (e) {
       toast.error("回滚失败：" + (e as Error).message);
@@ -163,19 +163,18 @@ export default function EvolutionPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-            <SparklesIcon className="size-5" /> 自我进化
+            <SparklesIcon className="size-5" /> {i18nT("自我进化")}
           </h1>
           <p className="text-muted-foreground max-w-3xl text-sm">
-            任务结束后，平台把已验证经验自动提炼成改进提案；通过证据门槛和内容安全扫描后，
-            自动应用为 planner/worker 的运行时提示。人工只在需要时回滚，不作为必经审批。
+            {i18nT("任务结束后，平台把已验证经验自动提炼成改进提案；通过证据门槛和内容安全扫描后， 自动应用为 planner/worker 的运行时提示。人工只在需要时回滚，不作为必经审批。")}
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-sm">自动应用</span>
+          <span className="text-sm">{i18nT("自动应用")}</span>
           <Switch checked={status?.auto ?? true} disabled={busy === "auto"} onCheckedChange={toggleAuto} />
           <Button variant="outline" onClick={generate} disabled={busy === "generate"}>
             {busy === "generate" ? <Spinner className="size-4" /> : <RefreshCwIcon className="size-4" />}
-            立即生成提案
+            {i18nT("立即生成提案")}
           </Button>
         </div>
       </div>
@@ -183,33 +182,32 @@ export default function EvolutionPage() {
       <div className="grid gap-3 sm:grid-cols-3">
         <Card>
           <CardHeader className="pb-1">
-            <CardDescription>提案总数</CardDescription>
+            <CardDescription>{i18nT("提案总数")}</CardDescription>
             <CardTitle className="text-2xl">{status?.proposals ?? 0}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardDescription>已应用</CardDescription>
+            <CardDescription>{i18nT("已应用")}</CardDescription>
             <CardTitle className="text-2xl text-emerald-600 dark:text-emerald-400">{status?.applied ?? 0}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
           <CardHeader className="pb-1">
-            <CardDescription>活跃提示</CardDescription>
+            <CardDescription>{i18nT("活跃提示")}</CardDescription>
             <CardTitle className="text-2xl">{status?.active_overlays ?? 0}</CardTitle>
           </CardHeader>
         </Card>
       </div>
 
       {loading && !data ? (
-        <p className="text-muted-foreground py-8 text-center text-sm">加载中…</p>
+        <p className="text-muted-foreground py-8 text-center text-sm">{i18nT("加载中…")}</p>
       ) : proposals.length === 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">还没有进化提案</CardTitle>
+            <CardTitle className="text-base">{i18nT("还没有进化提案")}</CardTitle>
             <CardDescription>
-              同一格式/漏洞类型在至少 2 个任务中被确认，或失败路径被 2 个以上任务重复撞到，才会生成提案。
-              点「立即生成提案」可手动触发一次。
+              {i18nT("同一格式/漏洞类型在至少 2 个任务中被确认，或失败路径被 2 个以上任务重复撞到，才会生成提案。 点「立即生成提案」可手动触发一次。")}
             </CardDescription>
           </CardHeader>
         </Card>
@@ -224,7 +222,7 @@ export default function EvolutionPage() {
                   <Badge variant="outline" className={statusTone(p.status)}>
                     {STATUS_LABEL[p.status]}
                   </Badge>
-                  {p.auto_applied && <Badge variant="secondary">自动应用</Badge>}
+                  {p.auto_applied && <Badge variant="secondary">{i18nT("自动应用")}</Badge>}
                   <Badge variant="outline">{p.target_scope}</Badge>
                 </div>
                 <CardDescription className="text-xs">
@@ -248,7 +246,7 @@ export default function EvolutionPage() {
                       onClick={() => rollback(p)}
                       disabled={busy === `rollback-${p.id}`}
                     >
-                      <RotateCcwIcon className="size-3.5" /> 回滚
+                      <RotateCcwIcon className="size-3.5" /> {i18nT("回滚")}
                     </Button>
                   )}
                 </div>
@@ -261,16 +259,16 @@ export default function EvolutionPage() {
       {overlays.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">当前生效的运行时提示</CardTitle>
-            <CardDescription>planner/worker 每次运行都会读到的提示覆盖（按创建时间倒序，最多 5 条）。</CardDescription>
+            <CardTitle className="text-base">{i18nT("当前生效的运行时提示")}</CardTitle>
+            <CardDescription>{i18nT("planner/worker 每次运行都会读到的提示覆盖（按创建时间倒序，最多 5 条）。")}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2">
             {overlays.map((o) => (
               <div key={o.id} className="rounded-md border p-2 text-xs">
                 <div className="text-muted-foreground mb-1 flex items-center gap-2">
                   <Badge variant="outline">{o.scope}</Badge>
-                  <span>使用 {o.use_count} 次</span>
-                  {o.proposal_id ? <span>提案 #{o.proposal_id}</span> : null}
+                  <span>{i18nT("使用")} {o.use_count} {i18nT("次")}</span>
+                  {o.proposal_id ? <span>{i18nT("提案 #")}{o.proposal_id}</span> : null}
                 </div>
                 <p className="whitespace-pre-wrap">{o.content}</p>
               </div>
