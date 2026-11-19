@@ -29,6 +29,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     setLangState(stored);
   }, []);
 
+  // The static HTML title is Chinese; keep the tab in sync with the chosen UI
+  // language (the app does not set per-route titles).
+  React.useEffect(() => {
+    document.title =
+      lang === "en" ? "NEMESIS — Reverse-engineering vulnerability research" : "NEMESIS — 逆向工程驱动的漏洞挖掘平台";
+  }, [lang]);
+
   const setLang = React.useCallback((next: Lang) => {
     applyLang(next);
     setLangState(next);

@@ -43,7 +43,7 @@ import type {
   UsageStats,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { t as i18nT } from "@/lib/i18n";
+import { getLang, t as i18nT } from "@/lib/i18n";
 
 // ── chart constants ───────────────────────────────────────────────────────────
 
@@ -67,12 +67,13 @@ function fmtRel(ts?: string | number): string {
   if (!ts) return "—";
   const ms = Date.now() - (typeof ts === "number" ? ts * 1000 : Date.parse(ts as string));
   const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s 前`;
+  const suffix = getLang() === "en" ? " ago" : " 前";
+  if (s < 60) return `${s}s${suffix}`;
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m 前`;
+  if (m < 60) return `${m}m${suffix}`;
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h 前`;
-  return `${Math.floor(h / 24)}d 前`;
+  if (h < 24) return `${h}h${suffix}`;
+  return `${Math.floor(h / 24)}d${suffix}`;
 }
 
 function fmtTokens(n: number): string {
@@ -159,6 +160,14 @@ export default function DashboardPage() {
   const [skills, setSkills] = React.useState<SkillItem[]>([]);
   const [tools, setTools] = React.useState<Tool[]>([]);
   const [llmProfiles, setLLMProfiles] = React.useState<LLMProfile[]>([]);
+
+  // 图例文案在渲染时翻译：dailyTrendConfig 是模块级常量，直接在里面调 t() 会把语言
+  // 冻结在模块导入时（那时还读不到用户偏好）。
+  const trendConfig = {
+    input: { ...dailyTrendConfig.input, label: i18nT("输入") },
+    output: { ...dailyTrendConfig.output, label: i18nT("输出") },
+    cacheRead: { ...dailyTrendConfig.cacheRead, label: i18nT("缓存读") },
+  } satisfies ChartConfig;
 
   // The task list is the most expensive dashboard source. Poll it independently
   // so a large history cannot hold back every other dashboard panel.
@@ -787,7 +796,7 @@ export default function DashboardPage() {
                       className="inline-block size-2 rounded-sm"
                       style={{ background: dailyTrendConfig[k].color }}
                     />
-                    {dailyTrendConfig[k].label}
+                    {i18nT(dailyTrendConfig[k].label)}
                   </span>
                 ))}
               </div>
@@ -826,7 +835,7 @@ export default function DashboardPage() {
                 {i18nT("暂无数据")}
               </div>
             ) : (
-              <DailyTokenChart data={dailyTokenData} config={dailyTrendConfig} formatValue={fmtTokens} />
+              <DailyTokenChart data={dailyTokenData} config={trendConfig} formatValue={fmtTokens} />
             )}
           </div>
         </div>
@@ -1044,7 +1053,7 @@ export default function DashboardPage() {
               {assetByType.map(([type, count]) => (
                 <div key={type} className="flex items-center gap-2 text-xs">
                   <span className="w-8 shrink-0 text-right text-[10px] text-muted-foreground">
-                    {ASSET_TYPE_LABELS[type] ?? type}
+                    {i18nT(ASSET_TYPE_LABELS[type] ?? type)}
                   </span>
                   <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                     <div

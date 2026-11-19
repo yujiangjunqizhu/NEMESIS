@@ -700,7 +700,7 @@ export default function SystemSettingsPage() {
               <SelectContent>
                 {CHAT_SEND_MODE_OPTIONS.map((option) => (
                   <SelectItem key={option.value} value={option.value}>
-                    {option.label}
+                    {i18nT(option.label)}
                   </SelectItem>
                 ))}
               </SelectContent>
