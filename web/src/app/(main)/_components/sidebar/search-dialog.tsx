@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/command";
 import type { NavMainItem } from "@/navigation/sidebar/sidebar-items";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
+import { t as i18nT } from "@/lib/i18n";
 
 type SearchItem = {
   id: string;
@@ -42,7 +43,7 @@ const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
       return item.subItems.map((sub) => ({
         id: sub.id,
         group: getSubItemGroup(group.label, item.title),
-        label: sub.title,
+        label: i18nT(sub.title),
         url: sub.url,
         icon: item.icon,
         disabled: sub.disabled,
@@ -53,7 +54,7 @@ const searchItems: SearchItem[] = sidebarItems.flatMap((group) =>
       {
         id: item.id,
         group: group.label ?? "Other",
-        label: item.title,
+        label: i18nT(item.title),
         url: item.url,
         icon: item.icon,
         disabled: item.disabled,

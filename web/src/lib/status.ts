@@ -1,6 +1,8 @@
 // Centralised status → color/label semantics, reused across the whole app.
 // Spec §8.3: 意图 / 覆盖 / 任务 / 严重度 each have a consistent color set.
 
+import { t as labelOf } from "@/lib/i18n";
+
 export type Tone = "neutral" | "blue" | "green" | "amber" | "red" | "rose" | "violet" | "slate";
 
 export const toneClasses: Record<Tone, string> = {
@@ -124,5 +126,8 @@ const maps = {
 export type StatusDomain = keyof typeof maps;
 
 export function statusMeta(domain: StatusDomain, key: string): StatusMeta {
-  return maps[domain][key] ?? { label: key, tone: "neutral" };
+  const meta = maps[domain][key] ?? { label: key, tone: "neutral" as Tone };
+  // Translate at read time: the language switch remounts the tree, so components
+  // calling statusMeta re-evaluate (see I18nProvider).
+  return { ...meta, label: labelOf(meta.label) };
 }
