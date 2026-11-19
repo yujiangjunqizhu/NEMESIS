@@ -63,6 +63,9 @@ Thumbs.db
 # 逆向工作台的样本投放目录（本地文件，绝不入库）
 /samples/
 
+# 未公开的漏洞报告只留在本机（/findings/ 绝不入库）
+/findings/
+
 # Windows 分析 VM（QEMU/UTM 磁盘与 ISO，本机大文件，绝不入库）
 /tools/winvm/
 
