@@ -1,10 +1,12 @@
 package obs
 
 import (
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHTTPMiddlewareRecordsRouteAndStatus(t *testing.T) {
@@ -155,5 +157,23 @@ func TestHTTPMiddlewareEchoesOrGeneratesRequestID(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/x", nil))
 	if got := rec.Header().Get("X-Request-ID"); len(got) != 16 {
 		t.Fatalf("generated X-Request-ID=%q, want 16 hex chars", got)
+	}
+}
+
+func TestSetupDoesNotDeadlockStandardLog(t *testing.T) {
+	// slog.SetDefault rewires the standard log package to the slog handler. If the
+	// handler writes with log.Print, the two call each other forever. This guards
+	// that loop with a timeout instead of hanging the suite.
+	Setup()
+	done := make(chan struct{})
+	go func() {
+		Infof("slog line")
+		log.Print("standard log line")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("standard log call deadlocked after obs.Setup")
 	}
 }

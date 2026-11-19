@@ -10,6 +10,7 @@ package obs
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"os"
@@ -26,6 +27,10 @@ var levelVar = new(slog.LevelVar)
 type sinkHandler struct {
 	attrs []slog.Attr
 	group string
+	// out is the standard-log writer captured *before* slog.SetDefault. Writing
+	// to it directly is essential: after SetDefault the log package forwards to
+	// this handler, so calling log.Print here would recurse into itself.
+	out io.Writer
 }
 
 func (h *sinkHandler) Enabled(_ context.Context, l slog.Level) bool {
@@ -58,19 +63,23 @@ func (h *sinkHandler) Handle(_ context.Context, r slog.Record) error {
 		appendAttr(a)
 		return true
 	})
-	log.Print(b.String())
+	if h.out != nil {
+		_, _ = h.out.Write([]byte(b.String() + "\n"))
+	} else {
+		_, _ = os.Stderr.Write([]byte(b.String() + "\n"))
+	}
 	return nil
 }
 
 func (h *sinkHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	cp := &sinkHandler{group: h.group}
+	cp := &sinkHandler{group: h.group, out: h.out}
 	cp.attrs = append(cp.attrs, h.attrs...)
 	cp.attrs = append(cp.attrs, attrs...)
 	return cp
 }
 
 func (h *sinkHandler) WithGroup(name string) slog.Handler {
-	cp := &sinkHandler{attrs: append([]slog.Attr(nil), h.attrs...)}
+	cp := &sinkHandler{attrs: append([]slog.Attr(nil), h.attrs...), out: h.out}
 	cp.group = name
 	return cp
 }
@@ -95,7 +104,11 @@ func Setup() {
 	default:
 		levelVar.Set(slog.LevelInfo)
 	}
-	l := slog.New(&sinkHandler{})
+	// Capture the standard logger's current writer (the UI log sink, installed by
+	// server.StartLogCapture) before SetDefault rewires it. The handler writes to
+	// that writer directly instead of calling log.Print.
+	out := log.Writer()
+	l := slog.New(&sinkHandler{out: out})
 	mu.Lock()
 	logger = l
 	mu.Unlock()
