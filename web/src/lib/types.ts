@@ -1699,6 +1699,9 @@ export interface MemoryReadReply {
   provider?: string;
   error?: string;
   error_hint?: string;
+  // 失败归类：file_missing = 登记的样本文件已不在磁盘上。界面据此给建议，
+  // 而不是把 REA 的内部提示原样摆出来。
+  reason?: "file_missing";
 }
 
 export interface ListingPage<T> {

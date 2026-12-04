@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import {
+  AlertTriangleIcon,
   ArrowUpRightIcon,
   BugIcon,
   CheckCircle2Icon,
@@ -39,6 +40,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { useIsLg } from "@/hooks/use-lg";
 import { api } from "@/lib/api";
+import { t as i18nT } from "@/lib/i18n";
 import type {
   Artifact,
   ArtifactCompare,
@@ -53,7 +55,6 @@ import { DirBrowserDialog, fmtSize } from "./_components/dir-browser";
 import { LivePanel } from "./_components/live-panel";
 import { payloadOfPrefix } from "./_components/macho-panel";
 import { ThreeColumns } from "./_components/three-columns";
-import { t as i18nT } from "@/lib/i18n";
 
 // 三态刻意分开呈现：unavailable 是"REA 明确说这个能力现在不适用/引擎没装"，
 // 那是一句有用的答复；error 才是"真的跑挂了"。混成一个红色叉会把前者也误导。
@@ -168,7 +169,10 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
             {fhFormat && <KV k={i18nT("容器格式")} v={<code className="font-mono text-xs">{fhFormat}</code>} />}
             {fhArch && <KV k={i18nT("架构")} v={<code className="font-mono text-xs">{fhArch}</code>} />}
             {fhEntry && <KV k={i18nT("入口点")} v={<code className="font-mono text-xs">{fhEntry}</code>} />}
-            <KV k={i18nT("来源")} v={<span className="text-muted-foreground text-xs">{i18nT("objdump（分析引擎未参与）")}</span>} />
+            <KV
+              k={i18nT("来源")}
+              v={<span className="text-muted-foreground text-xs">{i18nT("objdump（分析引擎未参与）")}</span>}
+            />
           </CardContent>
         </Card>
       )}
@@ -222,13 +226,16 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
           是"某个功能为什么用不了"的排查入口，所以折起来，标题也改成人话。 */}
       <details>
         <summary className="hover:text-foreground text-muted-foreground cursor-pointer text-sm">
-          {i18nT("平台对这个文件跑了哪些检查（")}{detail.probes.length}）
+          {i18nT("平台对这个文件跑了哪些检查（")}
+          {detail.probes.length}）
         </summary>
         <div className="pt-2">
           <Card>
             <CardContent className="flex flex-col divide-y pt-4">
               <p className="text-muted-foreground pb-3 text-xs">
-                {i18nT("登记时平台会自动跑一遍指纹与结构分析。某一步显示「不可用」时，这里就是原因所在 （例如它解析不了某种格式，于是回退到看文件头魔数）。")}
+                {i18nT(
+                  "登记时平台会自动跑一遍指纹与结构分析。某一步显示「不可用」时，这里就是原因所在 （例如它解析不了某种格式，于是回退到看文件头魔数）。",
+                )}
               </p>
               {detail.probes.map((p) => (
                 <div key={p.id} className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0">
@@ -238,7 +245,12 @@ function Overview({ detail }: { detail: ArtifactDetail }) {
                     {p.provider && <span className="text-muted-foreground ml-auto truncate text-xs">{p.provider}</span>}
                   </div>
                   {p.message && <p className="text-muted-foreground text-xs">{p.message}</p>}
-                  {p.remediation && <p className="text-muted-foreground text-xs">{i18nT("建议：")}{p.remediation}</p>}
+                  {p.remediation && (
+                    <p className="text-muted-foreground text-xs">
+                      {i18nT("建议：")}
+                      {p.remediation}
+                    </p>
+                  )}
                   {p.payload != null && (
                     <details className="group">
                       <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
@@ -365,7 +377,9 @@ export default function ReversePage() {
     api
       .reverseCapabilities()
       .then(setCaps)
-      .catch(() => { /* ignore */ });
+      .catch(() => {
+        /* ignore */
+      });
   }, []);
 
   // 当前产物的相关发现数：给顶栏一个「按产物看漏洞」的入口。
@@ -382,11 +396,21 @@ export default function ReversePage() {
   // 就尊重他的选择，不再反复弹开。
   const [panelOpen, setPanelOpen] = React.useState(false);
   const autoOpenedPanel = React.useRef(false);
+  // 用户有没有亲自操作过面板（点过「展开/收起」或拖过分隔条）。操作过之后完全尊重他。
+  const userTouchedPanel = React.useRef(false);
   React.useEffect(() => {
     if (activeConvId != null && !autoOpenedPanel.current) {
       autoOpenedPanel.current = true;
       setPanelOpen(true);
     }
+  }, [activeConvId]);
+  // 上面那次自动展开会一直留着：从有会话的产物切到没有会话的产物后，右栏里只剩一句
+  // 「在中间提问后…」，却仍占着四分之一宽度。没有会话、用户也没亲自操作过面板时把它收回去；
+  // 他自己展开过（比如想先看「结构」页签）就保持不动。
+  React.useEffect(() => {
+    if (activeConvId != null || userTouchedPanel.current || !autoOpenedPanel.current) return;
+    autoOpenedPanel.current = false;
+    setPanelOpen(false);
   }, [activeConvId]);
   // 窄屏没有横向三栏的余地，退回上下堆叠；分栏的拖动也就无从谈起。
   const isLg = useIsLg();
@@ -426,7 +450,9 @@ export default function ReversePage() {
       .then((list) =>
         setChatAgents(list.filter((a) => a.role === "assistant").map((a) => ({ key: a.key, name: a.name }))),
       )
-      .catch(() => { /* ignore */ });
+      .catch(() => {
+        /* ignore */
+      });
   }, []);
 
   // 智能体列表还没加载出来、或该 key 不在列表里时，宁可不显示名字，也不要把 "reverse"
@@ -457,11 +483,16 @@ export default function ReversePage() {
     [conversations],
   );
 
+  // 样本文件已不在磁盘上的产物 id。列表里要把它们标出来：这些行看上去和别的一样，
+  // 但内存、调试、重新探测对它们都不会成功。
+  const [missing, setMissing] = React.useState<Set<number>>(new Set());
+
   const loadList = React.useCallback(async () => {
     try {
-      const list = await api.reverseArtifacts();
-      setArtifacts(list);
-      return list;
+      const r = await api.reverseArtifactsWithMissing();
+      setArtifacts(r.artifacts);
+      setMissing(r.missing);
+      return r.artifacts;
     } catch {
       return [] as Artifact[];
     }
@@ -521,7 +552,9 @@ export default function ReversePage() {
     void api
       .conversations()
       .then(setConversations)
-      .catch(() => { /* ignore */ });
+      .catch(() => {
+        /* ignore */
+      });
   }
 
   async function register(path: string, name: string, note: string) {
@@ -601,7 +634,9 @@ export default function ReversePage() {
               而这个页面原来的问题正是"不知道从哪下手"。 */}
           {detail ? (
             <p className="text-muted-foreground mt-1 text-sm">
-              {i18nT("正在看「")}{detail.name}{i18nT("」。对话区有一键任务，右侧面板跟着智能体的调用实时更新。")}
+              {i18nT("正在看「")}
+              {detail.name}
+              {i18nT("」。对话区有一键任务，右侧面板跟着智能体的调用实时更新。")}
             </p>
           ) : (
             <div className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
@@ -627,19 +662,32 @@ export default function ReversePage() {
           )}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          <Button variant="outline" onClick={() => setPanelOpen((o) => !o)} title={i18nT("实时面板")}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              userTouchedPanel.current = true;
+              setPanelOpen((o) => !o);
+            }}
+            title={i18nT("实时面板")}
+          >
             {panelOpen ? <ChevronRightIcon /> : <ChevronLeftIcon />}
             {panelOpen ? "收起面板" : "展开面板"}
           </Button>
           {activeConvId != null && (
-            <Button variant="outline" onClick={() => void promoteToTask()} disabled={promoteBusy} title={i18nT("会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）")}>
+            <Button
+              variant="outline"
+              onClick={() => void promoteToTask()}
+              disabled={promoteBusy}
+              title={i18nT("会话保留，另建一个挂同一产物的任务（planner/worker + 自动报告）")}
+            >
               <ArrowUpRightIcon /> {promoteBusy ? "创建中…" : "转为任务"}
             </Button>
           )}
           {detail && (
             <Button variant="outline" asChild title={i18nT("只看这个产物关联的发现")}>
               <Link href={`/function/findings?artifact=${detail.id}`}>
-                <BugIcon /> {i18nT("相关发现")}{findingCount ? ` ${findingCount}` : ""}
+                <BugIcon /> {i18nT("相关发现")}
+                {findingCount ? ` ${findingCount}` : ""}
               </Link>
             </Button>
           )}
@@ -655,10 +703,33 @@ export default function ReversePage() {
         </div>
       </div>
 
+      {/* 选中的产物文件已不在磁盘上：这是内存、调试、重新探测失败的真实原因，
+          而以前界面上只有 REA 的一句英文提示。在页头说清楚，并给出能解决它的办法。 */}
+      {detail && missing.has(detail.id) && (
+        <div className="border-amber-500/40 bg-amber-500/5 text-foreground flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm">
+          <AlertTriangleIcon className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span>
+            {i18nT(
+              "这个产物的样本文件已不在磁盘上，所以读不了内存、反汇编，也没法重新探测。之前的对话和发现仍然可以查看。",
+            )}
+          </span>
+          <code className="text-muted-foreground min-w-0 max-w-full truncate font-mono text-xs" title={detail.path}>
+            {detail.path}
+          </code>
+          <span className="text-muted-foreground">
+            {i18nT("把文件放回这个位置，或点「登记产物」重新登记它现在的路径。")}
+          </span>
+        </div>
+      )}
+
       <ThreeColumns
         isLg={isLg}
         rightOpen={panelOpen}
-        onRightOpenChange={setPanelOpen}
+        // 拖分隔条也是用户对面板的操作，同样要记住，之后的自动收起不再插手。
+        onRightOpenChange={(open) => {
+          userTouchedPanel.current = true;
+          setPanelOpen(open);
+        }}
         left={
           <>
             {/* ── 左：产物列表 + 概览 + 版本对比 ── */}
@@ -667,12 +738,17 @@ export default function ReversePage() {
             <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-auto">
               <Card className="shrink-0">
                 <CardHeader>
-                  <CardTitle className="text-base">{i18nT("已登记的产物（")}{artifacts.length}）</CardTitle>
+                  <CardTitle className="text-base">
+                    {i18nT("已登记的产物（")}
+                    {artifacts.length}）
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-2">
                   {artifacts.length === 0 ? (
                     <p className="text-muted-foreground text-sm">
-                      {i18nT("还没有产物。点右上角「登记产物」选一个文件（根目录可以在选择器里改）。 登记 = 把这个文件记进工作台并跑一遍指纹与结构分析，之后就能对它提问。")}
+                      {i18nT(
+                        "还没有产物。点右上角「登记产物」选一个文件（根目录可以在选择器里改）。 登记 = 把这个文件记进工作台并跑一遍指纹与结构分析，之后就能对它提问。",
+                      )}
                     </p>
                   ) : (
                     artifacts.map((a) => (
@@ -706,6 +782,17 @@ export default function ReversePage() {
                                 {a.architecture ? `${a.format}/${a.architecture}` : a.format}
                               </Badge>
                             )}
+                            {/* 这一行看上去和别的没区别，但它的样本文件已经不在磁盘上：
+                                内存、调试、重新探测都不会成功。标出来，别让人去撞报错。 */}
+                            {missing.has(a.id) && (
+                              <Badge
+                                variant="outline"
+                                className="shrink-0 border-amber-500/50 text-[10px] text-amber-700 dark:text-amber-400"
+                                title={i18nT("登记时的路径现在找不到这个文件：") + a.path}
+                              >
+                                {i18nT("文件已丢失")}
+                              </Badge>
+                            )}
                           </div>
                         </div>
                         <AlertDialog>
@@ -722,9 +809,14 @@ export default function ReversePage() {
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>{i18nT("移除「")}{a.name}」？</AlertDialogTitle>
+                              <AlertDialogTitle>
+                                {i18nT("移除「")}
+                                {a.name}」？
+                              </AlertDialogTitle>
                               <AlertDialogDescription>
-                                {i18nT("它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。")}
+                                {i18nT(
+                                  "它的分析结果会一并删除，无法恢复。样本文件本身不动；用它的会话会解除绑定但仍保留。",
+                                )}
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -827,7 +919,9 @@ export default function ReversePage() {
                     <GitCompareIcon className={cmpBusy ? "animate-pulse" : ""} />
                     {cmpBusy ? "对比中…" : "对比"}
                   </Button>
-                  {artifacts.length < 2 && <p className="text-muted-foreground text-xs">{i18nT("至少需要两个已登记的产物。")}</p>}
+                  {artifacts.length < 2 && (
+                    <p className="text-muted-foreground text-xs">{i18nT("至少需要两个已登记的产物。")}</p>
+                  )}
                 </div>
               </details>
             </div>
@@ -855,7 +949,14 @@ export default function ReversePage() {
                         size="sm"
                         variant="ghost"
                         className="ml-auto shrink-0"
-                        disabled={reprobeing}
+                        // 样本文件已丢失时重新探测不会成功（它会重新跑一遍登记时的分析），
+                        // 与其让人点下去撞报错，不如在这里就说明原因。
+                        disabled={reprobeing || missing.has(detail.id)}
+                        title={
+                          missing.has(detail.id)
+                            ? i18nT("样本文件已不在磁盘上，无法重新探测。把文件放回原处后再试。")
+                            : i18nT("重新跑一遍登记时的分析")
+                        }
                         onClick={reprobe}
                       >
                         <RefreshCwIcon className={reprobeing ? "animate-spin" : ""} /> {i18nT("重新探测")}
@@ -905,7 +1006,8 @@ export default function ReversePage() {
                         onClick={() => setActiveConvId(null)}
                         className="border-primary bg-primary/10 text-primary rounded-md border px-2 py-1 text-xs"
                       >
-                        {i18nT("新会话")}{pendingAgentName ? `（${pendingAgentName}）` : ""} {i18nT("· 未发送")}
+                        {i18nT("新会话")}
+                        {pendingAgentName ? `（${pendingAgentName}）` : ""} {i18nT("· 未发送")}
                       </button>
                     )}
                     <div className="relative flex items-center gap-0.5">
@@ -990,7 +1092,8 @@ export default function ReversePage() {
                       )}
                       {(cmp.left_error || cmp.right_error) && (
                         <p className="text-muted-foreground text-xs">
-                          {i18nT("无法取得分节表：")}{[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
+                          {i18nT("无法取得分节表：")}
+                          {[cmp.left_error, cmp.right_error].filter(Boolean).join(" / ")}
                         </p>
                       )}
                     </div>
@@ -999,7 +1102,9 @@ export default function ReversePage() {
                       <>
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            {i18nT("变化的节（")}{cmp.sections.changed.length}{i18nT("）· 未变")} {cmp.sections.unchanged_count}
+                            {i18nT("变化的节（")}
+                            {cmp.sections.changed.length}
+                            {i18nT("）· 未变")} {cmp.sections.unchanged_count}
                           </p>
                           {cmp.sections.changed.length === 0 ? (
                             <p className="text-muted-foreground text-sm">{i18nT("没有大小或地址变化的节。")}</p>
@@ -1034,7 +1139,10 @@ export default function ReversePage() {
 
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            {i18nT("新增（")}{cmp.sections.added.length}{i18nT("）· 移除（")}{cmp.sections.removed.length}）
+                            {i18nT("新增（")}
+                            {cmp.sections.added.length}
+                            {i18nT("）· 移除（")}
+                            {cmp.sections.removed.length}）
                           </p>
                           <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
                             {cmp.sections.added.map((c, i) => (
@@ -1069,7 +1177,9 @@ export default function ReversePage() {
                       <div className="flex flex-col gap-2">
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            {i18nT("变化的函数（")}{cmp.functions.changed.length}{i18nT("）· 未变")} {cmp.functions.unchanged_count}
+                            {i18nT("变化的函数（")}
+                            {cmp.functions.changed.length}
+                            {i18nT("）· 未变")} {cmp.functions.unchanged_count}
                           </p>
                           {cmp.functions.changed.length === 0 ? (
                             <p className="text-muted-foreground text-sm">{i18nT("没有函数级变化。")}</p>
@@ -1086,27 +1196,38 @@ export default function ReversePage() {
                             </div>
                           )}
                           {cmp.functions.truncated && (
-                            <p className="text-muted-foreground mt-1 text-xs">{i18nT("列表已截断，只显示前 300 个。")}</p>
+                            <p className="text-muted-foreground mt-1 text-xs">
+                              {i18nT("列表已截断，只显示前 300 个。")}
+                            </p>
                           )}
                         </div>
 
                         <div>
                           <p className="mb-1 text-sm font-medium">
-                            {i18nT("新增函数（")}{cmp.functions.added.length}{i18nT("）· 移除（")}{cmp.functions.removed.length}）
+                            {i18nT("新增函数（")}
+                            {cmp.functions.added.length}
+                            {i18nT("）· 移除（")}
+                            {cmp.functions.removed.length}）
                           </p>
                           <div className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
                             {cmp.functions.added.map((f) => (
                               <div key={`fa-${f.name}`} className="flex items-center gap-2">
-                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">{i18nT("新增")}</span>
+                                <span className="w-8 shrink-0 text-xs text-emerald-600 dark:text-emerald-400">
+                                  {i18nT("新增")}
+                                </span>
                                 <code className="min-w-0 truncate font-mono">{f.name}</code>
-                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} {i18nT("条")}</span>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                                  {f.instructions} {i18nT("条")}
+                                </span>
                               </div>
                             ))}
                             {cmp.functions.removed.map((f) => (
                               <div key={`fr-${f.name}`} className="flex items-center gap-2">
                                 <span className="text-destructive w-8 shrink-0 text-xs">{i18nT("移除")}</span>
                                 <code className="min-w-0 truncate font-mono">{f.name}</code>
-                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{f.instructions} {i18nT("条")}</span>
+                                <span className="text-muted-foreground ml-auto shrink-0 text-xs">
+                                  {f.instructions} {i18nT("条")}
+                                </span>
                               </div>
                             ))}
                             {cmp.functions.added.length === 0 && cmp.functions.removed.length === 0 && (
@@ -1118,7 +1239,8 @@ export default function ReversePage() {
                     )}
                     {cmp.functions_error && !cmp.functions && (
                       <p className="text-muted-foreground text-xs">
-                        {i18nT("函数级对比不可用：")}{cmp.functions_error}
+                        {i18nT("函数级对比不可用：")}
+                        {cmp.functions_error}
                       </p>
                     )}
                   </div>

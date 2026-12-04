@@ -82,6 +82,32 @@ type reaUnavailableError struct{ Msg string }
 
 func (e *reaUnavailableError) Error() string { return e.Msg }
 
+// reaEnvelopeError returns the failure text carried by a REA reply, or "" when
+// the reply is not a failure. REA reports a failed tool as an ordinary reply
+// holding an error object, so a caller that only checks the transport error
+// will read a failure as success.
+func reaEnvelopeError(out string) string {
+	var env struct {
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+		Result  *struct{} `json:"result"`
+		Code    string    `json:"code"`
+		Message string    `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		return ""
+	}
+	switch {
+	case env.Error != nil:
+		return firstNonEmpty(env.Error.Message, env.Error.Code)
+	case env.Result == nil && env.Code != "":
+		return firstNonEmpty(env.Message, env.Code)
+	}
+	return ""
+}
+
 // reaSessionCall invokes one REA tool over the platform's persistent MCP session,
 // making sure the session has `path` bound first（后端重启后 REA 会报 "No app is
 // open"；open_binary 对已绑目标幂等）。
@@ -151,10 +177,17 @@ func (s *Server) reaSessionCall(ctx context.Context, path, tool string, args map
 		return b.String(), nil
 	}
 
-	// 绑定目标（幂等）。
+	// 绑定目标（幂等）。它的返回必须看：REA 在目标打不开时并不抛错，而是正常返回一个
+	// 带 error 的信封（实测样本文件已被移走：target_unavailable … ENOENT）。以前这里把返回值
+	// 丢掉，于是继续调后续工具，用户看到的是第二手的「No app is open」，而真正的原因
+	// （文件不存在）被吞掉了。
 	if ob, ok := ensure("open_binary"); ok {
-		if _, err := call(ob, map[string]any{"path": filepath.ToSlash(reaAnalyzablePath(s.dataDir, path))}); err != nil {
+		obOut, err := call(ob, map[string]any{"path": filepath.ToSlash(reaAnalyzablePath(s.dataDir, path))})
+		if err != nil {
 			return nil, &reaUnavailableError{Msg: "open_binary 失败：" + err.Error()}
+		}
+		if msg := reaEnvelopeError(obOut); msg != "" {
+			return nil, &reaUnavailableError{Msg: "open_binary：" + msg}
 		}
 	}
 

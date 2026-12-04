@@ -11,9 +11,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { mergeActivities } from "@/lib/activity-merge";
 import { api } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
+import { t as i18nT } from "@/lib/i18n";
 import { appendUploads } from "@/lib/task-uploads";
 import type { Activity, ChatAttachment } from "@/lib/types";
-import { t as i18nT } from "@/lib/i18n";
 
 // 对话式逆向的主输入面：智能体自己决定调哪些 REA 工具，面板跟着它的调用走。
 //
@@ -165,9 +165,19 @@ export function ChatLane({
     stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   }
 
+  // 只看 messages.length 不够：Transcript 里的正文是进入视口后才拉取的（useInView），
+  // 打开历史会话时底部几条先以折叠高度贴底，正文到达后内容继续变高，而消息条数没变，
+  // 于是视口停在了中间——最新一轮对话被挤出视野。改为跟随内容高度变化。
   React.useEffect(() => {
     const el = scrollRef.current;
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const stick = () => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    };
+    stick();
+    const ro = new ResizeObserver(stick);
+    for (const child of el.children) ro.observe(child);
+    return () => ro.disconnect();
   }, [messages.length]);
 
   // 「加载更早」：以当前已显示的最旧 seq 为游标向前翻一页。
@@ -274,7 +284,9 @@ export function ChatLane({
         ) : messages.length === 0 ? (
           <div className="flex flex-col gap-3 py-6 text-sm">
             <p className="text-muted-foreground">
-              {i18nT("针对「")}{artifactName || "这个产物"}{i18nT("」提问，智能体会自己挑 REA 工具去查。")}
+              {i18nT("针对「")}
+              {artifactName || "这个产物"}
+              {i18nT("」提问，智能体会自己挑 REA 工具去查。")}
             </p>
             {/* 一键任务：把"该问什么"变成可点的按钮。逆向最劝退的一步就是面对空输入框，
                 所以这里给的问法按产物格式走——Mach-O 和 PE 该问的东西不一样。 */}
@@ -295,7 +307,9 @@ export function ChatLane({
                 ))}
               </div>
             ) : (
-              <p className="text-muted-foreground text-xs">{i18nT("例如：它是什么格式？入口点在哪？导入了哪些可疑符号？")}</p>
+              <p className="text-muted-foreground text-xs">
+                {i18nT("例如：它是什么格式？入口点在哪？导入了哪些可疑符号？")}
+              </p>
             )}
           </div>
         ) : (

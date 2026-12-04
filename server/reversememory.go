@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -37,6 +38,17 @@ type memoryReadResponse struct {
 	Provider  string `json:"provider,omitempty"`
 	Error     string `json:"error,omitempty"`
 	ErrorHint string `json:"error_hint,omitempty"`
+	// Reason 把失败归成界面能据此给出正确建议的几类；空表示不是这几类。
+	Reason string `json:"reason,omitempty"`
+}
+
+// artifactFileMissing reports whether the registered sample is gone from disk.
+// resolveArtifactPath deliberately resolves paths that do not exist yet (the
+// directory browser walks through them), so a moved or deleted sample passes it
+// and only fails later inside REA with a second-hand "No app is open".
+func artifactFileMissing(path string) bool {
+	_, err := os.Stat(path)
+	return os.IsNotExist(err)
 }
 
 // reverseReadMemory serves one bounded static-memory read at an analysis address.
@@ -81,6 +93,13 @@ func (s *Server) reverseReadMemory(w http.ResponseWriter, r *http.Request) {
 		n = memoryMaxBytes
 	}
 
+	// 样本文件被移走或删除是登记之后最常见的失效方式，而且只有平台自己能看出来
+	// （REA 只会报一句「No app is open」）。先于引擎检查，直接把原因说清楚。
+	if artifactFileMissing(a.Path) {
+		writeJSON(w, 200, memoryReadResponse{Address: addr, Length: n, Reason: "file_missing", Error: "样本文件已不在磁盘上"})
+		return
+	}
+
 	// Ghidra 冷启动导入大产物要几分钟，所以给足预算。
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Minute)
 	defer cancel()
@@ -93,7 +112,7 @@ func (s *Server) reverseReadMemory(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, memoryReadResponse{
 			Address: addr, Length: n,
 			Error:     err.Error(),
-			ErrorHint: "若说会话未就绪，重新登记/重探测该产物可预热；内存读取依赖分析引擎（Ghidra/Hopper/IDA），在「系统 → MCP」里能看到引擎健康状态。",
+			ErrorHint: "内存读取依赖分析引擎（Ghidra/Hopper/IDA）；引擎状态可在「系统 → MCP」查看。",
 		})
 		return
 	}

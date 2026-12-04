@@ -721,7 +721,16 @@ func (s *Server) reverseListArtifacts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"artifacts": items})
+	// 样本被移走或删除后，列表里的那一行看起来毫无异常，只有点进内存/调试才会撞上一句
+	// 看不懂的报错。这里把"文件已不在"的产物 id 一并给出，让列表能直接标出来。
+	// 它是磁盘上的现状而不是产物的属性，所以不写进 Artifact，也不落库。
+	missing := make([]int64, 0)
+	for _, a := range items {
+		if a != nil && artifactFileMissing(a.Path) {
+			missing = append(missing, a.ID)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"artifacts": items, "missing": missing})
 }
 
 func (s *Server) reverseGetArtifact(w http.ResponseWriter, r *http.Request) {
@@ -793,6 +802,14 @@ func (s *Server) reverseReprobeArtifact(w http.ResponseWriter, r *http.Request) 
 	// Re-check the path every time: the file may have been replaced underneath us.
 	if _, err := resolveArtifactPath(s.reverseRoot(), a.Path); err != nil {
 		writeErr(w, 400, "产物路径已不在允许分析的目录内")
+		return
+	}
+	// 样本已不在磁盘上时必须拒绝。重新探测会用新记录替换旧的（ListArtifactProbes 取每个
+	// 操作的最新一条），文件不在时跑出来的全是一批 unavailable，于是把登记时采集到的
+	// 节表、符号表全部盖掉——实测一个 Mach-O 就这样丢了 2.4 MB 的符号表。
+	// 那些旧结果仍然有效，留着比换成一排失败有用得多。
+	if artifactFileMissing(a.Path) {
+		writeErr(w, 409, "样本文件已不在磁盘上，无法重新探测。已有的分析结果已保留；把文件放回原处后再试，或重新登记它现在的位置。")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)

@@ -11,8 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import type { ListingSection, MemoryReadReply } from "@/lib/types";
 import { t as i18nT } from "@/lib/i18n";
+import type { ListingSection, MemoryReadReply } from "@/lib/types";
 
 // 内存视图：按地址读原始字节，以标准 hex dump 呈现（偏移 / 十六进制 / ASCII）。
 //
@@ -104,6 +104,36 @@ export function toAscii(bytes: string[]) {
     .join("");
 }
 
+// 读内存失败的说明。「内存」页签和「调试」页签的转储窗格显示的是同一种失败，
+// 所以共用这一份：按原因给出说得通的解释和下一步，REA 的原始提示只作为细节保留。
+// 样本文件被移走时后端只回 reason=file_missing，不再带一句用不上的建议——
+// 以前这里统一建议「重新探测可预热」，而那个操作对文件丢失毫无作用。
+export function MemoryError({ reply }: { reply: MemoryReadReply }) {
+  if (!reply.error) return null;
+  const missing = reply.reason === "file_missing";
+  return (
+    <Alert variant={missing ? "default" : "destructive"}>
+      <AlertDescription>
+        {missing ? (
+          <>
+            <p className="font-medium">{i18nT("样本文件已不在磁盘上，读不了内存。")}</p>
+            <p className="text-muted-foreground mt-1 text-xs">
+              {i18nT(
+                "这个产物登记时的路径现在找不到文件——样本被移动、重命名或删除后都会这样。列表里的历史分析结果仍可查看；要继续分析，请把文件放回原处，或重新登记它现在的位置。",
+              )}
+            </p>
+          </>
+        ) : (
+          <>
+            <p>{reply.error}</p>
+            {reply.error_hint && <p className="mt-1 text-xs opacity-90">{reply.error_hint}</p>}
+          </>
+        )}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 // 各格式的默认加载基址。PE 与 Mach-O 的首选地址不同，给错会让用户第一次点下去就
 // 读到未映射（然后以为功能坏了）。
 // 按格式给的**兜底**地址。只在分节表还没取到时用。
@@ -132,9 +162,7 @@ async function deriveImageBase(artifactId: number): Promise<string | null> {
   if (hit) return hit;
   try {
     const page = await api.reverseListing<ListingSection>(artifactId, "sections");
-    const vas = (page.rows ?? [])
-      .map((r) => Number(r.vma))
-      .filter((v) => Number.isFinite(v) && v > 0);
+    const vas = (page.rows ?? []).map((r) => Number(r.vma)).filter((v) => Number.isFinite(v) && v > 0);
     if (vas.length === 0) return null;
     const base = Math.floor(Math.min(...vas) / 0x10000) * 0x10000;
     const addr = "0x" + base.toString(16);
@@ -210,7 +238,8 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
     <div className="flex flex-col gap-3">
       <p className="text-muted-foreground text-xs leading-relaxed">
         {i18nT("按地址看这个文件被加载后的原始字节（十六进制 + ASCII）。读的是分析引擎里的")}
-        <strong>{i18nT("已初始化内存镜像")}</strong>{i18nT("，含 loader 重定位后的值——不是进程跑起来之后的 栈与堆。运行时内存要 Linux 的")}{" "}
+        <strong>{i18nT("已初始化内存镜像")}</strong>
+        {i18nT("，含 loader 重定位后的值——不是进程跑起来之后的 栈与堆。运行时内存要 Linux 的")}{" "}
         <code className="font-mono">/proc</code> {i18nT("回读，macOS 上拿不到；断点处的寄存器与调用栈在「运行」页签。")}
       </p>
 
@@ -254,14 +283,7 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
         </p>
       )}
 
-      {reply?.error && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            <p>{reply.error}</p>
-            {reply.error_hint && <p className="mt-1 text-xs opacity-90">{reply.error_hint}</p>}
-          </AlertDescription>
-        </Alert>
-      )}
+      {reply && <MemoryError reply={reply} />}
 
       {reply && !reply.error && rows.length === 0 && (
         <p className="text-muted-foreground text-sm">{i18nT("这个地址没有返回任何字节。")}</p>
@@ -272,10 +294,14 @@ export function MemoryPanel({ artifactId, format }: { artifactId: number; format
           <CardHeader className="py-2.5">
             <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-mono text-xs">{reply?.address}</span>
-              <span className="text-muted-foreground text-xs">{reply?.length} {i18nT("字节")}</span>
+              <span className="text-muted-foreground text-xs">
+                {reply?.length} {i18nT("字节")}
+              </span>
               {/* 未读满是有意义的结论（段边界），要说出来而不是假装这就是全部。 */}
               {reply?.complete === false && (
-                <span className="text-amber-600 dark:text-amber-400 text-xs">{i18nT("读到未映射/未初始化处提前结束")}</span>
+                <span className="text-amber-600 dark:text-amber-400 text-xs">
+                  {i18nT("读到未映射/未初始化处提前结束")}
+                </span>
               )}
             </CardTitle>
           </CardHeader>

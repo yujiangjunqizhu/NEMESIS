@@ -318,6 +318,16 @@ func (s *Server) reverseArtifactListing(w http.ResponseWriter, r *http.Request) 
 			})
 			return
 		}
+		// 样本已被移走时不要再去跑 objdump：那条英文失败会被存成探测记录，
+		// 之后每次打开都显示它，而真正的原因（文件不存在）没有一个字提到。
+		if artifactFileMissing(a.Path) {
+			writeJSON(w, 200, listingPage{
+				View: view, Status: "error", Message: "样本文件已不在磁盘上，无法采集反汇编。",
+				Remediation: "把文件放回登记时的路径，或重新登记它现在的位置。",
+				Rows:        []any{}, Limit: limit,
+			})
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 		defer cancel()
 		got, _ := s.runREAOp(ctx, a.ID, label, "inspect-with-objdump", a.Path, op)
@@ -336,6 +346,16 @@ func (s *Server) reverseArtifactListing(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if probe.Status != "ok" {
+		// 这条探测记录可能是样本被移走之后留下的失败（REA 只回一句英文的「target was
+		// not found」）。文件现在确实不在，就用说得清的中文说明替换它。
+		if artifactFileMissing(a.Path) {
+			writeJSON(w, 200, listingPage{
+				View: view, Status: "unavailable", Rows: []any{}, Limit: limit,
+				Message:     "样本文件已不在磁盘上，这项结果无法更新。",
+				Remediation: "把文件放回登记时的路径，或重新登记它现在的位置。",
+			})
+			return
+		}
 		writeJSON(w, 200, listingPage{
 			View: view, Status: probe.Status, Rows: []any{}, Limit: limit,
 			Message: probe.Message, Remediation: probe.Remediation, Code: probe.Code,

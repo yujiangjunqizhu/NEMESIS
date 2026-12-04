@@ -7,13 +7,12 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, Load
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { useIsLg } from "@/hooks/use-lg";
 import { api } from "@/lib/api";
+import { t as i18nT } from "@/lib/i18n";
 import type { ArtifactDetail, ConvREAPanel, ListingInsn, ListingPage, MemoryReadReply } from "@/lib/types";
 
-import { toAscii, toRows } from "./memory-panel";
+import { MemoryError, toAscii, toRows } from "./memory-panel";
 import { EventRow } from "./observe-panel";
-import { t as i18nT } from "@/lib/i18n";
 
 // 「调试」页签：仿 x64dbg 的三窗格——反汇编（主）/ 寄存器（右）/ 转储（下）一眼同屏。
 //
@@ -28,6 +27,10 @@ import { t as i18nT } from "@/lib/i18n";
 
 const ASM_PAGE = 200; // 反汇编每屏指令数，与 listing-panel 的分页粒度一致
 const MEM_PAGE = 256; // 转储每屏字节数；正好是 16 行 × 16 字节，凑满一屏
+// 反汇编窗格要放得下「地址 / 机器码 / 指令」三列；页签窄于这个总宽就改成上下堆叠。
+const DISASM_MIN_W = 288;
+const REGS_MIN_W = 160;
+const SIDE_BY_SIDE_W = DISASM_MIN_W + REGS_MIN_W;
 
 // 十六进制地址解析。listing 里给的地址是 "0x…" 字符串，用户手填的可能是裸十六进制，
 // 也可能是 "0X…"。统一走 BigInt，非法输入返回 null 而不是抛——地址栏每敲一个字符
@@ -210,7 +213,9 @@ function RegisterPane({ panel }: { panel: ConvREAPanel | null }) {
           // 空态的文案要给出下一步动作，而不是只说"没有数据"：寄存器只有在样本真的
           // 被跑起来过之后才存在，用户多半是还没让智能体跑过一次。
           <p className="text-muted-foreground p-1 text-xs leading-relaxed">
-            {i18nT("还没有运行观察记录。让智能体跑一次观察，或点上方「运行」页签自己跑一次——命中断点后的参数寄存器与调用栈会出现在这里。")}
+            {i18nT(
+              "还没有运行观察记录。让智能体跑一次观察，或点上方「运行」页签自己跑一次——命中断点后的参数寄存器与调用栈会出现在这里。",
+            )}
           </p>
         )}
       </div>
@@ -296,8 +301,9 @@ function DumpPane({
         <span className="text-muted-foreground text-xs">
           {data?.bytes_hex ? `${data.length} 字节` : loading ? "读取中…" : "未读"}
         </span>
-        {/* 读到未映射处提前结束是有用的结论（段边界），要说出来而不是假装这就是全部。 */}
-        {data?.complete === false && (
+        {/* 读到未映射处提前结束是有用的结论（段边界），要说出来而不是假装这就是全部。
+            只在读到了字节时才显示：读取失败时它和报错并排出现，读起来像自相矛盾。 */}
+        {data?.complete === false && data?.bytes_hex && (
           <span className="text-xs text-amber-600 dark:text-amber-400">{i18nT("已到未映射边界")}</span>
         )}
         <div className="ml-auto flex items-center gap-1">
@@ -326,16 +332,17 @@ function DumpPane({
 
       <div className="bg-background min-h-0 flex-1 overflow-auto rounded-md border">
         {data?.error ? (
-          <p className="text-destructive p-2 text-xs">
-            {data.error}
-            {data.error_hint ? <span className="text-muted-foreground"> · {data.error_hint}</span> : null}
-          </p>
+          <div className="p-2">
+            <MemoryError reply={data} />
+          </div>
         ) : loading && !data?.bytes_hex ? (
           <div className="text-muted-foreground flex items-center gap-2 p-2 text-xs">
             <Loader2Icon className="size-3.5 animate-spin" /> {i18nT("首次读取要导入分析引擎，可能会等待较久…")}
           </div>
         ) : rows.length === 0 ? (
-          <p className="text-muted-foreground p-2 text-xs">{i18nT("点上方反汇编里的地址，或在上面的地址栏填一个地址。")}</p>
+          <p className="text-muted-foreground p-2 text-xs">
+            {i18nT("点上方反汇编里的地址，或在上面的地址栏填一个地址。")}
+          </p>
         ) : (
           <table className="w-full border-collapse font-mono text-xs">
             <tbody>
@@ -363,9 +370,6 @@ function DumpPane({
 }
 
 export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null; panel: ConvREAPanel | null }) {
-  // useIsLg must run before the early return: hooks may not be called
-  // conditionally, or the hook order changes between renders.
-  const isLg = useIsLg();
   // 转储窗口的当前起点。初值给该格式的默认加载基址——第一次进来就是一段有内容的
   // 内存，而不是空窗格等着用户去猜地址。
   const [memAddr, setMemAddr] = React.useState<string | null>(() => defaultAddress(detail?.format));
@@ -375,29 +379,50 @@ export function DebuggerPanel({ detail, panel }: { detail: ArtifactDetail | null
     setMemAddr(defaultAddress(detail?.format));
   }, [detail?.id, detail?.format]);
 
+  // 反汇编与寄存器是否并排，取决于这个页签自己有多宽，而不是整个窗口：右栏可以被拖到
+  // 很窄，那时并排会把反汇编（本页的主角）挤成一条缝，而寄存器有最小宽度保底。
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  const [wide, setWide] = React.useState(true);
+  React.useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setWide(el.getBoundingClientRect().width >= SIDE_BY_SIDE_W);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   if (detail == null) {
     return <p className="text-muted-foreground py-6 text-sm">{i18nT("还没有选中产物，打不开调试视图。")}</p>;
   }
 
   return (
-    // 反汇编与寄存器并排（宽屏），转储在下——三个面同时可见。整块用 h-full 撑满页签，
+    // 反汇编与寄存器并排（够宽时），转储在下——三个面同时可见。整块用 h-full 撑满页签，
     // 各窗格各自滚动；两条分隔线都可拖动，否则长函数/多寄存器时只能二选一。
-    <ResizablePanelGroup orientation="vertical" className="h-full min-h-0">
-      <ResizablePanel id="debug-top" defaultSize="64%" minSize="25%" className="min-h-0">
-        <ResizablePanelGroup orientation={isLg ? "horizontal" : "vertical"} className="h-full min-h-0">
-          <ResizablePanel id="debug-disasm" defaultSize="76%" minSize="20%" className="min-h-0 min-w-0">
-            <DisasmPane artifactId={detail.id} onPick={setMemAddr} />
-          </ResizablePanel>
-          <ResizableHandle withHandle className="after:w-3" />
-          <ResizablePanel id="debug-regs" defaultSize="24%" minSize="10rem" className="min-h-0">
-            <RegisterPane panel={panel} />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </ResizablePanel>
-      <ResizableHandle withHandle />
-      <ResizablePanel id="debug-dump" defaultSize="36%" minSize="20%" className="min-h-0">
-        <DumpPane artifactId={detail.id} address={memAddr} onAddressChange={setMemAddr} />
-      </ResizablePanel>
-    </ResizablePanelGroup>
+    <div ref={rootRef} className="h-full min-h-0">
+      <ResizablePanelGroup orientation="vertical" className="h-full min-h-0">
+        <ResizablePanel id="debug-top" defaultSize="64%" minSize="25%" className="min-h-0">
+          <ResizablePanelGroup orientation={wide ? "horizontal" : "vertical"} className="h-full min-h-0">
+            <ResizablePanel
+              id="debug-disasm"
+              defaultSize="76%"
+              minSize={wide ? `${DISASM_MIN_W}px` : "20%"}
+              className="min-h-0 min-w-0"
+            >
+              <DisasmPane artifactId={detail.id} onPick={setMemAddr} />
+            </ResizablePanel>
+            <ResizableHandle withHandle className="after:w-3" />
+            <ResizablePanel id="debug-regs" defaultSize="24%" minSize={wide ? "10rem" : "20%"} className="min-h-0">
+              <RegisterPane panel={panel} />
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel id="debug-dump" defaultSize="36%" minSize="20%" className="min-h-0">
+          <DumpPane artifactId={detail.id} address={memAddr} onAddressChange={setMemAddr} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+    </div>
   );
 }

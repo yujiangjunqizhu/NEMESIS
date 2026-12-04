@@ -30,6 +30,7 @@ import type {
   Company,
   CompanyScopeMutation,
   CompanyScopeRule,
+  ContainedRunReply,
   Conversation,
   ConvREAPanel,
   ConvTokenSummary,
@@ -40,7 +41,10 @@ import type {
   DeleteTaskResult,
   DemangleReply,
   Edge,
+  EmulateReply,
   EvidenceBodyPreview,
+  EvolutionProposal,
+  EvolutionReply,
   ExplorationNodePage,
   ExplorationNodeQuery,
   Finding,
@@ -51,17 +55,11 @@ import type {
   FindingRetest,
   FindingStats,
   FindingStatus,
-  ContainedRunReply,
-  EmulateReply,
-  FuzzReply,
-  FuzzRequest,
-  EvolutionProposal,
-  EvolutionReply,
-  Learning,
-  LearningReply,
   FindingsPage,
   FindingTraffic,
   FindingTrafficDetail,
+  FuzzReply,
+  FuzzRequest,
   IntentAsset,
   InterceptApprovalFilter,
   InterceptApprovalRow,
@@ -70,6 +68,8 @@ import type {
   InterceptRule,
   JudgeConfig,
   JudgeUsage,
+  Learning,
+  LearningReply,
   ListingEntry,
   ListingInsn,
   ListingPage,
@@ -96,11 +96,11 @@ import type {
   NotificationMeta,
   ObserveReply,
   ObserveRequest,
-  RuntimeReply,
   PromptVar,
   PromptVersion,
   ReverseCapabilities,
   ReverseRoot,
+  RuntimeReply,
   SampleFile,
   SessionTokenUsage,
   Settings,
@@ -122,8 +122,8 @@ import type {
   TaskNode,
   TaskScopeRow,
   TaskTemplate,
-  TokenTotal,
   TokenPricing,
+  TokenTotal,
   TokenUsage,
   Tool,
   ToolStat,
@@ -324,7 +324,10 @@ export const api = {
   login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
   initPassword: (password: string) => post<{ token: string }>("/auth/init", { password }),
   changePassword: (oldPassword: string, newPassword: string) =>
-    post<{ ok: boolean; token?: string }>("/auth/change-password", { old_password: oldPassword, new_password: newPassword }),
+    post<{ ok: boolean; token?: string }>("/auth/change-password", {
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
 
   // ---- tasks ----
   tasks: () =>
@@ -1245,6 +1248,13 @@ export const api = {
   reverseRoot: () => get<ReverseRoot>("/reverse/root"),
   reverseSetRoot: (root: string) => put<ReverseRoot>("/reverse/root", { root }),
   reverseArtifacts: () => get<{ artifacts: Artifact[] }>("/reverse/artifacts").then((r) => arr(r.artifacts)),
+  // 同一个接口，但保留 missing（样本文件已不在磁盘上的产物 id）。工作台用它把这类产物
+  // 标出来，免得用户点进内存/调试才撞上一句看不懂的报错。
+  reverseArtifactsWithMissing: () =>
+    get<{ artifacts: Artifact[]; missing?: number[] | null }>("/reverse/artifacts").then((r) => ({
+      artifacts: arr(r.artifacts),
+      missing: new Set(arr(r.missing)),
+    })),
   reverseCapabilities: () => get<ReverseCapabilities>("/reverse/capabilities"),
   // 产物详情里的 probes 后端可能给 null（探测全失败时），而消费方到处 .find/.map。
   // 在边界统一成数组，别指望每个调用点都记得判空。
@@ -1569,6 +1579,5 @@ export const api = {
   evolutionApply: (id: number) => post<{ status: string; applied: boolean }>(`/evolution/proposals/${id}/apply`),
   evolutionRollback: (id: number, reason?: string) =>
     post<{ status: string; rolled_back: boolean }>(`/evolution/proposals/${id}/rollback`, { reason: reason ?? "" }),
-  evolutionSetAuto: (enabled: boolean) =>
-    post<{ status: EvolutionReply["status"] }>(`/evolution/auto`, { enabled }),
+  evolutionSetAuto: (enabled: boolean) => post<{ status: EvolutionReply["status"] }>(`/evolution/auto`, { enabled }),
 };
