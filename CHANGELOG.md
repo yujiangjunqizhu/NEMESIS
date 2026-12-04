@@ -8,6 +8,8 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-04
+
 ### 变更
 
 - **内置 REA 升级到 7.0.0**（自 6.9.0）：源码按上游源码树整体替换，`npm ci` 后重建 `dist/`。
@@ -104,9 +106,6 @@
   列出样本文件已不在磁盘上的产物 id；它是磁盘上的现状，不写入产物记录。对这类产物调用
   `POST /api/reverse/artifacts/{id}/probe` 现在返回 `409` 并保留已有的分析结果。
   `POST /api/reverse/artifacts/{id}/memory` 在文件丢失时返回 `reason: "file_missing"`。
-
-### 变更（此前未发布）
-
 - **内置 REA 升级到 6.9.0**（自 6.7.0）：源码按上游源码树整体替换，`npm ci` 后重建
   `dist/`。工具面明显扩大——MCP **207 → 255**、CLI **153 → 196** 个命令；`db/testdata/rea-mcp-tools.txt`
   已按真实 `tools/list` 刷新（新增 48 个、移除 0 个）。6.9.0 带来 AgentEnv 环境与桌面构建机
