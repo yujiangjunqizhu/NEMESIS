@@ -137,9 +137,18 @@ func reaRootDir() string { return filepath.Join(config.BaseDir(), "rea") }
 // reaEnvelope is the union of REA's success and failure JSON shapes. Success
 // carries evidence_id/subject/normalized_result; failure carries code/message/
 // remediation and exits non-zero. They are distinguished by which side is filled.
+//
+// Evidence format 2 (REA >= 6.10) nests the file identity under subject.identity;
+// the format/architecture getters below read both that shape and the older flat
+// one, so reading an envelope never silently yields empty values.
 type reaEnvelope struct {
 	EvidenceID string `json:"evidence_id"`
 	Subject    struct {
+		Identity *struct {
+			SHA256       string `json:"sha256"`
+			Format       string `json:"format"`
+			Architecture string `json:"architecture"`
+		} `json:"identity"`
 		Name   string `json:"name"`
 		Digest struct {
 			SHA256 string `json:"sha256"`
@@ -160,6 +169,30 @@ type reaEnvelope struct {
 	Remediation struct {
 		Action string `json:"action"`
 	} `json:"remediation"`
+}
+
+// subjectFormat returns the container format REA identified for the subject.
+func (e reaEnvelope) subjectFormat() string {
+	if e.Subject.Identity != nil {
+		return e.Subject.Identity.Format
+	}
+	return e.Subject.Format
+}
+
+// subjectArchitecture returns the architecture of the selected subject.
+func (e reaEnvelope) subjectArchitecture() string {
+	if e.Subject.Identity != nil {
+		return e.Subject.Identity.Architecture
+	}
+	return e.Subject.Architecture
+}
+
+// subjectSHA256 returns the SHA-256 of the analyzed file.
+func (e reaEnvelope) subjectSHA256() string {
+	if e.Subject.Identity != nil {
+		return e.Subject.Identity.SHA256
+	}
+	return e.Subject.Digest.SHA256
 }
 
 // reaProcessEnv is the environment the REA CLI runs under: the process environment
@@ -444,7 +477,7 @@ func (s *Server) runArtifactProbes(ctx context.Context, a *db.Artifact) error {
 	if err := s.m.pg.SaveArtifactProbe(ident); err != nil {
 		return err
 	}
-	format, arch := env.Subject.Format, env.Subject.Architecture
+	format, arch := env.subjectFormat(), env.subjectArchitecture()
 	// list-architectures 走 macOS 原生工具（Hopper 系），**不认 PE**：拿一个 Windows
 	// 安装包问它，得到的是 capability_unavailable，格式空着。那样探测计划会落到
 	// "未知格式"分支，PE 专用的 inspect-pe-resources / inspect-managed-artifact 永远

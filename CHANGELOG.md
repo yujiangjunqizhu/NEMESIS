@@ -10,6 +10,33 @@
 
 ### 变更
 
+- **内置 REA 升级到 7.0.0**（自 6.9.0）：源码按上游源码树整体替换，`npm ci` 后重建 `dist/`。
+  实测工具面：MCP **255 → 274**、CLI **196 → 217**；`db/testdata/rea-mcp-tools.txt` 已按真实
+  `tools/list` 刷新（新增 19 个、移除 0 个），安全闸门的漂移测试在新清单上通过——新增的
+  `extract_uefi_firmware` 由现有的落盘动词族覆盖，无需新增迁移。新增能力包括 UEFI 固件检查
+  与提取、Debian / Maven / Gradle / NuGet / VSIX / OCI 镜像布局的静态检查、ELF 调试链接与
+  依赖、YARA 规则匹配、PE overlay 与 unwind 范围，以及官方 Hex-Rays IDA MCP 的无头接入。
+  - **不兼容变更一：大结果默认返回摘要**。带 `detail` 选择器的工具在省略该参数、且完整结果
+    超过下发预算时，改为返回紧凑摘要并保留完整 Evidence（含原生清单、交叉引用、归档提取、
+    UEFI 视图与浏览器抓取）。需要完整结果时传 `detail: "complete"`，或按返回的分页引用继续读。
+    平台版技能说明已补充这一规则。
+  - **不兼容变更二：失败信息字段改名**。目标失败由 `details.format_failure` 改为
+    `details.failure_kind`，并新增顶层 `retry` 提示；平台代码未直接读取旧字段，技能说明已同步。
+  - **修复：Evidence 格式 2 下的样本身份读取**。REA 6.10 起（含于 7.0.0）把文件的哈希 / 格式 /
+    架构从 `subject` 平铺字段挪到 `subject.identity`。平台的 REA 结果信封按旧形状解析，升级后会把
+    这三项读成空值且不报错——格式会回落到魔数判断，但**架构会存成空**。信封现在两种形状都能读，
+    并补了以 7.0.0 真实输出为样本的回归测试。
+  - **修复：环境自检结果为空**。REA 7 把 `doctor --json` 的 `scope_checks` 改名为 `checks`（逐项结构
+    不变）。平台只读旧字段，升级后「环境自检」面板会显示为空，缺哪个引擎都看不出来。现在优先读
+    `checks`、兼容旧字段，端到端测试已在 7.0.0 上通过。
+  - **工具表开销大幅下降**：7.0.0 只下发紧凑 inputSchema（完整输入 schema 模式已移除，服务端
+    仍做完整校验）。274 个工具连同说明实测约 0.39 MB ≈ 11 万 token，旧版为约 4.7 MB；
+    「8 个常用工具直通、其余按需取说明」的设计保留，理由按实测数据更新。
+  - **Ghidra 门槛提高到 12.2**：REA 现在要求 Ghidra 12.x 且 ≥ 12.2。仍指向 12.1 或更早目录时，
+    Ghidra 显示为未配置，依赖反编译的操作返回 `provider_unavailable`（可重试）；不依赖 Ghidra
+    的静态检查不受影响。README 与部署文档已注明。
+  - 技能侧同步上游 6 篇有变化的 references；平台版 `SKILL.md` 保留 NEMESIS 改造，只补了上述两条
+    规则。单篇 references 行数预算由 1000 调到 1400（`native-and-artifacts.md` 上游已到 1328 行）。
 - **可观测性**：新增 `obs` 包。日志改为结构化 `slog`（仍汇入「系统 → 日志」实时流，级别由
   `NEMESIS_LOG_LEVEL` 控制），HTTP 链路记录请求数/状态/延迟并对 5xx 与慢请求（> 5s）打点；
   新增 `GET /metrics`（Prometheus 文本，本机免鉴权、跨机需 `NEMESIS_METRICS_TOKEN` 或登录 token）

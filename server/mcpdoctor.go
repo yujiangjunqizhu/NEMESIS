@@ -25,9 +25,21 @@ type reaDoctorCheck struct {
 }
 
 type reaDoctorReport struct {
-	Healthy            bool             `json:"healthy"`
-	EnvironmentHealthy bool             `json:"environment_healthy"`
-	ScopeChecks        []reaDoctorCheck `json:"scope_checks"`
+	Healthy            bool `json:"healthy"`
+	EnvironmentHealthy bool `json:"environment_healthy"`
+	// REA 7 renamed scope_checks to checks; the per-check shape is unchanged.
+	ScopeChecks []reaDoctorCheck `json:"scope_checks"`
+	Checks      []reaDoctorCheck `json:"checks"`
+}
+
+// scopeChecks returns the per-item checks. REA 7 reports them under `checks`;
+// older releases under `scope_checks`. Reading only the old name yields an empty
+// report, which would show a healthy-looking panel with nothing in it.
+func (r reaDoctorReport) scopeChecks() []reaDoctorCheck {
+	if len(r.Checks) > 0 {
+		return r.Checks
+	}
+	return r.ScopeChecks
 }
 
 // reaDoctorCheckRelevant drops the checks that describe REA's own installation
@@ -117,7 +129,7 @@ func (s *Server) pgMCPDoctor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	checks := make([]reaDoctorCheck, 0, len(rep.ScopeChecks))
-	for _, c := range rep.ScopeChecks {
+	for _, c := range rep.scopeChecks() {
 		if reaDoctorCheckRelevant(c.Name) {
 			checks = append(checks, c)
 		}

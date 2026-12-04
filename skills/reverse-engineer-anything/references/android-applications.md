@@ -34,21 +34,13 @@ selecting by observed names; the separate `mapping` block reports each symbol
 as `mapped`, `ambiguous` or `unmapped` after checking DEX types and prototypes.
 REA does not verify that the mapping belongs to the APK build.
 
-The provider requires a separately supplied headless JADX MCP JAR 0.7.1 and
+The provider requires a separately supplied headless JADX MCP JAR 0.8.0 and
 Java 17 or newer. `REA_JADX_MCP_JAR` selects the absolute JAR path; `JAVA_HOME`
 can select Java. Use `rea doctor --provider jadx --json` to check the JADX
 configuration and obtain remediation for missing prerequisites. Java and the
 headless JADX MCP JAR remain caller-supplied; REA setup does not install or
 configure them. Configuration readiness does not establish successful analysis
 of a particular APK.
-
-REA's audited release is
-`jadx-headless-mcp-0.7.1-all.jar` from `1013503897/jadx-headless-mcp`
-(SHA-256 `6e5eacf500b64292bfb73c49797c1958f6ee44646e43e868039ae7feb573ff75`).
-Verify the digest before pointing `REA_JADX_MCP_JAR` at it; a JAR without the
-metadata bridge classes is rejected at admission, not at the first tool call.
-`inspect_android_package` returning a class/resource count proves the engine
-loaded; the APK itself is still never executed.
 
 Linux and macOS use the POSIX owned-process boundary. Windows x64 requires the
 matching bundled native controls and uses an owned Job Object with bidirectional
@@ -69,11 +61,3 @@ policy enforcement. Incoming references are recovered static relationships;
 reflection, dynamic loading, and unresolved calls remain unknown. Preserve
 artifact digests, locations, diagnostics, and incomplete coverage. For archive
 members rather than code analysis, use `open_binary` and `inspect_artifact`.
-
-This JADX provider never launches the APK and needs no emulator. Runtime work is
-a different path: REA's Frida family can attach to an authorized device that
-already runs a matching `frida-server`. See
-[mobile-native.md](mobile-native.md#6-optional-device-runtime-with-adb--frida)
-for prerequisites and cleanup; the workbench capability card reports whether
-the host currently satisfies them. Do not describe JADX output as a runtime
-observation.

@@ -153,7 +153,7 @@ func (i *Interceptor) SetReviewer(r Reviewer) {
 // defaultEnabledTools is the hard-coded set of tools that enter the intercept
 // rule system when no intercept_enabled_tools setting has been saved.
 //
-// 末尾带 '*' 的是前缀通配（只支持尾部一个星）。REA 的 ~255 个工具全都要进闸门，但
+// 末尾带 '*' 的是前缀通配（只支持尾部一个星）。REA 的 ~274 个工具全都要进闸门，但
 // 名字随上游版本增删（升级 rea 会多出新的调试器族），逐个枚举必然漏——漏掉的那个
 // 就是后门。单个前缀 mcp__rea_ 同时覆盖 mcp__rea__<tool> 与
 // mcp__rea_<executor>__<tool>，又不会误伤 mcp__react__x 这类名字。

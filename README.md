@@ -40,9 +40,10 @@
 NEMESIS 内置 [REA](https://github.com/morluto/rea) 的逆向工程能力，把「对着交付产物挖漏洞」
 做成了平台的一等能力，而不是外挂一个 CLI：
 
-- **源码内置、离线可用**：REA v6.9.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
-  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **255 个**逆向分析工具。
-- **按需取说明，不污染工具表**：255 个工具的 schema 合计约 4.7 MB，全量塞进工具表不现实。
+- **源码内置、离线可用**：REA v7.0.0 的源码收录于 [`rea/`](rea/)，平台以 stdio MCP 直接拉起
+  （`node rea/scripts/rea.mjs mcp`），全程不联网、不装 npm 包；实测暴露 **274 个**逆向分析工具。
+- **按需取说明，不污染工具表**：274 个工具连同说明合计约 0.39 MB ≈ 11 万 token，常驻每个
+  agent 的上下文并不划算。
   平台只把 8 个最常用工具（`open_binary` / `search_procedures` / `xrefs` / `read_bytes` …）
   直接放进工具表，其余走按需路径：用 `SearchExtraTools` 查工具说明（中位数约 3k token），
   再用 `ExecuteExtraTool` 调用——**用到哪个才取哪个**。
@@ -67,15 +68,19 @@ REA 不内置反编译器，也**不会替你安装引擎**——它只负责"�
 **在哪配**：「系统 → MCP」→ 点 `rea` → 编辑 → **环境变量**（JSON），例如：
 
 ```json
-{ "GHIDRA_INSTALL_DIR": "/opt/ghidra_12.1_PUBLIC", "REA_GDB_COMMAND": "/usr/local/bin/gdb" }
+{ "GHIDRA_INSTALL_DIR": "/opt/ghidra_12.2_PUBLIC", "REA_GDB_COMMAND": "/usr/local/bin/gdb" }
 ```
+
+> **Ghidra 版本要求**：REA v7.0.0 要求 **Ghidra 12.x 且 ≥ 12.2**（JDK 需落在所用 Ghidra 版本
+> 自己声明的范围内）。仍指向 12.1 或更早目录时，Ghidra 会显示为未配置，依赖反编译的操作返回
+> `provider_unavailable`。只做静态检查（加固、布局、字符串、脚本与应用分析）不需要 Ghidra。
 
 这些变量会注入 REA 子进程的环境（`NewStdioClient` 把该行的 env 叠加到父进程环境上），**下一次调用起
 新进程即生效**，不必重启、不必重装、不必重建镜像。
 
 | 能力 | 变量 | 备注 |
 |---|---|---|
-| Ghidra 反编译 | `GHIDRA_INSTALL_DIR` | 指向解压后的 Ghidra 目录（headless） |
+| Ghidra 反编译 | `GHIDRA_INSTALL_DIR` | 指向解压后的 Ghidra 目录（headless），需 **≥ 12.2** |
 | IDA | `REA_IDA_MCP_CONFIG` | 指向既有 IDA MCP 的注册 JSON |
 | Hopper | `HOPPER_LAUNCHER_PATH` | **需要 Hopper GUI 在运行** |
 | JADX | `REA_JADX_MCP_JAR` | |
@@ -151,7 +156,7 @@ NEMESIS 不试图把 Windows / macOS / Android 塞进同一个容器，而是把
 **④ 仿真不在 REA 职责内**：QEMU / 固件自启动这类全系统仿真请在执行器宿主机上自行完成，
 再**把提取出的二进制交给 REA 分析**。固件走"静态提取 + 静态分析"这条线。
 
-> 安全闸门：REA 的 ~255 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
+> 安全闸门：REA 的 ~274 个工具没有 `tools` 表行，因此**绕过按 agent 的启停**，只受「系统 → 命令拦截」
 > 的规则约束。平台已默认播种四条 `ask` 规则，覆盖**附加/执行目标进程、运行时抓取、读取真实设备、
 > 落盘写入**；只读的 `inspect_*` / `list_*` / `trace_*` **不设闸**，避免把逆向变成"255 次点头"。
 

@@ -280,6 +280,14 @@ Recheck session state when a lifecycle change makes that status useful.
 Make a focused follow-up only when the
 returned result leaves a specific question unanswered.
 
+On tools with a `detail` selector, REA 7 returns a compact summary by default
+whenever the complete result exceeds the delivery budget; it keeps the complete
+Evidence and reports what it omitted. That applies to native inventories,
+traces, cross-references, artifact extraction, UEFI views and browser captures.
+Follow the returned `delivery.next` or paging reference to read a page, or pass
+`detail: "complete"` only when the whole result must travel inline. A summary is
+not a truncated analysis: the ledger still holds the complete record.
+
 If MCP reports `resource_constraint` with `details.resource: "transport"`, call
 `inspect_analysis_view` with its reported same-session Evidence reference for a
 summary, one section/module, or a stable page. Use `trace_application_feature`
@@ -305,6 +313,13 @@ canonical JSON or repeat the producer. For JavaScript, read the
 [module-view and trace recipes](references/javascript-applications.md) before
 drilling into a large graph; a broad bidirectional trace can expand unrelated
 containment relationships even after summary analysis.
+
+Read a failed target from `details.failure_kind` and follow the top-level
+`retry` hint rather than repeating the unchanged call. A file that changed
+during the read reports `artifact_changed` with a backoff hint, a spent read
+allowance is a capacity refusal distinct from the fixed size ceiling, and a
+failed admission identity check stays non-retryable until the target is
+reopened.
 
 Every conclusion must distinguish observations, inferences, and unknowns. Cite
 Evidence IDs, preserve limitations and incomplete coverage, and never imply
